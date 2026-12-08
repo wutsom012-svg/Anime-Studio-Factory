@@ -1,0 +1,9 @@
+name: 1. Rig Builder (asset_rigs)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "1. Rig Builder (asset_rigs) ready"

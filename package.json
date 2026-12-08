@@ -1,0 +1,12 @@
+{
+  "name": "anime-studio-factory",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "preview": "npx hyperframes preview",
+    "render": "npx hyperframes render"
+  }
+}

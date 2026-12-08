@@ -1,0 +1,10 @@
+*.mp4
+*.webm
+*.mov
+*.wav
+*.mp3
+episodes/*/audio/
+episodes/*/qa_frames/
+node_modules/
+__pycache__/
+.env

@@ -1,0 +1,9 @@
+name: 2. Episode Director (6-Shot)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "2. Episode Director (6-Shot) ready"
