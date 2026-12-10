@@ -1,0 +1,29 @@
+name: 0. Sync Characters Dropdown from GAS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sync-dropdown:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Sync Characters from Google Sheets
+        env:
+          GAS_URL: ${{ secrets.GAS_URL }}
+        run: python scripts/sync_workflow_dropdowns.py
+      - name: Commit Updated Workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/1_rig_builder.yml
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: sync character dropdown list from GAS"
+            git push origin main
+          fi

@@ -7,9 +7,10 @@ from pathlib import Path
 
 GAS_URL = os.getenv("GAS_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
-ENTITY_NAME = os.getenv("ENTITY_NAME", "").strip()
+SELECTED_CHAR = os.getenv("SELECTED_CHAR", "").strip()
+CUSTOM_NAME = os.getenv("CUSTOM_NAME", "").strip()
+ENTITY_NAME = CUSTOM_NAME if CUSTOM_NAME else ("" if SELECTED_CHAR.startswith("--") else SELECTED_CHAR)
 ENTITY_TYPE = os.getenv("ENTITY_TYPE", "HUMAN").upper().strip()
 ENGINE_MODE = os.getenv("ENGINE_MODE", "SVG_CUTOUT_25D").upper().strip()
 EXTRA_NOTES = os.getenv("EXTRA_NOTES", "").strip()
@@ -31,10 +32,24 @@ def fetch_entity_lore(entity_name: str) -> str:
         print(f"⚠️ Could not fetch lore from GAS: {e}")
     return ""
 
+def discover_working_models() -> list:
+    candidates = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    try:
+        r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=15)
+        if r.status_code == 200:
+            for m in r.json().get("models", []):
+                name = m.get("name", "").replace("models/", "")
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" in methods and "flash" in name.lower() and name not in candidates:
+                    candidates.append(name)
+    except Exception:
+        pass
+    return candidates
+
 def call_gemini(prompt: str) -> dict:
     if not GEMINI_API_KEY:
         raise ValueError("Missing GEMINI_API_KEY secret")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -42,16 +57,25 @@ def call_gemini(prompt: str) -> dict:
             "responseMimeType": "application/json"
         }
     }
-    resp = requests.post(url, json=payload, timeout=90)
-    resp.raise_for_status()
-    data = resp.json()
-    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
-    return json.loads(text)
+
+    last_err = None
+    for model in discover_working_models():
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+        print(f"🤖 Trying Gemini model: {model} ...")
+        resp = requests.post(url, json=payload, timeout=90)
+        if resp.status_code == 200:
+            data = resp.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+            print(f"✅ Success with model: {model}")
+            return json.loads(text)
+        last_err = f"{model} -> HTTP {resp.status_code}: {resp.text[:160]}"
+        print(f"⚠️ {last_err}")
+
+    raise RuntimeError(f"All Gemini models failed. Last error: {last_err}")
 
 def sync_rig_to_gas(rig_payload: dict):
     if not GAS_URL:
-        print("⚠️ GAS_URL not set. Skipping Google Sheets sync.")
         return
     body = {
         "action": "save_entity_rig",
@@ -62,7 +86,7 @@ def sync_rig_to_gas(rig_payload: dict):
 
 def main():
     if not ENTITY_NAME:
-        raise ValueError("ENTITY_NAME is required")
+        raise ValueError("กรุณาเลือกตัวละครจาก Dropdown หรือพิมพ์ชื่อใหม่ในช่อง custom_name ครับ")
 
     rules_text = Path("skills/rig_anatomy_rules.md").read_text(encoding="utf-8")
     sheet_lore = fetch_entity_lore(ENTITY_NAME)

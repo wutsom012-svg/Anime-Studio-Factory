@@ -3,9 +3,73 @@ name: 1. Rig Builder (asset_rigs)
 on:
   workflow_dispatch:
     inputs:
-      entity_name:
-        description: 'ชื่อตัวละคร / สัตว์อสูร / พร็อพ (เช่น ซูมู่เฉิน, กิเลนน้อย, ไข่สัตว์อสูร)'
+      selected_char:
+        description: 'เลือกตัวละคร/สัตว์อสูรจากชีต (ดึงอัตโนมัติจาก GAS)'
+        type: choice
         required: true
+        default: '-- พิมพ์ชื่อเองในช่อง custom_name --'
+        options:
+          - '-- พิมพ์ชื่อเองในช่อง custom_name --'
+          - 'ซูมู่เฉิน'
+          - 'หลินซู่เสียน'
+          - 'หลี่อวิ๋นเทา'
+          - 'ซูหลิน'
+          - 'โอโนะ ซาโตชิ'
+          - 'ซูฉิงชาง'
+          - 'หลงหยวนจื๋อ'
+          - 'อิ่นหง'
+          - 'ซ่างกวนชิง'
+          - 'หลินฮุ่ยหลาน'
+          - 'อิ่นเหว่ยห่าว'
+          - 'หลงฮั่นเหวิน'
+          - 'จี้จิ่วอัน'
+          - 'หมี่เจี๋ย'
+          - 'เหยียนอี่อัน'
+          - 'ภูตมายาน้ำค้างเขียว'
+          - 'เหลยเจิ้งหง'
+          - 'เหลยซิวเหวิน'
+          - 'หลงเทาเจี่ย'
+          - 'เหวยหรูเฟิง'
+          - 'เปาซิงม่าน'
+          - 'กระเรียนเซียนกลางเมฆา'
+          - 'แมลงปอน้อยหลายตา'
+          - 'กระทิงเทพสะท้านปฐพี'
+          - 'เหยียนจวิ้น'
+          - 'หูลาทัง'
+          - 'จงเมิ่งจู๋'
+          - 'เยว่เยี่ยนป๋อ'
+          - 'อวี๋ผิง'
+          - 'ฮั่วจงเทา'
+          - 'มังกรศึกทองแดง'
+          - 'กิเลนน้อย'
+          - 'เจ้าวิญญาณเถาศักดิ์สิทธิ์'
+          - 'องครักษ์หลิงซู·อสูรพันกลไก'
+          - 'หม่าอวี่เจ๋อ'
+          - 'เหลยหมิงตุ้น'
+          - 'เจิ้งเฉียวเฉียว'
+          - 'เติ้งเยี่ยนจวิน'
+          - 'หลงข่าย'
+          - 'กู้เนี่ยนเจา'
+          - 'มังกรแท้หลิงเซียว'
+          - 'กู้ซือซือ'
+          - 'หลงสิบสาม'
+          - 'หลงสิบสี่'
+          - 'ซ่างกวนหลาน'
+          - 'หลงเป่า'
+          - 'โทนี่ ทาร์กส์'
+          - 'จาโคโม'
+          - 'พัคชิลยา'
+          - 'พัคปู้จิ้น'
+          - 'เกร็ก เบเลีย'
+          - 'อิโนอุเอะ คันกะ'
+          - 'เหวินข่าซือ'
+          - 'แมวหมวกงอบ'
+          - 'เซี่ยจื้อ'
+          - 'อูมู่เวยเอินเอินเยี่ยเอ่อร์ถู่เหวินโอวซ่าซือ·รุ่นที่สิบห้า อ๋าวเต๋อเปียว'
+      custom_name:
+        description: 'หรือพิมพ์ชื่อพร็อพ/ตัวละครใหม่เอง (ถ้ากรอกช่องนี้จะใช้ชื่อนี้แทน Dropdown)'
+        required: false
+        default: ''
       entity_type:
         description: 'ประเภทโมเดล'
         type: choice
@@ -24,7 +88,7 @@ on:
           - SVG_CUTOUT_25D
           - THREEJS_3D
       extra_notes:
-        description: 'รายละเอียดเพิ่มเติม (ไม่บังคับ เช่น ไข่สีทองมีรอยร้าวเรืองแสงสีฟ้า)'
+        description: 'รายละเอียดเพิ่มเติม (ไม่บังคับ)'
         required: false
         default: ''
 
@@ -49,7 +113,8 @@ jobs:
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ENTITY_NAME: ${{ github.event.inputs.entity_name }}
+          SELECTED_CHAR: ${{ github.event.inputs.selected_char }}
+          CUSTOM_NAME: ${{ github.event.inputs.custom_name }}
           ENTITY_TYPE: ${{ github.event.inputs.entity_type }}
           ENGINE_MODE: ${{ github.event.inputs.engine_mode }}
           EXTRA_NOTES: ${{ github.event.inputs.extra_notes }}
@@ -61,7 +126,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add assets/rigs/
           if ! git diff --cached --quiet; then
-            git commit -m "feat(rig): build ${{ github.event.inputs.entity_type }} rig for ${{ github.event.inputs.entity_name }}"
+            git commit -m "feat(rig): build ${{ github.event.inputs.entity_type }} rig"
             git pull --rebase origin main || true
             git push origin main
           fi
@@ -71,4 +136,5 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python scripts/telegram_bot.py msg "🧬 ปั้น Rig <b>${{ github.event.inputs.entity_name }}</b> [${{ github.event.inputs.entity_type }} | ${{ github.event.inputs.engine_mode }}] เสร็จแล้ว! บันทึกลง Repo และแท็บ asset_rigs เรียบร้อย"
+          TARGET="${{ github.event.inputs.custom_name || github.event.inputs.selected_char }}"
+          python scripts/telegram_bot.py msg "🧬 ปั้น Rig <b>${TARGET}</b> [${{ github.event.inputs.entity_type }} | ${{ github.event.inputs.engine_mode }}] เสร็จแล้ว!"
