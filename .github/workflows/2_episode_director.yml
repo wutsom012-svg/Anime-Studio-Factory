@@ -1,9 +1,91 @@
-name: 2. Episode Director (6-Shot)
+name: 2. Episode Director (6-Shot + Thai Voice + MP4)
+
 on:
   workflow_dispatch:
+    inputs:
+      ep_number:
+        description: 'ตอนที่ต้องการสร้างจากชีต recap (เช่น EP.1, EP.2)'
+        required: true
+        default: 'EP.1'
+      voice_gender:
+        description: 'เสียงพากย์ไทยอัตโนมัติ (Edge-TTS)'
+        type: choice
+        required: true
+        default: 'MALE'
+        options:
+          - MALE
+          - FEMALE
+      auto_render_mp4:
+        description: 'สั่งเรนเดอร์ MP4 พร้อมเสียงพากย์ส่งเข้า Telegram ทันที'
+        type: boolean
+        required: true
+        default: true
+      fps:
+        description: 'Frame rate (30 หรือ 60)'
+        type: choice
+        required: true
+        default: '30'
+        options:
+          - '30'
+          - '60'
+
 jobs:
-  build:
+  direct-and-render:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - run: echo "2. Episode Director (6-Shot) ready"
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg, Thai Fonts & Python Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-thai-tlwg
+          pip install requests pythainlp edge-tts
+
+      - name: Direct Episode, Normalize Thai & Generate Voiceover
+        env:
+          GAS_URL: ${{ secrets.GAS_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EP_NUMBER: ${{ github.event.inputs.ep_number }}
+          VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
+          SKIP_TTS: 'false'
+        run: python scripts/episode_assembler.py
+
+      - name: Commit Storyboard & HTML to Repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add episodes/
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(ep): direct ${{ github.event.inputs.ep_number }} (6-shot + thai voice)"
+            git pull --rebase origin main || true
+            git push origin main
+          fi
+
+      - name: Render MP4 with Thai Voice via HyperFrames CLI
+        if: ${{ github.event.inputs.auto_render_mp4 == 'true' }}
+        run: |
+          EP_DIR=$(python3 -c "import re; print(re.sub(r'[^a-zA-Z0-9]+', '', '${{ github.event.inputs.ep_number }}').upper() or 'EP1')")
+          echo "EP_DIR=${EP_DIR}" >> $GITHUB_ENV
+          npx -y hyperframes render "episodes/${EP_DIR}" --fps "${{ github.event.inputs.fps }}" --output "${EP_DIR}_final.mp4"
+          ls -lh "${EP_DIR}_final.mp4"
+
+      - name: Send Final MP4 to Telegram
+        if: ${{ github.event.inputs.auto_render_mp4 == 'true' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 ตอน ${{ github.event.inputs.ep_number }} (6-Shot + เสียงพากย์ไทย) เสร็จแล้ว!"
