@@ -8,6 +8,7 @@ from pathlib import Path
 
 from thai_normalizer import load_pronunciation_dict, normalize_thai_for_tts
 from tts_pipeline import generate_scene_audios
+from gemini_client import call_gemini_json
 
 GAS_URL = os.getenv("GAS_URL", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
@@ -62,7 +63,7 @@ def generate_storyboard(recap: dict, characters: list) -> dict:
 
     rules = Path("skills/director_6shot_rules.md").read_text(encoding="utf-8")
     char_names = [str(c.get("name", "")).strip() for c in characters[:30] if c.get("name")]
-    recap_text = json.dumps(recap, ensure_ascii=False)
+    recap_text = json.dumps(recap, ensure_ascii=False)[:4500]
 
     prompt = f"""You are an elite Anime Shorts Director for 9:16 vertical videos (HyperFrames).
 Follow these rules strictly:
@@ -93,25 +94,7 @@ Return ONLY a valid JSON object with this exact schema:
   ]
 }}
 """
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.6, "responseMimeType": "application/json"}
-    }
-
-    last_err = None
-    for model in discover_models():
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
-        print(f"🎬 Directing storyboard with {model}...")
-        resp = requests.post(url, json=payload, timeout=90)
-        if resp.status_code == 200:
-            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
-            print(f"✅ Storyboard generated via {model}")
-            return json.loads(text)
-        last_err = f"{model} -> HTTP {resp.status_code}: {resp.text[:160]}"
-        print(f"⚠️ {last_err}")
-
-    raise RuntimeError(f"All Gemini models failed: {last_err}")
+    return call_gemini_json(prompt, temperature=0.6, max_tokens=4096, timeout=180)
 
 def format_subtitle_html(narration: str, highlight: str) -> str:
     safe_text = html.escape(narration)

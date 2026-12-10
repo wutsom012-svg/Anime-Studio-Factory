@@ -4,10 +4,9 @@ import json
 import sys
 import requests
 from pathlib import Path
+from gemini_client import call_gemini_json
 
 GAS_URL = os.getenv("GAS_URL", "").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-
 SELECTED_CHAR = os.getenv("SELECTED_CHAR", "").strip()
 CUSTOM_NAME = os.getenv("CUSTOM_NAME", "").strip()
 ENTITY_NAME = CUSTOM_NAME if CUSTOM_NAME else ("" if SELECTED_CHAR.startswith("--") else SELECTED_CHAR)
@@ -29,50 +28,8 @@ def fetch_entity_lore(entity_name: str) -> str:
             if entity_name.lower() in str(c.get("name", "")).lower():
                 return f"Role: {c.get('role', '-')}, Gender: {c.get('gender', '-')}, Affiliation: {c.get('affiliation', '-')}, Traits: {c.get('traits', '-')}"
     except Exception as e:
-        print(f"⚠️ Could not fetch lore from GAS: {e}")
+        print(f"⚠️ Could not fetch lore from GAS: {e}", flush=True)
     return ""
-
-def discover_working_models() -> list:
-    candidates = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
-    try:
-        r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=15)
-        if r.status_code == 200:
-            for m in r.json().get("models", []):
-                name = m.get("name", "").replace("models/", "")
-                methods = m.get("supportedGenerationMethods", [])
-                if "generateContent" in methods and "flash" in name.lower() and name not in candidates:
-                    candidates.append(name)
-    except Exception:
-        pass
-    return candidates
-
-def call_gemini(prompt: str) -> dict:
-    if not GEMINI_API_KEY:
-        raise ValueError("Missing GEMINI_API_KEY secret")
-
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.4,
-            "responseMimeType": "application/json"
-        }
-    }
-
-    last_err = None
-    for model in discover_working_models():
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
-        print(f"🤖 Trying Gemini model: {model} ...")
-        resp = requests.post(url, json=payload, timeout=90)
-        if resp.status_code == 200:
-            data = resp.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
-            print(f"✅ Success with model: {model}")
-            return json.loads(text)
-        last_err = f"{model} -> HTTP {resp.status_code}: {resp.text[:160]}"
-        print(f"⚠️ {last_err}")
-
-    raise RuntimeError(f"All Gemini models failed. Last error: {last_err}")
 
 def sync_rig_to_gas(rig_payload: dict):
     if not GAS_URL:
@@ -82,7 +39,7 @@ def sync_rig_to_gas(rig_payload: dict):
         "ai_response": json.dumps(rig_payload, ensure_ascii=False)
     }
     resp = requests.post(GAS_URL, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), headers={"Content-Type": "text/plain;charset=utf-8"}, timeout=30)
-    print("📡 GAS asset_rigs sync status:", resp.status_code, resp.text[:200])
+    print("📡 GAS asset_rigs sync status:", resp.status_code, resp.text[:200], flush=True)
 
 def main():
     if not ENTITY_NAME:
@@ -111,8 +68,8 @@ Return ONLY a valid JSON object with these exact keys:
   "rig_code_snippet": "// Self-contained JS registering window.RIG_REGISTRY['{ENTITY_NAME}'] = function(container) {{ ... return {{ root, setState, update }}; }};"
 }}
 """
-    print(f"🧬 Generating {ENTITY_TYPE} rig for '{ENTITY_NAME}' ({ENGINE_MODE})...")
-    result = call_gemini(prompt)
+    print(f"🧬 Generating {ENTITY_TYPE} rig for '{ENTITY_NAME}' ({ENGINE_MODE})...", flush=True)
+    result = call_gemini_json(prompt, temperature=0.4, max_tokens=4096, timeout=180)
 
     folder_map = {"HUMAN": "human", "BEAST": "beast", "HERO_PROP": "props"}
     prefix_map = {"HUMAN": "human", "BEAST": "beast", "HERO_PROP": "prop"}
@@ -129,7 +86,7 @@ Return ONLY a valid JSON object with these exact keys:
         f"window.RIG_REGISTRY = window.RIG_REGISTRY || {{}};\n\n"
     )
     out_file.write_text(header + result.get("rig_code_snippet", "") + "\n", encoding="utf-8")
-    print(f"✅ Saved rig file: {out_file}")
+    print(f"✅ Saved rig file: {out_file}", flush=True)
 
     sync_rig_to_gas(result)
 
@@ -137,5 +94,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        print(f"❌ Rig Builder failed: {e}", file=sys.stderr)
+        print(f"❌ Rig Builder failed: {e}", file=sys.stderr, flush=True)
         sys.exit(1)
