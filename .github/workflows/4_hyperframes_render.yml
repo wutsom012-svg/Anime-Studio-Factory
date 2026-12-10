@@ -41,7 +41,7 @@ jobs:
         run: |
           EP="${{ github.event.inputs.ep_folder }}"
           FPS="${{ github.event.inputs.fps }}"
-          npx -y hyperframes render "episodes/${EP}/index.html" --fps "${FPS}" --output "${EP}_final.mp4"
+          npx -y hyperframes render "episodes/${EP}" --fps "${FPS}" --output "${EP}_final.mp4"
           ls -lh "${EP}_final.mp4"
 
       - name: Upload MP4 Artifact
