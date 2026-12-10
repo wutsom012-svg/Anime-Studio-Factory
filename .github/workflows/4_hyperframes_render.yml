@@ -1,9 +1,59 @@
 name: 4. HyperFrames Cloud Render MP4
+
 on:
   workflow_dispatch:
+    inputs:
+      ep_folder:
+        description: 'Episode folder name (e.g. EP1)'
+        required: true
+        default: 'EP1'
+      fps:
+        description: 'Frame rate (30 or 60)'
+        required: true
+        default: '30'
+
 jobs:
-  build:
+  render-mp4:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - run: echo "4. HyperFrames Cloud Render MP4 ready"
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg & Thai Fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-thai-tlwg
+          pip install requests
+
+      - name: Render HTML to MP4 via HyperFrames CLI
+        run: |
+          EP="${{ github.event.inputs.ep_folder }}"
+          FPS="${{ github.event.inputs.fps }}"
+          npx -y hyperframes render "episodes/${EP}/index.html" --fps "${FPS}" --output "${EP}_final.mp4"
+          ls -lh "${EP}_final.mp4"
+
+      - name: Upload MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.ep_folder }}-mp4
+          path: ${{ github.event.inputs.ep_folder }}_final.mp4
+
+      - name: Send MP4 to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          EP="${{ github.event.inputs.ep_folder }}"
+          python scripts/telegram_bot.py video "${EP}_final.mp4" "🎬 เรนเดอร์ ${EP} เสร็จแล้ว! (HyperFrames CLI)"
