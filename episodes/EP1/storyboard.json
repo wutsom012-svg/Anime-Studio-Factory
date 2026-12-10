@@ -1,0 +1,122 @@
+{
+  "ep_title": "ห้วงลึกอัสนี! มังกรศึกทองแดงผสานพลังมิติ",
+  "theme_color": "#38bdf8",
+  "scenes": [
+    {
+      "shot_type": "ECU_PROP",
+      "mood": "MYSTERY",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #1b2838 0%, #0b1015 75%)",
+      "narration": "แมวหมวกงอบสุดพริ้ว กระโดดข้ามมิติมุ่งสู่ห้วงลึกอัสนี!",
+      "highlight": "ข้ามมิติ",
+      "rule_card_title": "SECRET RULE",
+      "rule_card_text": "มิติลับโลกวิญญาณเปิดออกแล้ว",
+      "visual_icon": "🐱",
+      "actor_name": "",
+      "tts_text": "แมวหมวกงอบสุดพริ้ว กระโดดข้ามมิติมุ่งสู่ห้วงลึกอัสนี!"
+    },
+    {
+      "shot_type": "ORBIT_HERO",
+      "mood": "ACTION",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #2a1b15 0%, #100b0f 75%)",
+      "narration": "ซูมู่เฉินออกคำสั่งให้มังกรศึกทองแดงประยุกต์พลังมิติเข้ากับการพุ่งชน!",
+      "highlight": "มังกรศึกทองแดง",
+      "rule_card_title": "POWER LEVEL",
+      "rule_card_text": "ผสานพลังมิติ x พุ่งชนทะลวง",
+      "visual_icon": "🐉",
+      "actor_name": "ซูมู่เฉิน",
+      "tts_text": "ซูมู่เฉินออกคำสั่งให้มังกรศึกทองแดงประยุกต์พลังมิติเข้ากับการพุ่งชน!"
+    },
+    {
+      "shot_type": "SPLIT_SCREEN",
+      "mood": "EPIC",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #15281b 0%, #0b1510 75%)",
+      "narration": "ทดสอบสนามจริง! มังกรศึกทองแดงซัดกับหมีไม่ยอมแพ้จนตรึงเป้าหมายได้อยู่หมัด",
+      "highlight": "ตรึงเป้าหมาย",
+      "rule_card_title": "",
+      "rule_card_text": "",
+      "visual_icon": "⚔️",
+      "actor_name": "",
+      "tts_text": "ทดสอบสนามจริง! มังกรศึกทองแดงซัดกับหมีไม่ยอมแพ้จนตรึงเป้าหมายได้อยู่หมัด"
+    },
+    {
+      "shot_type": "OTS_DIALOGUE",
+      "mood": "CALM",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #1b1b28 0%, #0b0b15 75%)",
+      "narration": "ซูมู่เฉินถึงกับเอ่ยปากชม ผู้คิดค้นมังกรศึกทองแดงนี่มันอัจฉริยะชัดๆ!",
+      "highlight": "อัจฉริยะ",
+      "rule_card_title": "",
+      "rule_card_text": "",
+      "visual_icon": "💡",
+      "actor_name": "ซูมู่เฉิน",
+      "tts_text": "ซูมู่เฉินถึงกับเอ่ยปากชม ผู้คิดค้นมังกรศึกทองแดงนี่มันอัจฉริยะชัดๆ!"
+    },
+    {
+      "shot_type": "POV_IMPACT",
+      "mood": "SHOCK",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #281b28 0%, #150b15 75%)",
+      "narration": "ทันใดนั้น แมวหมวกงอบตามเสียงประหลาดพุ่งตรงเข้าสู่ถ้ำลับ!",
+      "highlight": "ถ้ำลับ",
+      "rule_card_title": "SYSTEM ALERT",
+      "rule_card_text": "ตรวจพบกระแสไฟฟ้าแรงสูง",
+      "visual_icon": "⚡",
+      "actor_name": "",
+      "tts_text": "ทันใดนั้น แมวหมวกงอบตามเสียงประหลาดพุ่งตรงเข้าสู่ถ้ำลับ!"
+    },
+    {
+      "shot_type": "TOP_DOWN_90",
+      "mood": "MYSTERY",
+      "bg_gradient": "radial-gradient(circle at 50% 35%, #1b2828 0%, #0b1515 75%)",
+      "narration": "เบื้องลึกในถ้ำมีกระแสไฟฟ้าสาดส่อง ความลับอะไรกำลังรอพวกเขาอยู่กันแน่!",
+      "highlight": "กระแสไฟฟ้า",
+      "rule_card_title": "TO BE CONTINUED",
+      "rule_card_text": "ตอนต่อไป: ความลับในถ้ำอัสนี",
+      "visual_icon": "🌀",
+      "actor_name": "",
+      "tts_text": "เบื้องลึกในถ้ำมีกระแสไฟฟ้าสาดส่อง ความลับอะไรกำลังรอพวกเขาอยู่กันแน่!"
+    }
+  ],
+  "timings": [
+    {
+      "scene_index": 1,
+      "audio_file": "audio/s01.mp3",
+      "start": 0.0,
+      "audio_duration": 4.18,
+      "duration": 4.43
+    },
+    {
+      "scene_index": 2,
+      "audio_file": "audio/s02.mp3",
+      "start": 4.43,
+      "audio_duration": 4.9,
+      "duration": 5.15
+    },
+    {
+      "scene_index": 3,
+      "audio_file": "audio/s03.mp3",
+      "start": 9.58,
+      "audio_duration": 5.33,
+      "duration": 5.58
+    },
+    {
+      "scene_index": 4,
+      "audio_file": "audio/s04.mp3",
+      "start": 15.16,
+      "audio_duration": 4.9,
+      "duration": 5.15
+    },
+    {
+      "scene_index": 5,
+      "audio_file": "audio/s05.mp3",
+      "start": 20.31,
+      "audio_duration": 3.98,
+      "duration": 4.23
+    },
+    {
+      "scene_index": 6,
+      "audio_file": "audio/s06.mp3",
+      "start": 24.54,
+      "audio_duration": 5.06,
+      "duration": 5.31
+    }
+  ]
+}

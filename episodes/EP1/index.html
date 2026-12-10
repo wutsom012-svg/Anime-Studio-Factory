@@ -3,186 +3,183 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EP1 — HyperFrames Test Composition</title>
+  <title>EP.1 — ห้วงลึกอัสนี! มังกรศึกทองแดงผสานพลังมิติ</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #05080c;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      font-family: 'Kanit', sans-serif;
-      overflow: hidden;
-    }
-    #stage {
-      position: relative;
-      width: 1080px;
-      height: 1920px;
-      background: radial-gradient(circle at 50% 35%, #1b2838 0%, #0b1015 70%, #05080c 100%);
-      overflow: hidden;
-      color: #fff;
-    }
-    .light-cone {
-      position: absolute;
-      top: -100px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 900px;
-      height: 1600px;
-      background: linear-gradient(180deg, rgba(250,204,21,0.28) 0%, rgba(56,189,248,0.06) 55%, rgba(0,0,0,0) 100%);
-      clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%);
-      mix-blend-mode: screen;
-      pointer-events: none;
-    }
-    .hud-top {
-      position: absolute;
-      top: 90px;
-      left: 60px;
-      right: 60px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      z-index: 20;
-    }
-    .badge {
-      background: rgba(15, 23, 42, 0.85);
-      border: 2px solid #38bdf8;
-      padding: 12px 26px;
-      border-radius: 14px;
-      font-size: 32px;
-      font-weight: 800;
-      color: #38bdf8;
-      letter-spacing: 1px;
-    }
-    .timer {
-      font-size: 34px;
-      font-weight: 800;
-      color: #facc15;
-      background: rgba(15, 23, 42, 0.85);
-      padding: 12px 24px;
-      border-radius: 14px;
-      border: 2px solid #facc15;
-    }
-    .hero-prop {
-      position: absolute;
-      top: 44%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 420px;
-      height: 520px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-    }
-    .rune-ring {
-      position: absolute;
-      width: 520px;
-      height: 520px;
-      border-radius: 50%;
-      border: 6px dashed rgba(56, 189, 248, 0.7);
-      box-shadow: 0 0 60px rgba(56, 189, 248, 0.45);
-    }
-    .egg-core {
-      width: 260px;
-      height: 340px;
-      border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
-      background: radial-gradient(circle at 35% 30%, #fef08a 0%, #d97706 50%, #451a03 100%);
-      box-shadow: 0 0 80px rgba(250, 204, 21, 0.55);
-      position: relative;
-      overflow: hidden;
-    }
-    .rule-card {
-      position: absolute;
-      top: 280px;
-      left: 50%;
-      transform: translateX(-50%) scale(0);
-      width: 880px;
-      background: rgba(15, 23, 42, 0.92);
-      border-left: 12px solid #facc15;
-      border-radius: 18px;
-      padding: 32px 40px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.6);
-      z-index: 15;
-    }
-    .rule-title { font-size: 30px; color: #facc15; font-weight: 800; margin-bottom: 8px; }
-    .rule-text { font-size: 40px; color: #f8fafc; font-weight: 800; }
-    .subtitle-box {
-      position: absolute;
-      bottom: 240px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 920px;
-      text-align: center;
-      font-size: 54px;
-      font-weight: 900;
-      line-height: 1.35;
-      text-shadow: 0 6px 18px rgba(0,0,0,0.95), 0 0 4px #000;
-      z-index: 25;
-    }
-    .hl {
-      background: #d4e157;
-      color: #0b1015;
-      padding: 2px 18px;
-      border-radius: 12px;
-      text-shadow: none;
-    }
+    body { background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Kanit', sans-serif; overflow: hidden; }
+    #stage { position: relative; width: 1080px; height: 1920px; background: #05080c; overflow: hidden; color: #fff; }
+    .scene-layer { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
+    .light-cone { position: absolute; top: -120px; left: 50%; transform: translateX(-50%); width: 920px; height: 1650px; background: linear-gradient(180deg, rgba(250,204,21,0.25) 0%, rgba(56,189,248,0.06) 55%, rgba(0,0,0,0) 100%); clip-path: polygon(34% 0%, 66% 0%, 100% 100%, 0% 100%); mix-blend-mode: screen; pointer-events: none; }
+    .hud-top { position: absolute; top: 80px; left: 56px; right: 56px; display: flex; justify-content: space-between; align-items: center; z-index: 90; }
+    .badge { background: rgba(15,23,42,0.88); border: 2px solid #38bdf8; padding: 12px 24px; border-radius: 14px; font-size: 30px; font-weight: 800; color: #38bdf8; max-width: 720px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .timer { font-size: 32px; font-weight: 800; color: #facc15; background: rgba(15,23,42,0.88); padding: 12px 22px; border-radius: 14px; border: 2px solid #facc15; }
+    .shot-pill { position: absolute; top: 180px; left: 56px; font-size: 22px; font-weight: 700; color: rgba(255,255,255,0.55); letter-spacing: 2px; }
+    .rule-card { position: absolute; top: 240px; left: 50%; transform: translateX(-50%); width: 900px; background: rgba(15,23,42,0.92); border-left: 12px solid #facc15; border-radius: 18px; padding: 28px 36px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); z-index: 30; }
+    .rule-title { font-size: 28px; color: #facc15; font-weight: 800; margin-bottom: 6px; }
+    .rule-text { font-size: 38px; color: #f8fafc; font-weight: 800; line-height: 1.3; }
+    .hero-stage { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 520px; height: 520px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+    .rune-ring { position: absolute; width: 500px; height: 500px; border-radius: 50%; border: 6px dashed rgba(56,189,248,0.65); box-shadow: 0 0 60px rgba(56,189,248,0.35); }
+    .hero-emblem { font-size: 190px; filter: drop-shadow(0 0 40px rgba(250,204,21,0.55)); z-index: 5; }
+    .actor-tag { margin-top: 24px; background: rgba(15,23,42,0.85); border: 2px solid rgba(250,204,21,0.75); color: #fef08a; font-size: 32px; font-weight: 800; padding: 6px 26px; border-radius: 999px; z-index: 6; }
+    .subtitle-box { position: absolute; bottom: 220px; left: 50%; transform: translateX(-50%); width: 930px; text-align: center; font-size: 52px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 4px #000; z-index: 40; }
+    .hl { background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }
   </style>
 </head>
 <body>
   <div id="stage" data-composition-id="ep1" data-start="0" data-width="1080" data-height="1920">
-    <div class="light-cone clip" data-start="0" data-duration="6" data-track-index="0"></div>
-
-    <div class="hud-top clip" data-start="0" data-duration="6" data-track-index="1">
-      <div class="badge">EP.01 | ANIME FACTORY</div>
-      <div class="timer" id="timerText">00:06</div>
+    <div class="hud-top clip" data-start="0" data-duration="29.85" data-track-index="1">
+      <div class="badge">EP.1 | ห้วงลึกอัสนี! มังกรศึกทองแดงผสานพลังมิติ</div>
+      <div class="timer" id="timerText">00:00</div>
     </div>
 
-    <div class="hero-prop clip" id="heroProp" data-start="0" data-duration="6" data-track-index="1">
-      <div class="rune-ring" id="runeRing"></div>
-      <div class="egg-core" id="eggCore"></div>
+    <div class="scene-layer clip" id="scene_1" data-start="0.0" data-duration="4.43" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #1b2838 0%, #0b1015 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">ECU_PROP</div>
+      <div class="rule-card" id="scene_1_card">
+        <div class="rule-title">💠 SECRET RULE</div>
+        <div class="rule-text">มิติลับโลกวิญญาณเปิดออกแล้ว</div>
+      </div>
+      <div class="hero-stage" id="scene_1_hero">
+        <div class="rune-ring" id="scene_1_ring"></div>
+        <div class="hero-emblem">🐱</div>
+        
+      </div>
+      <div class="subtitle-box" id="scene_1_sub">แมวหมวกงอบสุดพริ้ว กระโดด<span class="hl">ข้ามมิติ</span>มุ่งสู่ห้วงลึกอัสนี!</div>
     </div>
 
-    <div class="rule-card clip" id="ruleCard" data-start="1.5" data-duration="4.5" data-track-index="2">
-      <div class="rule-title">💠 SYSTEM NOTIFICATION</div>
-      <div class="rule-text">ตรวจพบสายเลือดบรรพกาล: กิเลนเหยียบเมฆมงคล</div>
+    <div class="scene-layer clip" id="scene_2" data-start="4.43" data-duration="5.15" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #2a1b15 0%, #100b0f 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">ORBIT_HERO</div>
+      <div class="rule-card" id="scene_2_card">
+        <div class="rule-title">💠 POWER LEVEL</div>
+        <div class="rule-text">ผสานพลังมิติ x พุ่งชนทะลวง</div>
+      </div>
+      <div class="hero-stage" id="scene_2_hero">
+        <div class="rune-ring" id="scene_2_ring"></div>
+        <div class="hero-emblem">🐉</div>
+        <div class="actor-tag">ซูมู่เฉิน</div>
+      </div>
+      <div class="subtitle-box" id="scene_2_sub">ซูมู่เฉินออกคำสั่งให้<span class="hl">มังกรศึกทองแดง</span>ประยุกต์พลังมิติเข้ากับการพุ่งชน!</div>
     </div>
 
-    <div class="subtitle-box clip" id="subBox" data-start="0" data-duration="6" data-track-index="3">
-      ทดสอบท่อเรนเดอร์ <span class="hl">HyperFrames 60fps</span> สำเร็จแล้ว!
+    <div class="scene-layer clip" id="scene_3" data-start="9.58" data-duration="5.58" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #15281b 0%, #0b1510 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">SPLIT_SCREEN</div>
+      <div class="hero-stage" id="scene_3_hero">
+        <div class="rune-ring" id="scene_3_ring"></div>
+        <div class="hero-emblem">⚔️</div>
+        
+      </div>
+      <div class="subtitle-box" id="scene_3_sub">ทดสอบสนามจริง! มังกรศึกทองแดงซัดกับหมีไม่ยอมแพ้จน<span class="hl">ตรึงเป้าหมาย</span>ได้อยู่หมัด</div>
     </div>
 
+    <div class="scene-layer clip" id="scene_4" data-start="15.16" data-duration="5.15" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #1b1b28 0%, #0b0b15 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">OTS_DIALOGUE</div>
+      <div class="hero-stage" id="scene_4_hero">
+        <div class="rune-ring" id="scene_4_ring"></div>
+        <div class="hero-emblem">💡</div>
+        <div class="actor-tag">ซูมู่เฉิน</div>
+      </div>
+      <div class="subtitle-box" id="scene_4_sub">ซูมู่เฉินถึงกับเอ่ยปากชม ผู้คิดค้นมังกรศึกทองแดงนี่มัน<span class="hl">อัจฉริยะ</span>ชัดๆ!</div>
+    </div>
+
+    <div class="scene-layer clip" id="scene_5" data-start="20.31" data-duration="4.23" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #281b28 0%, #150b15 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">POV_IMPACT</div>
+      <div class="rule-card" id="scene_5_card">
+        <div class="rule-title">💠 SYSTEM ALERT</div>
+        <div class="rule-text">ตรวจพบกระแสไฟฟ้าแรงสูง</div>
+      </div>
+      <div class="hero-stage" id="scene_5_hero">
+        <div class="rune-ring" id="scene_5_ring"></div>
+        <div class="hero-emblem">⚡</div>
+        
+      </div>
+      <div class="subtitle-box" id="scene_5_sub">ทันใดนั้น แมวหมวกงอบตามเสียงประหลาดพุ่งตรงเข้าสู่<span class="hl">ถ้ำลับ</span>!</div>
+    </div>
+
+    <div class="scene-layer clip" id="scene_6" data-start="24.54" data-duration="5.31" data-track-index="0" style="background:radial-gradient(circle at 50% 35%, #1b2828 0%, #0b1515 75%);">
+      <div class="light-cone"></div>
+      <div class="shot-pill">TOP_DOWN_90</div>
+      <div class="rule-card" id="scene_6_card">
+        <div class="rule-title">💠 TO BE CONTINUED</div>
+        <div class="rule-text">ตอนต่อไป: ความลับในถ้ำอัสนี</div>
+      </div>
+      <div class="hero-stage" id="scene_6_hero">
+        <div class="rune-ring" id="scene_6_ring"></div>
+        <div class="hero-emblem">🌀</div>
+        
+      </div>
+      <div class="subtitle-box" id="scene_6_sub">เบื้องลึกในถ้ำมี<span class="hl">กระแสไฟฟ้า</span>สาดส่อง ความลับอะไรกำลังรอพวกเขาอยู่กันแน่!</div>
+    </div>
+    <audio data-start="0.0" data-duration="4.18" data-track-index="2" data-volume="1.0" src="audio/s01.mp3"></audio>
+    <audio data-start="4.43" data-duration="4.9" data-track-index="2" data-volume="1.0" src="audio/s02.mp3"></audio>
+    <audio data-start="9.58" data-duration="5.33" data-track-index="2" data-volume="1.0" src="audio/s03.mp3"></audio>
+    <audio data-start="15.16" data-duration="4.9" data-track-index="2" data-volume="1.0" src="audio/s04.mp3"></audio>
+    <audio data-start="20.31" data-duration="3.98" data-track-index="2" data-volume="1.0" src="audio/s05.mp3"></audio>
+    <audio data-start="24.54" data-duration="5.06" data-track-index="2" data-volume="1.0" src="audio/s06.mp3"></audio>
     <script>
       const tl = gsap.timeline({ paused: true });
 
-      // Continuous Ken Burns push-in + rotating rune ring
-      tl.to("#heroProp", { scale: 1.18, duration: 6, ease: "none" }, 0);
-      tl.to("#runeRing", { rotation: 360, duration: 6, ease: "none" }, 0);
+      tl.set("#scene_1", { opacity: 1, zIndex: 11 }, 0.0);
+      tl.fromTo("#scene_1_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 4.43, ease: "none" }, 0.0);
+      tl.to("#scene_1_ring", { rotation: 360, duration: 4.43, ease: "none" }, 0.0);
+      tl.from("#scene_1_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 0.0);
+      tl.fromTo("#scene_1_card", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.7)" }, 0.35);
+      tl.set("#scene_1", { opacity: 0 }, 4.43);
 
-      // Shake egg & pop-in System Rule Card at 1.5s
-      tl.to("#eggCore", { x: 8, duration: 0.08, repeat: 8, yoyo: true }, 1.2);
-      tl.to("#ruleCard", { scale: 1, duration: 0.55, ease: "back.out(1.7)" }, 1.5);
+      tl.set("#scene_2", { opacity: 1, zIndex: 12 }, 4.43);
+      tl.fromTo("#scene_2_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 5.15, ease: "none" }, 4.43);
+      tl.to("#scene_2_ring", { rotation: 360, duration: 5.15, ease: "none" }, 4.43);
+      tl.from("#scene_2_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 4.43);
+      tl.fromTo("#scene_2_card", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.7)" }, 4.78);
+      tl.set("#scene_2", { opacity: 0 }, 9.58);
 
-      // Subtitle pop-up
-      tl.from("#subBox", { y: 40, opacity: 0, duration: 0.5, ease: "power3.out" }, 0.2);
+      tl.set("#scene_3", { opacity: 1, zIndex: 13 }, 9.58);
+      tl.fromTo("#scene_3_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 5.58, ease: "none" }, 9.58);
+      tl.to("#scene_3_ring", { rotation: 360, duration: 5.58, ease: "none" }, 9.58);
+      tl.from("#scene_3_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 9.58);
+      tl.set("#scene_3", { opacity: 0 }, 15.16);
 
-      // Countdown timer sync
-      const timerObj = { sec: 6 };
+      tl.set("#scene_4", { opacity: 1, zIndex: 14 }, 15.16);
+      tl.fromTo("#scene_4_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 5.15, ease: "none" }, 15.16);
+      tl.to("#scene_4_ring", { rotation: 360, duration: 5.15, ease: "none" }, 15.16);
+      tl.from("#scene_4_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 15.16);
+      tl.set("#scene_4", { opacity: 0 }, 20.31);
+
+      tl.set("#scene_5", { opacity: 1, zIndex: 15 }, 20.31);
+      tl.fromTo("#scene_5_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 4.23, ease: "none" }, 20.31);
+      tl.to("#scene_5_ring", { rotation: 360, duration: 4.23, ease: "none" }, 20.31);
+      tl.from("#scene_5_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 20.31);
+      tl.fromTo("#scene_5_card", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.7)" }, 20.66);
+      tl.set("#scene_5", { opacity: 0 }, 24.54);
+
+      tl.set("#scene_6", { opacity: 1, zIndex: 16 }, 24.54);
+      tl.fromTo("#scene_6_hero", { scale: 0.92, y: 20 }, { scale: 1.12, y: -10, duration: 5.31, ease: "none" }, 24.54);
+      tl.to("#scene_6_ring", { rotation: 360, duration: 5.31, ease: "none" }, 24.54);
+      tl.from("#scene_6_sub", { y: 35, opacity: 0, duration: 0.4, ease: "power3.out" }, 24.54);
+      tl.fromTo("#scene_6_card", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.7)" }, 24.89);
+      tl.set("#scene_6", { opacity: 0 }, 29.85);
+      const totalDur = 29.85;
+      const timerObj = { sec: totalDur };
       tl.to(timerObj, {
         sec: 0,
-        duration: 6,
+        duration: totalDur,
         ease: "none",
         onUpdate: () => {
-          const s = Math.ceil(timerObj.sec);
-          document.getElementById("timerText").innerText = "00:0" + Math.max(0, s);
+          const s = Math.max(0, Math.ceil(timerObj.sec));
+          const m = Math.floor(s / 60);
+          const r = s % 60;
+          document.getElementById("timerText").innerText = String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
         }
       }, 0);
 
       window.__timelines = window.__timelines || {};
-      window.__timelines.ep1 = tl;
+      window.__timelines["ep1"] = tl;
     </script>
   </div>
 </body>
