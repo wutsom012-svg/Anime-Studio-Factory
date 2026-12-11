@@ -1,0 +1,352 @@
+import os
+import re
+import json
+import sys
+import html
+import shutil
+import requests
+from pathlib import Path
+
+from thai_normalizer import load_pronunciation_dict, normalize_thai_for_tts
+from tts_pipeline import generate_scene_audios
+
+GAS_URL = os.getenv("GAS_URL", "").strip()
+EP_NUMBER = os.getenv("EP_NUMBER", "LATEST").strip()
+RENDER_MODE = os.getenv("RENDER_MODE", "AUTO_CANVAS_OR_V23").strip()
+ASPECT_RATIO = os.getenv("ASPECT_RATIO", "9:16").strip()
+VOICE_GENDER = os.getenv("VOICE_GENDER", "MALE").upper().strip()
+VOICE_RATE = os.getenv("VOICE_RATE", "+8%").strip()
+SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() == "true"
+
+def ep_folder_name(ep_str: str) -> str:
+    clean = re.sub(r"[^a-zA-Z0-9]+", "", ep_str).upper()
+    return clean if clean else "EP1"
+
+def fetch_sheet_data() -> dict:
+    if not GAS_URL:
+        raise ValueError("Missing GAS_URL secret")
+    resp = requests.get(f"{GAS_URL}?action=video_series", timeout=35)
+    resp.raise_for_status()
+    return resp.json()
+
+def pick_episode_from_sheet(data: dict, ep_query: str) -> dict:
+    episodes = data.get("episodes", [])
+    if not episodes:
+        raise RuntimeError("ยังไม่มีข้อมูลตอนในแท็บ video_series เลยครับ กรุณากดบันทึกตอนจากหน้าเว็บ Tampermonkey ลงชีตก่อน")
+    if not ep_query or ep_query.upper() == "LATEST":
+        return episodes[-1]
+    q_norm = re.sub(r"\s+", "", ep_query).lower()
+    q_digits = re.sub(r"\D+", "", ep_query)
+    for ep in reversed(episodes):
+        ep_val = str(ep.get("ep_number", "")).strip()
+        if q_norm == re.sub(r"\s+", "", ep_val).lower():
+            return ep
+        if q_digits and q_digits == re.sub(r"\D+", "", ep_val):
+            return ep
+    avail = ", ".join([str(e.get("ep_number", "?")) for e in episodes[-8:]])
+    raise RuntimeError(f"ไม่พบตอน '{ep_query}' ในแท็บ video_series (ตอนที่มีในชีต: {avail})")
+
+def parse_scenes(ep: dict) -> list:
+    raw_json = str(ep.get("scenes_code_json", "") or "").strip()
+    scenes = []
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, list):
+                scenes = parsed
+            elif isinstance(parsed, dict) and isinstance(parsed.get("scenes"), list):
+                scenes = parsed["scenes"]
+        except Exception as e:
+            print(f"⚠️ scenes_code_json parse warning: {e}", flush=True)
+
+    if not scenes:
+        lines = [ln.strip() for ln in re.split(r"[\r\n]+", str(ep.get("voice_script", "") or "")) if ln.strip()]
+        cuts = ["over_shoulder", "ecu_hero_prop", "solo_center", "top_down_flatlay", "dutch_angle_tension", "action_clash"]
+        for i, ln in enumerate(lines, start=1):
+            scenes.append({
+                "scene_no": i,
+                "theme": "courtyard_day_2d",
+                "camCut": cuts[(i - 1) % len(cuts)],
+                "cameraMotion": "zoom_in" if i % 2 == 1 else "dramatic_push",
+                "dialogue": ln,
+                "narration": ln,
+                "speaker": "left"
+            })
+
+    normalized = []
+    for idx, s in enumerate(scenes, start=1):
+        dial = str(s.get("dialogue") or s.get("narration") or "").strip()
+        if not dial:
+            continue
+        item = dict(s)
+        item["scene_no"] = idx
+        item["dialogue"] = dial
+        item["narration"] = dial
+        item.setdefault("theme", "courtyard_day_2d")
+        item.setdefault("camCut", "over_shoulder" if idx % 2 == 1 else "ecu_hero_prop")
+        item.setdefault("cameraMotion", "zoom_in")
+        item.setdefault("puppetPose", "point_talk")
+        item.setdefault("expression", "smirk_calm")
+        item.setdefault("fxOverlay", "none")
+        item.setdefault("highlight", "")
+        normalized.append(item)
+
+    if not normalized:
+        raise RuntimeError("ไม่พบข้อความบทพากย์หรือซีนในตอนนี้เลยครับ")
+    return normalized
+
+def is_full_html_code(code: str) -> bool:
+    c = (code or "").strip().lower()
+    return c.startswith("<!doctype") or c.startswith("<html") or ("<body" in c and "</html>" in c)
+
+def format_subtitle_html(narration: str, highlight: str) -> str:
+    safe_text = html.escape(narration)
+    safe_hl = html.escape(highlight or "").strip()
+    if safe_hl and safe_hl in safe_text:
+        return safe_text.replace(safe_hl, f'<span class="hl">{safe_hl}</span>', 1)
+    return safe_text
+
+def prepare_canvas_iframe_html(raw_html: str) -> str:
+    bridge = """
+<style id="hf-canvas-clean-css">
+  html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; height: 100% !important; overflow: hidden !important; background: #05080c !important; }
+  .controls, .control-bar, .export-dock, #controls, #dock, [data-dock] { display: none !important; }
+</style>
+<script id="hf-canvas-bridge">
+  window.addEventListener("message", function(ev) {
+    if (!ev.data || ev.data.type !== "HF_SEEK") return;
+    var t = Number(ev.data.time || 0);
+    try {
+      if (window.gsap && window.gsap.globalTimeline) {
+        window.gsap.globalTimeline.pause();
+        window.gsap.globalTimeline.time(t);
+      }
+      if (typeof window.seekTo === "function") window.seekTo(t);
+      if (typeof window.renderAt === "function") window.renderAt(t);
+      window.dispatchEvent(new CustomEvent("hf-seek", { detail: { time: t } }));
+    } catch (e) {}
+  });
+</script>
+"""
+    if "</head>" in raw_html:
+        return raw_html.replace("</head>", bridge + "\n</head>", 1)
+    return bridge + "\n" + raw_html
+
+def build_audio_and_sub_blocks(scenes: list, timings: list):
+    audio_tags = []
+    for t in timings:
+        audio_tags.append(
+            f'    <audio data-start="{t["start"]}" data-duration="{t["audio_duration"]}" '
+            f'data-track-index="2" data-volume="1.0" src="{t["audio_file"]}"></audio>'
+        )
+    sub_divs, sub_gsap = [], []
+    if SHOW_SUBTITLES:
+        for i, (sc, tm) in enumerate(zip(scenes, timings), start=1):
+            sid = f"sub_{i}"
+            st, du = tm["start"], tm["duration"]
+            sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""))
+            sub_divs.append(
+                f'    <div class="sub-wrap clip" id="{sid}" data-start="{st}" data-duration="{du}" data-track-index="1">'
+                f'<div class="subtitle-box">{sub_html}</div></div>'
+            )
+            sub_gsap.append(
+                f'      tl.set("#{sid}", {{ opacity: 1 }}, {st});\n'
+                f'      tl.from("#{sid} .subtitle-box", {{ y: 26, opacity: 0, duration: 0.32, ease: "power3.out" }}, {st});\n'
+                f'      tl.set("#{sid}", {{ opacity: 0 }}, {round(st + du, 2)});'
+            )
+    return "\n".join(audio_tags), "\n".join(sub_divs), "\n".join(sub_gsap)
+
+def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list) -> str:
+    total_dur = round(sum(t["duration"] for t in timings), 2)
+    is_portrait = (ASPECT_RATIO != "16:9")
+    stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
+    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings)
+
+    return f"""<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>{html.escape(ep_label)} — {html.escape(ep_title)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Kanit', sans-serif; overflow: hidden; }}
+    #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080c; overflow: hidden; color: #fff; }}
+    #canvasFrame {{ position: absolute; inset: 0; width: 100%; height: 100%; border: none; z-index: 1; }}
+    .sub-wrap {{ position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 25; }}
+    .subtitle-box {{ position: absolute; bottom: {210 if is_portrait else 52}px; left: 50%; transform: translateX(-50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {50 if is_portrait else 38}px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px #000; }}
+    .hl {{ background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }}
+  </style>
+</head>
+<body>
+  <div id="stage" data-composition-id="{ep_id}" data-start="0" data-width="{stage_w}" data-height="{stage_h}">
+    <iframe id="canvasFrame" class="clip" src="canvas_scene.html" data-start="0" data-duration="{total_dur}" data-track-index="0"></iframe>
+{sub_divs}
+{audio_html}
+    <script>
+      const frame = document.getElementById("canvasFrame");
+      const totalDur = {total_dur};
+      const tl = gsap.timeline({{ paused: true }});
+      const clock = {{ t: 0 }};
+      tl.to(clock, {{
+        t: totalDur,
+        duration: totalDur,
+        ease: "none",
+        onUpdate: () => {{
+          try {{
+            if (frame && frame.contentWindow) {{
+              frame.contentWindow.postMessage({{ type: "HF_SEEK", time: clock.t }}, "*");
+            }}
+          }} catch (e) {{}}
+        }}
+      }}, 0);
+{sub_gsap}
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["{ep_id}"] = tl;
+    </script>
+  </div>
+</body>
+</html>
+"""
+
+def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, sheet_data: dict, engine_mode: str) -> str:
+    total_dur = round(sum(t["duration"] for t in timings), 2)
+    is_portrait = (ASPECT_RATIO != "16:9")
+    stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
+    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings)
+
+    payload_for_js = {
+        "renderMode": engine_mode,
+        "scenes": scenes,
+        "timings": timings,
+        "characters": sheet_data.get("characters", []),
+        "character_vault": sheet_data.get("character_vault", {}),
+        "location_vault": sheet_data.get("location_vault", {})
+    }
+    safe_json_str = json.dumps(payload_for_js, ensure_ascii=False).replace("</", "<\\/")
+
+    return f"""<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>{html.escape(ep_label)} — {html.escape(ep_title)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <script src="v23_hyper_engine.js"></script>
+  <script src="rigs_and_modules.js"></script>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Kanit', sans-serif; overflow: hidden; }}
+    #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080c; overflow: hidden; color: #fff; }}
+    #v23Canvas {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }}
+    .hud-top {{ position: absolute; top: {72 if is_portrait else 24}px; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; z-index: 30; }}
+    .badge {{ background: rgba(15,23,42,0.88); border: 2px solid #38bdf8; padding: 10px 22px; border-radius: 14px; font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #38bdf8; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .timer {{ font-size: {30 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(15,23,42,0.88); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
+    .sub-wrap {{ position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 25; }}
+    .subtitle-box {{ position: absolute; bottom: {210 if is_portrait else 52}px; left: 50%; transform: translateX(-50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {50 if is_portrait else 38}px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px #000; }}
+    .hl {{ background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }}
+  </style>
+</head>
+<body>
+  <div id="stage" data-composition-id="{ep_id}" data-start="0" data-width="{stage_w}" data-height="{stage_h}">
+    <canvas id="v23Canvas" class="clip" width="{stage_w}" height="{stage_h}" data-start="0" data-duration="{total_dur}" data-track-index="0"></canvas>
+    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="1">
+      <div class="badge">{html.escape(ep_label)} | {html.escape(ep_title)}</div>
+      <div class="timer" id="timerText">00:00</div>
+    </div>
+{sub_divs}
+{audio_html}
+    <script>
+      window.EPISODE_DATA = {safe_json_str};
+      const canvas = document.getElementById("v23Canvas");
+      const totalDur = {total_dur};
+      const tl = gsap.timeline({{ paused: true }});
+      const clock = {{ t: 0 }};
+      tl.to(clock, {{
+        t: totalDur,
+        duration: totalDur,
+        ease: "none",
+        onUpdate: () => {{
+          window.V23HyperEngine.renderAt(canvas, clock.t, window.EPISODE_DATA);
+          const rem = Math.max(0, Math.ceil(totalDur - clock.t));
+          const m = Math.floor(rem / 60);
+          const r = rem % 60;
+          document.getElementById("timerText").innerText = String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+        }}
+      }}, 0);
+{sub_gsap}
+      window.V23HyperEngine.renderAt(canvas, 0, window.EPISODE_DATA);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["{ep_id}"] = tl;
+    </script>
+  </div>
+</body>
+</html>
+"""
+
+def main():
+    print(f"📡 Fetching saved episode '{EP_NUMBER}' from Google Sheets (GAS)...", flush=True)
+    sheet_data = fetch_sheet_data()
+    ep = pick_episode_from_sheet(sheet_data, EP_NUMBER)
+    ep_label = str(ep.get("ep_number") or EP_NUMBER).strip()
+    ep_title = str(ep.get("episode_title") or ep_label).strip()
+    live_code = str(ep.get("live_scene_code") or "").strip()
+
+    scenes = parse_scenes(ep)
+    pron_rules = load_pronunciation_dict(sheet_data.get("glossary", []))
+    for sc in scenes:
+        sc["tts_text"] = normalize_thai_for_tts(sc.get("narration", ""), pron_rules)
+
+    ep_dir_name = ep_folder_name(ep_label)
+    ep_dir = Path("episodes") / ep_dir_name
+    ep_dir.mkdir(parents=True, exist_ok=True)
+
+    gh_env = os.getenv("GITHUB_ENV")
+    if gh_env:
+        with open(gh_env, "a", encoding="utf-8") as f:
+            f.write(f"EP_DIR={ep_dir_name}\n")
+            f.write(f"EP_LABEL={ep_label}\n")
+
+    timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=VOICE_RATE)
+    (ep_dir / "storyboard.json").write_text(
+        json.dumps({"ep_number": ep_label, "ep_title": ep_title, "scenes": scenes, "timings": timings}, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+    use_canvas_html = (RENDER_MODE == "AUTO_CANVAS_OR_V23" and is_full_html_code(live_code))
+    if use_canvas_html:
+        print(f"🎨 ตรวจพบโค้ด HTML เต็มจาก Gemini Canvas ในชีต -> ประกอบร่างพร้อมเสียงพากย์ไทย ({len(scenes)} ซีน)!", flush=True)
+        (ep_dir / "canvas_scene.html").write_text(prepare_canvas_iframe_html(live_code), encoding="utf-8")
+        html_out = build_canvas_wrapper_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings)
+    else:
+        engine_mode = "anime_25d_sharp" if RENDER_MODE == "AUTO_CANVAS_OR_V23" else RENDER_MODE
+        print(f"🎬 ใช้เอนจิน V23/V25 ({engine_mode}) + ข้อมูลที่เซฟจากหน้าเว็บ ({len(scenes)} ซีน)!", flush=True)
+        shutil.copy2(Path("engine/v23_hyper_engine.js"), ep_dir / "v23_hyper_engine.js")
+        rig_parts = ["window.RIG_REGISTRY = window.RIG_REGISTRY || {};"]
+        for js_file in sorted(Path("assets/rigs").rglob("*.js")):
+            try:
+                rig_parts.append(f"// [REPO RIG] {js_file.name}\n" + js_file.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        for ent_name, rig_obj in (sheet_data.get("asset_rigs") or {}).items():
+            snippet = str((rig_obj or {}).get("rig_code_snippet", "")).strip()
+            if snippet:
+                rig_parts.append(f"// [GAS RIG] {ent_name}\n" + snippet)
+        if live_code and not is_full_html_code(live_code):
+            clean_js = re.sub(r"^<script[^>]*>|</script>$", "", live_code, flags=re.IGNORECASE).strip()
+            rig_parts.append("// [SHEET LIVE MODULE]\ntry {\n" + clean_js + "\n} catch(e) { console.warn(e); }")
+        (ep_dir / "rigs_and_modules.js").write_text("\n\n".join(rig_parts) + "\n", encoding="utf-8")
+        html_out = build_v23_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, sheet_data, engine_mode)
+
+    (ep_dir / "index.html").write_text(html_out, encoding="utf-8")
+    print(f"✅ พร้อมเรนเดอร์ episodes/{ep_dir_name}/index.html (รวม {sum(t['duration'] for t in timings):.2f} วินาที)", flush=True)
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print(f"❌ Render From Sheet failed: {e}", file=sys.stderr, flush=True)
+        sys.exit(1)

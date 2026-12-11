@@ -1,0 +1,102 @@
+name: Render MP4 from Sheet (Pure Factory)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ep_number:
+        description: 'ชื่อตอนในแท็บ video_series (ใส่ LATEST เพื่อเอาตอนล่าสุด)'
+        required: true
+        default: 'LATEST'
+      render_mode:
+        description: 'โหมดภาพ (AUTO จะใช้โค้ด Canvas HTML ถ้ามี ไม่งั้นใช้ V23 2.5D)'
+        type: choice
+        required: true
+        default: 'AUTO_CANVAS_OR_V23'
+        options:
+          - AUTO_CANVAS_OR_V23
+          - anime_25d_sharp
+          - cinematic_drama
+          - retro_8bit
+          - flat_vector_story
+      aspect_ratio:
+        description: 'สัดส่วนวิดีโอ'
+        type: choice
+        required: true
+        default: '9:16'
+        options:
+          - '9:16'
+          - '16:9'
+      voice_gender:
+        description: 'เสียงพากย์ไทย (Edge-TTS)'
+        type: choice
+        required: true
+        default: 'MALE'
+        options:
+          - MALE
+          - FEMALE
+      show_subtitles:
+        description: 'ซ้อนซับคาราโอเกะภาษาไทย'
+        type: boolean
+        required: true
+        default: true
+      fps:
+        description: 'Frame rate'
+        type: choice
+        required: true
+        default: '30'
+        options:
+          - '30'
+          - '60'
+
+jobs:
+  render-from-sheet:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg, Thai Fonts & Python Audio Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-thai-tlwg
+          pip install requests pythainlp edge-tts
+
+      - name: Fetch Sheet, Generate Thai Voice & Build HyperFrames Bundle
+        env:
+          GAS_URL: ${{ secrets.GAS_URL }}
+          EP_NUMBER: ${{ github.event.inputs.ep_number }}
+          RENDER_MODE: ${{ github.event.inputs.render_mode }}
+          ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
+          VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
+          SHOW_SUBTITLES: ${{ github.event.inputs.show_subtitles }}
+        run: python scripts/render_from_sheet.py
+
+      - name: Render Final MP4 via HyperFrames CLI
+        run: |
+          npx -y hyperframes render "episodes/${EP_DIR}" --fps "${{ github.event.inputs.fps }}" --output "${EP_DIR}_final.mp4"
+          ls -lh "${EP_DIR}_final.mp4"
+
+      - name: Upload MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.EP_DIR }}-mp4
+          path: ${{ env.EP_DIR }}_final.mp4
+
+      - name: Send MP4 to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (${{ github.event.inputs.render_mode }} | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"
