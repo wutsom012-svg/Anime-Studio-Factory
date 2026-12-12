@@ -21,18 +21,23 @@ STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
 
 DEFAULT_BLUEPRINT = {
     "font_family": "Kanit",
+    "sub_x_pct": 50,
     "sub_y_pct": 85,
-    "sub_size": 50,
+    "sub_size": 46,
+    "stroke_width": 6.5,
     "sub_color": "#ffffff",
     "sub_stroke": "#09090b",
     "karaoke_style": "pill",
-    "karaoke_bg": "#d4e157",
+    "karaoke_bg": "#ffd54f",
     "karaoke_text": "#0b1015",
     "badge_show": True,
+    "badge_x_pct": 5,
     "badge_y_pct": 4,
     "badge_border": "#38bdf8",
     "timer_show": True,
-    "syswin_y_pct": 23
+    "syswin_x_pct": 50,
+    "syswin_y_pct": 24,
+    "voice_speed": 1.0
 }
 
 def load_blueprint(ep: dict) -> dict:
@@ -43,9 +48,9 @@ def load_blueprint(ep: dict) -> dict:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 bp.update(parsed)
-                print(f"🎨 โหลด Style Blueprint สำเร็จ: font={bp['font_family']}, sub_y={bp['sub_y_pct']}%, karaoke={bp['karaoke_style']}", flush=True)
+                print(f"🎨 รับค่า Studio V25.1 สำเร็จ: font={bp['font_family']}, sub=({bp['sub_x_pct']}%,{bp['sub_y_pct']}%), size={bp['sub_size']}px, karaoke={bp['karaoke_style']}", flush=True)
         except Exception as e:
-            print(f"⚠️ STYLE_BLUEPRINT parse warning (ใช้ค่าเริ่มต้น): {e}", flush=True)
+            print(f"⚠️ STYLE_BLUEPRINT parse warning: {e}", flush=True)
     return bp
 
 def ep_folder_name(ep_str: str) -> str:
@@ -136,7 +141,6 @@ def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
     safe_hl = html.escape(highlight or "").strip()
     if safe_hl and safe_hl in safe_text:
         return safe_text.replace(safe_hl, f'<span class="hl">{safe_hl}</span>', 1)
-    # ถ้าไม่ได้ระบุ highlight มา ให้ไฮไลต์คำแรกอัตโนมัติในโหมดคาราโอเกะ
     words = safe_text.split(" ")
     if len(words) >= 2:
         return f'<span class="hl">{words[0]}</span> ' + " ".join(words[1:])
@@ -170,22 +174,22 @@ def prepare_canvas_iframe_html(raw_html: str) -> str:
 
 def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
     font_name = bp.get("font_family", "Kanit")
-    sub_top = max(5, min(95, float(bp.get("sub_y_pct", 85))))
-    sub_size = int(bp.get("sub_size", 50 if is_portrait else 38))
-    if not is_portrait:
-        sub_size = max(24, int(sub_size * 0.78))
+    sub_x = max(10, min(90, float(bp.get("sub_x_pct", 50))))
+    sub_y = max(5, min(95, float(bp.get("sub_y_pct", 85))))
+    sub_size = int(bp.get("sub_size", 46))
+    stroke_w = max(0, min(16, float(bp.get("stroke_width", 6.5))))
     sub_color = bp.get("sub_color", "#ffffff")
     sub_stroke = bp.get("sub_stroke", "#09090b")
     k_style = bp.get("karaoke_style", "pill")
-    k_bg = bp.get("karaoke_bg", "#d4e157")
+    k_bg = bp.get("karaoke_bg", "#ffd54f")
     k_text = bp.get("karaoke_text", "#0b1015")
     badge_top = max(1, min(40, float(bp.get("badge_y_pct", 4))))
     badge_border = bp.get("badge_border", "#38bdf8")
 
     if k_style == "text_color":
-        hl_css = f"color: {k_bg}; background: transparent; padding: 0; text-shadow: 0 4px 14px rgba(0,0,0,0.95);"
+        hl_css = f"color: {k_bg}; background: transparent; padding: 0;"
     elif k_style == "pill":
-        hl_css = f"background: {k_bg}; color: {k_text}; padding: 2px 16px; border-radius: 12px; text-shadow: none;"
+        hl_css = f"background: {k_bg}; color: {k_text}; padding: 2px 16px; border-radius: 12px; -webkit-text-stroke: 0; text-shadow: none;"
     else:
         hl_css = ""
 
@@ -194,8 +198,8 @@ def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
     .hud-top {{ position: absolute; top: {badge_top}%; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; z-index: 30; }}
     .badge {{ background: rgba(15,23,42,0.88); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {28 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
     .timer {{ font-size: {30 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(15,23,42,0.88); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
-    .subtitle-box {{ position: absolute; top: {sub_top}%; left: 50%; transform: translate(-50%, -50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: 2px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px {sub_stroke}; }}
-    .hl {{ {hl_css} -webkit-text-stroke: 0; }}
+    .subtitle-box {{ position: absolute; top: {sub_y}%; left: {sub_x}%; transform: translate(-50%, -50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(1, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 5px 16px rgba(0,0,0,0.96), 0 0 {max(2, round(stroke_w))}px {sub_stroke}; }}
+    .hl {{ {hl_css} }}
     """
 
 def build_audio_and_sub_blocks(scenes: list, timings: list, bp: dict):
@@ -301,10 +305,11 @@ def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timin
     bp_css = build_blueprint_css(bp, is_portrait)
     font_q = bp.get("font_family", "Kanit").replace(" ", "+")
 
-    # อัปเดตตำแหน่งหน้าต่างระบบตาม Blueprint
-    sys_y = max(0.08, min(0.85, float(bp.get("syswin_y_pct", 23)) / 100.0))
+    sys_x = max(0.10, min(0.90, float(bp.get("syswin_x_pct", 50)) / 100.0))
+    sys_y = max(0.08, min(0.85, float(bp.get("syswin_y_pct", 24)) / 100.0))
     for sc in scenes:
         if isinstance(sc.get("elemLayout"), dict) and isinstance(sc["elemLayout"].get("sysWin"), dict):
+            sc["elemLayout"]["sysWin"]["x"] = sys_x
             sc["elemLayout"]["sysWin"]["y"] = sys_y
 
     payload_for_js = {
@@ -395,7 +400,11 @@ def main():
             f.write(f"EP_DIR={ep_dir_name}\n")
             f.write(f"EP_LABEL={ep_label}\n")
 
-    timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=VOICE_RATE)
+    spd_val = float(bp.get("voice_speed", 1.0))
+    rate_pct = int(round((spd_val - 1.0) * 100))
+    eff_rate = f"{rate_pct:+d}%" if rate_pct != 0 else VOICE_RATE
+
+    timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=eff_rate)
     (ep_dir / "storyboard.json").write_text(
         json.dumps({"ep_number": ep_label, "ep_title": ep_title, "style_blueprint": bp, "scenes": scenes, "timings": timings}, ensure_ascii=False, indent=2),
         encoding="utf-8"
@@ -403,12 +412,12 @@ def main():
 
     use_canvas_html = (RENDER_MODE == "AUTO_CANVAS_OR_V23" and is_full_html_code(live_code))
     if use_canvas_html:
-        print(f"🎨 ตรวจพบโค้ด HTML เต็มจาก Gemini Canvas -> ประกอบร่างพร้อม Style Blueprint ({len(scenes)} ซีน)!", flush=True)
+        print(f"🎨 ตรวจพบโค้ด HTML เต็มจาก Gemini Canvas -> ประกอบร่างพร้อม Studio V25.1 Config ({len(scenes)} ซีน)!", flush=True)
         (ep_dir / "canvas_scene.html").write_text(prepare_canvas_iframe_html(live_code), encoding="utf-8")
         html_out = build_canvas_wrapper_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
     else:
         engine_mode = "anime_25d_sharp" if RENDER_MODE == "AUTO_CANVAS_OR_V23" else RENDER_MODE
-        print(f"🎬 ใช้เอนจิน V23/V26 ({engine_mode}) + Style Blueprint ({len(scenes)} ซีน)!", flush=True)
+        print(f"🎬 ใช้เอนจิน V23/V25.1 ({engine_mode}) + Studio Config ({len(scenes)} ซีน)!", flush=True)
         shutil.copy2(Path("engine/v23_hyper_engine.js"), ep_dir / "v23_hyper_engine.js")
         rig_parts = ["window.RIG_REGISTRY = window.RIG_REGISTRY || {};"]
         for js_file in sorted(Path("assets/rigs").rglob("*.js")):
