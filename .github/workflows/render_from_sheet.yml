@@ -47,6 +47,10 @@ on:
         options:
           - '30'
           - '60'
+      style_blueprint:
+        description: 'JSON ค่าจัดวาง Layout & Karaoke จากหน้าพรีวิวเปล่า V26 (ไม่บังคับ)'
+        required: false
+        default: ''
 
 jobs:
   render-from-sheet:
@@ -81,6 +85,7 @@ jobs:
           ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
           VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
           SHOW_SUBTITLES: ${{ github.event.inputs.show_subtitles }}
+          STYLE_BLUEPRINT: ${{ github.event.inputs.style_blueprint }}
         run: python scripts/render_from_sheet.py
 
       - name: Render Final MP4 via HyperFrames CLI
@@ -99,4 +104,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (${{ github.event.inputs.render_mode }} | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"
+          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (V26 Blueprint | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"

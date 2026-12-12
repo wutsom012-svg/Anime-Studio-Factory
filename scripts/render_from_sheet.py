@@ -17,6 +17,36 @@ ASPECT_RATIO = os.getenv("ASPECT_RATIO", "9:16").strip()
 VOICE_GENDER = os.getenv("VOICE_GENDER", "MALE").upper().strip()
 VOICE_RATE = os.getenv("VOICE_RATE", "+8%").strip()
 SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() == "true"
+STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
+
+DEFAULT_BLUEPRINT = {
+    "font_family": "Kanit",
+    "sub_y_pct": 85,
+    "sub_size": 50,
+    "sub_color": "#ffffff",
+    "sub_stroke": "#09090b",
+    "karaoke_style": "pill",
+    "karaoke_bg": "#d4e157",
+    "karaoke_text": "#0b1015",
+    "badge_show": True,
+    "badge_y_pct": 4,
+    "badge_border": "#38bdf8",
+    "timer_show": True,
+    "syswin_y_pct": 23
+}
+
+def load_blueprint(ep: dict) -> dict:
+    bp = dict(DEFAULT_BLUEPRINT)
+    raw = STYLE_BLUEPRINT_RAW or str(ep.get("style_blueprint") or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                bp.update(parsed)
+                print(f"🎨 โหลด Style Blueprint สำเร็จ: font={bp['font_family']}, sub_y={bp['sub_y_pct']}%, karaoke={bp['karaoke_style']}", flush=True)
+        except Exception as e:
+            print(f"⚠️ STYLE_BLUEPRINT parse warning (ใช้ค่าเริ่มต้น): {e}", flush=True)
+    return bp
 
 def ep_folder_name(ep_str: str) -> str:
     clean = re.sub(r"[^a-zA-Z0-9]+", "", ep_str).upper()
@@ -32,7 +62,7 @@ def fetch_sheet_data() -> dict:
 def pick_episode_from_sheet(data: dict, ep_query: str) -> dict:
     episodes = data.get("episodes", [])
     if not episodes:
-        raise RuntimeError("ยังไม่มีข้อมูลตอนในแท็บ video_series เลยครับ กรุณากดบันทึกตอนจากหน้าเว็บ Tampermonkey ลงชีตก่อน")
+        raise RuntimeError("ยังไม่มีข้อมูลตอนในแท็บ video_series เลยครับ กรุณากดบันทึกตอนจากหน้าเว็บลงชีตก่อน")
     if not ep_query or ep_query.upper() == "LATEST":
         return episodes[-1]
     q_norm = re.sub(r"\s+", "", ep_query).lower()
@@ -99,11 +129,17 @@ def is_full_html_code(code: str) -> bool:
     c = (code or "").strip().lower()
     return c.startswith("<!doctype") or c.startswith("<html") or ("<body" in c and "</html>" in c)
 
-def format_subtitle_html(narration: str, highlight: str) -> str:
+def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
     safe_text = html.escape(narration)
+    if bp.get("karaoke_style") == "none":
+        return safe_text
     safe_hl = html.escape(highlight or "").strip()
     if safe_hl and safe_hl in safe_text:
         return safe_text.replace(safe_hl, f'<span class="hl">{safe_hl}</span>', 1)
+    # ถ้าไม่ได้ระบุ highlight มา ให้ไฮไลต์คำแรกอัตโนมัติในโหมดคาราโอเกะ
+    words = safe_text.split(" ")
+    if len(words) >= 2:
+        return f'<span class="hl">{words[0]}</span> ' + " ".join(words[1:])
     return safe_text
 
 def prepare_canvas_iframe_html(raw_html: str) -> str:
@@ -132,7 +168,37 @@ def prepare_canvas_iframe_html(raw_html: str) -> str:
         return raw_html.replace("</head>", bridge + "\n</head>", 1)
     return bridge + "\n" + raw_html
 
-def build_audio_and_sub_blocks(scenes: list, timings: list):
+def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
+    font_name = bp.get("font_family", "Kanit")
+    sub_top = max(5, min(95, float(bp.get("sub_y_pct", 85))))
+    sub_size = int(bp.get("sub_size", 50 if is_portrait else 38))
+    if not is_portrait:
+        sub_size = max(24, int(sub_size * 0.78))
+    sub_color = bp.get("sub_color", "#ffffff")
+    sub_stroke = bp.get("sub_stroke", "#09090b")
+    k_style = bp.get("karaoke_style", "pill")
+    k_bg = bp.get("karaoke_bg", "#d4e157")
+    k_text = bp.get("karaoke_text", "#0b1015")
+    badge_top = max(1, min(40, float(bp.get("badge_y_pct", 4))))
+    badge_border = bp.get("badge_border", "#38bdf8")
+
+    if k_style == "text_color":
+        hl_css = f"color: {k_bg}; background: transparent; padding: 0; text-shadow: 0 4px 14px rgba(0,0,0,0.95);"
+    elif k_style == "pill":
+        hl_css = f"background: {k_bg}; color: {k_text}; padding: 2px 16px; border-radius: 12px; text-shadow: none;"
+    else:
+        hl_css = ""
+
+    return f"""
+    body {{ font-family: '{font_name}', 'Kanit', sans-serif; }}
+    .hud-top {{ position: absolute; top: {badge_top}%; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; z-index: 30; }}
+    .badge {{ background: rgba(15,23,42,0.88); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {28 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .timer {{ font-size: {30 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(15,23,42,0.88); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
+    .subtitle-box {{ position: absolute; top: {sub_top}%; left: 50%; transform: translate(-50%, -50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: 2px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px {sub_stroke}; }}
+    .hl {{ {hl_css} -webkit-text-stroke: 0; }}
+    """
+
+def build_audio_and_sub_blocks(scenes: list, timings: list, bp: dict):
     audio_tags = []
     for t in timings:
         audio_tags.append(
@@ -144,7 +210,7 @@ def build_audio_and_sub_blocks(scenes: list, timings: list):
         for i, (sc, tm) in enumerate(zip(scenes, timings), start=1):
             sid = f"sub_{i}"
             st, du = tm["start"], tm["duration"]
-            sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""))
+            sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""), bp)
             sub_divs.append(
                 f'    <div class="sub-wrap clip" id="{sid}" data-start="{st}" data-duration="{du}" data-track-index="1">'
                 f'<div class="subtitle-box">{sub_html}</div></div>'
@@ -156,11 +222,23 @@ def build_audio_and_sub_blocks(scenes: list, timings: list):
             )
     return "\n".join(audio_tags), "\n".join(sub_divs), "\n".join(sub_gsap)
 
-def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list) -> str:
+def build_hud_html(ep_label: str, ep_title: str, total_dur: float, bp: dict) -> str:
+    show_badge = bp.get("badge_show", True)
+    show_timer = bp.get("timer_show", True)
+    if not show_badge and not show_timer:
+        return ""
+    b_html = f'<div class="badge">{html.escape(ep_label)} | {html.escape(ep_title)}</div>' if show_badge else '<div></div>'
+    t_html = '<div class="timer" id="timerText">00:00</div>' if show_timer else '<div></div>'
+    return f'    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="1">{b_html}{t_html}</div>'
+
+def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, bp: dict) -> str:
     total_dur = round(sum(t["duration"] for t in timings), 2)
     is_portrait = (ASPECT_RATIO != "16:9")
     stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
-    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings)
+    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings, bp)
+    hud_html = build_hud_html(ep_label, ep_title, total_dur, bp)
+    bp_css = build_blueprint_css(bp, is_portrait)
+    font_q = bp.get("font_family", "Kanit").replace(" ", "+")
 
     return f"""<!DOCTYPE html>
 <html lang="th">
@@ -168,21 +246,21 @@ def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
   <meta charset="UTF-8">
   <title>{html.escape(ep_label)} — {html.escape(ep_title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family={font_q}:wght@600;800;900&family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Kanit', sans-serif; overflow: hidden; }}
+    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow: hidden; }}
     #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080c; overflow: hidden; color: #fff; }}
     #canvasFrame {{ position: absolute; inset: 0; width: 100%; height: 100%; border: none; z-index: 1; }}
     .sub-wrap {{ position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 25; }}
-    .subtitle-box {{ position: absolute; bottom: {210 if is_portrait else 52}px; left: 50%; transform: translateX(-50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {50 if is_portrait else 38}px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px #000; }}
-    .hl {{ background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }}
+{bp_css}
   </style>
 </head>
 <body>
   <div id="stage" data-composition-id="{ep_id}" data-start="0" data-width="{stage_w}" data-height="{stage_h}">
     <iframe id="canvasFrame" class="clip" src="canvas_scene.html" data-start="0" data-duration="{total_dur}" data-track-index="0"></iframe>
+{hud_html}
 {sub_divs}
 {audio_html}
     <script>
@@ -196,8 +274,11 @@ def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
         ease: "none",
         onUpdate: () => {{
           try {{
-            if (frame && frame.contentWindow) {{
-              frame.contentWindow.postMessage({{ type: "HF_SEEK", time: clock.t }}, "*");
+            if (frame && frame.contentWindow) frame.contentWindow.postMessage({{ type: "HF_SEEK", time: clock.t }}, "*");
+            const tEl = document.getElementById("timerText");
+            if (tEl) {{
+              const rem = Math.max(0, Math.ceil(totalDur - clock.t));
+              tEl.innerText = String(Math.floor(rem / 60)).padStart(2, "0") + ":" + String(rem % 60).padStart(2, "0");
             }}
           }} catch (e) {{}}
         }}
@@ -211,11 +292,20 @@ def build_canvas_wrapper_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
 </html>
 """
 
-def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, sheet_data: dict, engine_mode: str) -> str:
+def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, sheet_data: dict, engine_mode: str, bp: dict) -> str:
     total_dur = round(sum(t["duration"] for t in timings), 2)
     is_portrait = (ASPECT_RATIO != "16:9")
     stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
-    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings)
+    audio_html, sub_divs, sub_gsap = build_audio_and_sub_blocks(scenes, timings, bp)
+    hud_html = build_hud_html(ep_label, ep_title, total_dur, bp)
+    bp_css = build_blueprint_css(bp, is_portrait)
+    font_q = bp.get("font_family", "Kanit").replace(" ", "+")
+
+    # อัปเดตตำแหน่งหน้าต่างระบบตาม Blueprint
+    sys_y = max(0.08, min(0.85, float(bp.get("syswin_y_pct", 23)) / 100.0))
+    for sc in scenes:
+        if isinstance(sc.get("elemLayout"), dict) and isinstance(sc["elemLayout"].get("sysWin"), dict):
+            sc["elemLayout"]["sysWin"]["y"] = sys_y
 
     payload_for_js = {
         "renderMode": engine_mode,
@@ -233,30 +323,23 @@ def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timin
   <meta charset="UTF-8">
   <title>{html.escape(ep_label)} — {html.escape(ep_title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family={font_q}:wght@600;800;900&family=Kanit:wght@600;800;900&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script src="v23_hyper_engine.js"></script>
   <script src="rigs_and_modules.js"></script>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: 'Kanit', sans-serif; overflow: hidden; }}
+    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow: hidden; }}
     #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080c; overflow: hidden; color: #fff; }}
     #v23Canvas {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }}
-    .hud-top {{ position: absolute; top: {72 if is_portrait else 24}px; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; z-index: 30; }}
-    .badge {{ background: rgba(15,23,42,0.88); border: 2px solid #38bdf8; padding: 10px 22px; border-radius: 14px; font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #38bdf8; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-    .timer {{ font-size: {30 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(15,23,42,0.88); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
     .sub-wrap {{ position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 25; }}
-    .subtitle-box {{ position: absolute; bottom: {210 if is_portrait else 52}px; left: 50%; transform: translateX(-50%); width: {930 if is_portrait else 1080}px; text-align: center; font-size: {50 if is_portrait else 38}px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 6px #000; }}
-    .hl {{ background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }}
+{bp_css}
   </style>
 </head>
 <body>
   <div id="stage" data-composition-id="{ep_id}" data-start="0" data-width="{stage_w}" data-height="{stage_h}">
     <canvas id="v23Canvas" class="clip" width="{stage_w}" height="{stage_h}" data-start="0" data-duration="{total_dur}" data-track-index="0"></canvas>
-    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="1">
-      <div class="badge">{html.escape(ep_label)} | {html.escape(ep_title)}</div>
-      <div class="timer" id="timerText">00:00</div>
-    </div>
+{hud_html}
 {sub_divs}
 {audio_html}
     <script>
@@ -271,10 +354,11 @@ def build_v23_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timin
         ease: "none",
         onUpdate: () => {{
           window.V23HyperEngine.renderAt(canvas, clock.t, window.EPISODE_DATA);
-          const rem = Math.max(0, Math.ceil(totalDur - clock.t));
-          const m = Math.floor(rem / 60);
-          const r = rem % 60;
-          document.getElementById("timerText").innerText = String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+          const tEl = document.getElementById("timerText");
+          if (tEl) {{
+            const rem = Math.max(0, Math.ceil(totalDur - clock.t));
+            tEl.innerText = String(Math.floor(rem / 60)).padStart(2, "0") + ":" + String(rem % 60).padStart(2, "0");
+          }}
         }}
       }}, 0);
 {sub_gsap}
@@ -291,6 +375,7 @@ def main():
     print(f"📡 Fetching saved episode '{EP_NUMBER}' from Google Sheets (GAS)...", flush=True)
     sheet_data = fetch_sheet_data()
     ep = pick_episode_from_sheet(sheet_data, EP_NUMBER)
+    bp = load_blueprint(ep)
     ep_label = str(ep.get("ep_number") or EP_NUMBER).strip()
     ep_title = str(ep.get("episode_title") or ep_label).strip()
     live_code = str(ep.get("live_scene_code") or "").strip()
@@ -312,18 +397,18 @@ def main():
 
     timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=VOICE_RATE)
     (ep_dir / "storyboard.json").write_text(
-        json.dumps({"ep_number": ep_label, "ep_title": ep_title, "scenes": scenes, "timings": timings}, ensure_ascii=False, indent=2),
+        json.dumps({"ep_number": ep_label, "ep_title": ep_title, "style_blueprint": bp, "scenes": scenes, "timings": timings}, ensure_ascii=False, indent=2),
         encoding="utf-8"
     )
 
     use_canvas_html = (RENDER_MODE == "AUTO_CANVAS_OR_V23" and is_full_html_code(live_code))
     if use_canvas_html:
-        print(f"🎨 ตรวจพบโค้ด HTML เต็มจาก Gemini Canvas ในชีต -> ประกอบร่างพร้อมเสียงพากย์ไทย ({len(scenes)} ซีน)!", flush=True)
+        print(f"🎨 ตรวจพบโค้ด HTML เต็มจาก Gemini Canvas -> ประกอบร่างพร้อม Style Blueprint ({len(scenes)} ซีน)!", flush=True)
         (ep_dir / "canvas_scene.html").write_text(prepare_canvas_iframe_html(live_code), encoding="utf-8")
-        html_out = build_canvas_wrapper_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings)
+        html_out = build_canvas_wrapper_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
     else:
         engine_mode = "anime_25d_sharp" if RENDER_MODE == "AUTO_CANVAS_OR_V23" else RENDER_MODE
-        print(f"🎬 ใช้เอนจิน V23/V25 ({engine_mode}) + ข้อมูลที่เซฟจากหน้าเว็บ ({len(scenes)} ซีน)!", flush=True)
+        print(f"🎬 ใช้เอนจิน V23/V26 ({engine_mode}) + Style Blueprint ({len(scenes)} ซีน)!", flush=True)
         shutil.copy2(Path("engine/v23_hyper_engine.js"), ep_dir / "v23_hyper_engine.js")
         rig_parts = ["window.RIG_REGISTRY = window.RIG_REGISTRY || {};"]
         for js_file in sorted(Path("assets/rigs").rglob("*.js")):
@@ -339,7 +424,7 @@ def main():
             clean_js = re.sub(r"^<script[^>]*>|</script>$", "", live_code, flags=re.IGNORECASE).strip()
             rig_parts.append("// [SHEET LIVE MODULE]\ntry {\n" + clean_js + "\n} catch(e) { console.warn(e); }")
         (ep_dir / "rigs_and_modules.js").write_text("\n\n".join(rig_parts) + "\n", encoding="utf-8")
-        html_out = build_v23_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, sheet_data, engine_mode)
+        html_out = build_v23_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, sheet_data, engine_mode, bp)
 
     (ep_dir / "index.html").write_text(html_out, encoding="utf-8")
     print(f"✅ พร้อมเรนเดอร์ episodes/{ep_dir_name}/index.html (รวม {sum(t['duration'] for t in timings):.2f} วินาที)", flush=True)
