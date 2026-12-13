@@ -128,7 +128,9 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
         print(f"⚠️ ซีน {scene_no}: ไม่พบ CF_ACCOUNT_ID หรือ CF_API_TOKEN ใน GitHub Secrets", flush=True)
         return False
 
-    style_suffix = ", modern high-budget anime manhwa art style, Solo Leveling aesthetic, dramatic cinematic lighting, crisp cel shading, vibrant neon mana effects, ultra detailed, no text, no watermark"
+    is_portrait = (ASPECT_RATIO != "16:9")
+    img_w, img_h = (768, 1344) if is_portrait else (1344, 768)
+    style_suffix = ", modern high-budget anime manhwa art style, Solo Leveling aesthetic, clean crisp lineart, symmetrical eyes, anatomically correct hands and proportions, dramatic cinematic lighting, cel shading, ultra detailed, no text, no watermark"
     full_prompt = (prompt if prompt else "dramatic dark fantasy anime scene, glowing magical aura, high detail") + style_suffix
 
     url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
@@ -136,7 +138,7 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
         "Authorization": f"Bearer {CF_API_TOKEN}",
         "Content-Type": "application/json"
     }
-    payload = {"prompt": full_prompt[:950], "steps": 4}
+    payload = {"prompt": full_prompt[:950], "steps": 8, "width": img_w, "height": img_h}
 
     for attempt in range(1, 4):
         try:
