@@ -4,7 +4,7 @@ import json
 import sys
 import html
 import time
-import urllib.parse
+import base64
 import requests
 from pathlib import Path
 
@@ -12,11 +12,12 @@ from thai_normalizer import load_pronunciation_dict, normalize_thai_for_tts
 from tts_pipeline import generate_scene_audios
 
 GAS_URL = os.getenv("GAS_URL", "").strip()
+CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
+CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 EP_NUMBER = os.getenv("EP_NUMBER", "LATEST").strip()
-RENDER_MODE = os.getenv("RENDER_MODE", "AUTO_CANVAS_OR_V23").strip()
 ASPECT_RATIO = os.getenv("ASPECT_RATIO", "9:16").strip()
-VOICE_GENDER = os.getenv("VOICE_GENDER", "MALE").upper().strip()
-VOICE_RATE = os.getenv("VOICE_RATE", "+8%").strip()
+VOICE_GENDER = os.getenv("VOICE_GENDER", "FEMALE").upper().strip()
+VOICE_RATE = os.getenv("VOICE_RATE", "+6%").strip()
 SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() == "true"
 STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
 
@@ -24,8 +25,8 @@ DEFAULT_BLUEPRINT = {
     "font_family": "Kanit",
     "sub_x_pct": 50,
     "sub_y_pct": 84,
-    "sub_size": 46,
-    "stroke_width": 6.5,
+    "sub_size": 56,
+    "stroke_width": 8.0,
     "sub_color": "#ffffff",
     "sub_stroke": "#09090b",
     "karaoke_style": "pill",
@@ -36,8 +37,6 @@ DEFAULT_BLUEPRINT = {
     "badge_y_pct": 4,
     "badge_border": "#38bdf8",
     "timer_show": True,
-    "syswin_x_pct": 50,
-    "syswin_y_pct": 30,
     "voice_speed": 1.0
 }
 
@@ -49,7 +48,6 @@ def load_blueprint(ep: dict) -> dict:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 bp.update(parsed)
-                print(f"🎨 โหลด Studio Blueprint สำเร็จ: font={bp['font_family']}, sub_y={bp['sub_y_pct']}%, size={bp['sub_size']}px", flush=True)
         except Exception as e:
             print(f"⚠️ STYLE_BLUEPRINT parse warning: {e}", flush=True)
     return bp
@@ -68,7 +66,7 @@ def fetch_sheet_data() -> dict:
 def pick_episode_from_sheet(data: dict, ep_query: str) -> dict:
     episodes = data.get("episodes", [])
     if not episodes:
-        raise RuntimeError("ยังไม่มีข้อมูลตอนในแท็บ video_series เลยครับ")
+        raise RuntimeError("ยังไม่มีข้อมูลตอนในแท็บ video_series")
     if not ep_query or ep_query.upper() == "LATEST":
         return episodes[-1]
     q_norm = re.sub(r"\s+", "", ep_query).lower()
@@ -80,28 +78,6 @@ def pick_episode_from_sheet(data: dict, ep_query: str) -> dict:
         if q_digits and q_digits == re.sub(r"\D+", "", ep_val):
             return ep
     return episodes[-1]
-
-def build_fallback_image_prompt(sc: dict, idx: int) -> str:
-    theme_map = {
-        "wooden_hall_2d": "grand dark marble and wooden fantasy academy hall with tall glowing windows, golden sunbeams",
-        "courtyard_day_2d": "ancient fantasy stone courtyard arena under dramatic twilight sky, floating mana embers",
-        "battlefield_forest": "mystical dark fantasy forest with glowing blue mist and moonlight shafts",
-        "gothic_castle": "dark gothic fantasy castle corridor with flickering blue torches, cinematic shadows",
-        "bedroom_castle_25d": "moody medieval noble chamber at night with moonlight streaming through tall window"
-    }
-    shot_map = {
-        "ecu_hero_prop": "Extreme close-up macro shot on a glowing ancient golden artifact ring radiating cyan mana energy, shallow depth of field",
-        "over_shoulder": "Dramatic over-the-shoulder cinematic anime shot looking across a tense fantasy hall",
-        "top_down_flatlay": "Top-down 90-degree bird-eye view of a glowing runic summoning circle on stone floor",
-        "solo_center": "Dramatic low-angle medium close-up of a sharp-eyed dark-haired anime protagonist in dark royal coat with glowing blue aura",
-        "dutch_angle_tension": "Tense dutch-angle anime shot, dramatic high-contrast shadow lighting, intense atmosphere",
-        "action_clash": "Dynamic anime action shot, explosive golden and cyan mana energy clash, speed lines, glowing sparks"
-    }
-    bg = theme_map.get(str(sc.get("theme") or ""), theme_map["wooden_hall_2d"])
-    shot = shot_map.get(str(sc.get("camCut") or ""), shot_map["solo_center"])
-    prop = str(sc.get("focusProp") or "").strip()
-    extra = f", focusing on mystical glowing {prop}" if prop else ""
-    return f"{shot}{extra}, {bg}, Solo Leveling manhwa anime art style, sharp cel shading, volumetric lighting, ultra detailed, 8k, no text, no watermark, no speech bubble"
 
 def parse_scenes(ep: dict) -> list:
     raw_json = str(ep.get("scenes_code_json", "") or "").strip()
@@ -118,9 +94,8 @@ def parse_scenes(ep: dict) -> list:
 
     if not scenes:
         lines = [ln.strip() for ln in re.split(r"[\r\n]+", str(ep.get("voice_script", "") or "")) if ln.strip()]
-        cuts = ["over_shoulder", "ecu_hero_prop", "solo_center", "top_down_flatlay", "dutch_angle_tension", "action_clash"]
         for i, ln in enumerate(lines, start=1):
-            scenes.append({"scene_no": i, "theme": "wooden_hall_2d", "camCut": cuts[(i - 1) % len(cuts)], "narration": ln})
+            scenes.append({"scene_no": i, "narration": ln})
 
     normalized = []
     for idx, s in enumerate(scenes, start=1):
@@ -130,54 +105,61 @@ def parse_scenes(ep: dict) -> list:
         item = dict(s)
         item["scene_no"] = idx
         item["narration"] = dial
-        item["dialogue"] = dial
         item["highlight"] = str(s.get("highlight") or "").strip()
+        if not item["highlight"]:
+            words = [w for w in dial.split(" ") if len(w) >= 3]
+            item["highlight"] = words[0] if words else dial[:16]
         item["camera_motion"] = str(s.get("camera_motion") or s.get("cameraMotion") or ("zoom_in" if idx % 2 == 1 else "pan_right")).strip()
-        item["fx_overlay"] = str(s.get("fx_overlay") or s.get("fxOverlay") or "dust_particles").strip()
-        img_p = str(s.get("image_prompt") or "").strip()
-        item["image_prompt"] = img_p if len(img_p) > 15 else build_fallback_image_prompt(item, idx)
+        item["image_prompt"] = str(s.get("image_prompt") or s.get("imagePrompt") or "").strip()
 
         mc = s.get("motion_card")
         if not isinstance(mc, dict):
             sys_txt = str(s.get("systemWindow") or "").strip()
-            if sys_txt:
-                mc = {"type": "system_alert", "title": "SYSTEM NOTIFICATION", "text": sys_txt, "accent": "#38bdf8"}
-            else:
-                mc = {"type": "none"}
+            mc = {"type": "system_alert", "title": "SYSTEM ALERT", "text": sys_txt, "accent": "#38bdf8"} if sys_txt else {"type": "none"}
         item["motion_card"] = mc
         normalized.append(item)
 
     if not normalized:
-        raise RuntimeError("ไม่พบข้อความบทพากย์หรือซีนในตอนนี้เลยครับ")
+        raise RuntimeError("ไม่พบข้อความบทพากย์หรือซีนในตอนนี้")
     return normalized
 
-def download_anime_images(scenes: list, img_dir: Path, is_portrait: bool):
-    img_dir.mkdir(parents=True, exist_ok=True)
-    w, h = (768, 1344) if is_portrait else (1280, 720)
-    for sc in scenes:
-        idx = sc["scene_no"]
-        out_path = img_dir / f"scene_{idx}.jpg"
-        prompt = sc["image_prompt"]
-        enc = urllib.parse.quote(prompt, safe="")
-        seed = 1000 + idx * 77
-        url = f"https://image.pollinations.ai/prompt/{enc}?width={w}&height={h}&model=flux&nologo=true&seed={seed}"
+def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
+    if not CF_ACCOUNT_ID or not CF_API_TOKEN:
+        print(f"⚠️ ซีน {scene_no}: ไม่พบ CF_ACCOUNT_ID หรือ CF_API_TOKEN ใน GitHub Secrets", flush=True)
+        return False
 
-        ok = False
-        for attempt in range(1, 4):
-            try:
-                print(f"🖼️ [{idx}/{len(scenes)}] กำลังเจนภาพอนิเมะ Flux (รอบ {attempt})...", flush=True)
-                r = requests.get(url, timeout=65, headers={"User-Agent": "Mozilla/5.0"})
-                if r.status_code == 200 and len(r.content) > 8000:
+    style_suffix = ", modern high-budget anime manhwa art style, Solo Leveling aesthetic, dramatic cinematic lighting, crisp cel shading, vibrant neon mana effects, ultra detailed, no text, no watermark"
+    full_prompt = (prompt if prompt else "dramatic dark fantasy anime scene, glowing magical aura, high detail") + style_suffix
+
+    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    headers = {
+        "Authorization": f"Bearer {CF_API_TOKEN}",
+        "Content-Type": "application/json"
+    }
+    payload = {"prompt": full_prompt[:950], "steps": 4}
+
+    for attempt in range(1, 4):
+        try:
+            print(f"🎨 ซีน {scene_no}: กำลังเจนภาพ Cloudflare FLUX 1 Schnell (รอบ {attempt})...", flush=True)
+            r = requests.post(url, headers=headers, json=payload, timeout=60)
+            if r.status_code == 200:
+                ctype = (r.headers.get("content-type") or "").lower()
+                if "application/json" in ctype:
+                    data = r.json()
+                    b64 = (data.get("result") or {}).get("image")
+                    if b64:
+                        out_path.write_bytes(base64.b64decode(b64))
+                        print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({out_path.stat().st_size // 1024} KB)", flush=True)
+                        return True
+                elif len(r.content) > 5000:
                     out_path.write_bytes(r.content)
-                    sc["image_file"] = f"images/scene_{idx}.jpg"
-                    ok = True
-                    break
-            except Exception as e:
-                print(f"⚠️ Image attempt {attempt} failed: {e}", flush=True)
-            time.sleep(2.5)
-        if not ok:
-            print(f"⚠️ ซีน {idx} โหลดภาพไม่สำเร็จ -> ใช้พื้นหลัง Dark Fantasy Gradient แทน", flush=True)
-            sc["image_file"] = ""
+                    print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({len(r.content) // 1024} KB)", flush=True)
+                    return True
+            print(f"   ⚠️ Cloudflare ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
+        except Exception as e:
+            print(f"   ⚠️ Cloudflare Error รอบ {attempt}: {str(e)[:100]}", flush=True)
+        time.sleep(2.0 * attempt)
+    return False
 
 def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
     safe_text = html.escape(narration)
@@ -191,12 +173,18 @@ def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
         return f'<span class="hl">{words[0]}</span> ' + " ".join(words[1:])
     return safe_text
 
-def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
+def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, bp: dict) -> str:
+    total_dur = round(sum(t["duration"] for t in timings), 2)
+    is_portrait = (ASPECT_RATIO != "16:9")
+    stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
+
     font_name = bp.get("font_family", "Kanit")
+    font_q = font_name.replace(" ", "+")
     sub_x = max(10, min(90, float(bp.get("sub_x_pct", 50))))
     sub_y = max(5, min(95, float(bp.get("sub_y_pct", 84))))
-    sub_size = int(bp.get("sub_size", 46))
-    stroke_w = max(0, min(16, float(bp.get("stroke_width", 6.5))))
+    raw_size = int(bp.get("sub_size", 56))
+    sub_size = max(54, int(raw_size * 1.48)) if (is_portrait and raw_size < 54) else raw_size
+    stroke_w = max(6.0, min(16.0, float(bp.get("stroke_width", 8.0))))
     sub_color = bp.get("sub_color", "#ffffff")
     sub_stroke = bp.get("sub_stroke", "#09090b")
     k_style = bp.get("karaoke_style", "pill")
@@ -204,7 +192,6 @@ def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
     k_text = bp.get("karaoke_text", "#0b1015")
     badge_top = max(1, min(40, float(bp.get("badge_y_pct", 4))))
     badge_border = bp.get("badge_border", "#38bdf8")
-    sys_y = max(12, min(75, float(bp.get("syswin_y_pct", 30))))
 
     if k_style == "text_color":
         hl_css = f"color: {k_bg}; background: transparent; padding: 0;"
@@ -213,87 +200,68 @@ def build_blueprint_css(bp: dict, is_portrait: bool) -> str:
     else:
         hl_css = ""
 
-    return f"""
-    body {{ font-family: '{font_name}', 'Kanit', sans-serif; }}
-    .hud-top {{ position: absolute; top: {badge_top}%; left: 44px; right: 44px; display: flex; justify-content: space-between; align-items: center; z-index: 40; }}
-    .badge {{ background: rgba(10,15,28,0.82); backdrop-filter: blur(8px); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {26 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }}
-    .timer {{ font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(10,15,28,0.82); backdrop-filter: blur(8px); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
-    .motion-card {{ position: absolute; top: {sys_y}%; left: 50%; transform: translate(-50%, -50%) scale(0.85); width: {840 if is_portrait else 760}px; background: rgba(11, 18, 34, 0.90); backdrop-filter: blur(12px); border: 2px solid rgba(56,189,248,0.45); border-left: 10px solid var(--accent, #38bdf8); border-radius: 18px; padding: 24px 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.72), 0 0 30px rgba(56,189,248,0.22); z-index: 32; opacity: 0; }}
-    .mc-title {{ font-size: 20px; font-weight: 800; letter-spacing: 2px; color: var(--accent, #38bdf8); margin-bottom: 8px; text-transform: uppercase; }}
-    .mc-text {{ font-size: {36 if is_portrait else 30}px; font-weight: 900; color: #f8fafc; line-height: 1.3; }}
-    .subtitle-box {{ position: absolute; top: {sub_y}%; left: {sub_x}%; transform: translate(-50%, -50%); width: {940 if is_portrait else 1100}px; text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(1, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.96), 0 0 {max(2, round(stroke_w))}px {sub_stroke}; }}
-    .hl {{ {hl_css} }}
-    """
-
-def build_ab_hyperframes_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, bp: dict) -> str:
-    total_dur = round(sum(t["duration"] for t in timings), 2)
-    is_portrait = (ASPECT_RATIO != "16:9")
-    stage_w, stage_h = (1080, 1920) if is_portrait else (1280, 720)
-    bp_css = build_blueprint_css(bp, is_portrait)
-    font_q = bp.get("font_family", "Kanit").replace(" ", "+")
-
     show_badge = bp.get("badge_show", True)
     show_timer = bp.get("timer_show", True)
     b_html = f'<div class="badge">{html.escape(ep_label)} | {html.escape(ep_title)}</div>' if show_badge else '<div></div>'
     t_html = '<div class="timer" id="timerText">00:00</div>' if show_timer else '<div></div>'
-    hud_html = f'    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="1">{b_html}{t_html}</div>' if (show_badge or show_timer) else ""
+    hud_html = f'    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="2"><div class="hud-inner">{b_html}{t_html}</div></div>' if (show_badge or show_timer) else ""
 
-    scene_layers, sub_layers, audio_layers, gsap_lines = [], [], [], []
-
+    scene_clips, sub_clips, audio_clips, gsap_lines = [], [], [], []
     for i, (sc, tm) in enumerate(zip(scenes, timings), start=1):
         st, du = tm["start"], tm["duration"]
-        end_t = round(st + du, 2)
-        sc_id = f"scene_{i}"
-        sub_id = f"sub_{i}"
+        img_file = sc.get("image_file", "")
         mc = sc.get("motion_card") or {}
         has_mc = (mc.get("type") not in (None, "", "none")) and bool(mc.get("text"))
-        img_src = sc.get("image_file", "")
+        accent = html.escape(str(mc.get("accent") or "#38bdf8"))
 
-        bg_tag = f'<img class="bg-img" src="{img_src}" alt="">' if img_src else '<div class="bg-fallback"></div>'
-        mc_html = ""
+        img_html = f'<img class="bg-img" id="img_{i}" src="{img_file}" alt="scene {i}">' if img_file else '<div class="bg-fallback"></div>'
+        card_html = ""
         if has_mc:
-            accent = html.escape(str(mc.get("accent") or "#38bdf8"))
             mc_title = html.escape(str(mc.get("title") or "SYSTEM NOTIFICATION"))
             mc_text = html.escape(str(mc.get("text") or ""))
-            mc_html = f'<div class="motion-card" id="mc_{i}" style="--accent:{accent}"><div class="mc-title">💠 {mc_title}</div><div class="mc-text">{mc_text}</div></div>'
+            card_html = f"""
+        <div class="holo-card" id="card_{i}" style="--accent:{accent}">
+          <div class="holo-tag">💠 {mc_title}</div>
+          <div class="holo-text">{mc_text}</div>
+        </div>"""
 
-        scene_layers.append(
-            f'    <div class="scene-layer clip" id="{sc_id}" data-start="{st}" data-duration="{du}" data-track-index="0">'
-            f'{bg_tag}<div class="vignette"></div>{mc_html}</div>'
-        )
+        scene_clips.append(f"""    <div class="scene-clip clip" id="scene_{i}" data-start="{st}" data-duration="{du}" data-track-index="0">
+      <div class="scene-inner" id="inner_{i}">
+        {img_html}
+        <div class="vignette"></div>
+        {card_html}
+      </div>
+    </div>""")
 
-        mot = sc.get("camera_motion", "zoom_in")
-        gsap_lines.append(f'      tl.set("#{sc_id}", {{ opacity: 1 }}, {st});')
-        if mot == "zoom_out":
-            gsap_lines.append(f'      tl.fromTo("#{sc_id} .bg-img", {{ scale: 1.18, x: 0 }}, {{ scale: 1.02, duration: {du}, ease: "none" }}, {st});')
-        elif mot == "pan_left":
-            gsap_lines.append(f'      tl.fromTo("#{sc_id} .bg-img", {{ scale: 1.14, x: 35 }}, {{ scale: 1.14, x: -35, duration: {du}, ease: "none" }}, {st});')
-        elif mot == "pan_right":
-            gsap_lines.append(f'      tl.fromTo("#{sc_id} .bg-img", {{ scale: 1.14, x: -35 }}, {{ scale: 1.14, x: 35, duration: {du}, ease: "none" }}, {st});')
-        elif mot in ("shake_impact", "impact_shake"):
-            gsap_lines.append(f'      tl.fromTo("#{sc_id} .bg-img", {{ scale: 1.16, x: -12 }}, {{ scale: 1.06, x: 0, duration: 0.45, ease: "elastic.out(1, 0.3)" }}, {st});')
-        else:
-            gsap_lines.append(f'      tl.fromTo("#{sc_id} .bg-img", {{ scale: 1.02, y: 0 }}, {{ scale: 1.16, y: -14, duration: {du}, ease: "none" }}, {st});')
+        gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.18 }}, {st});')
+        if img_file:
+            mot = sc.get("camera_motion", "zoom_in")
+            if mot == "zoom_out":
+                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.18, x: 0 }}, {{ scale: 1.04, x: 0, duration: {du}, ease: "none" }}, {st});')
+            elif mot == "pan_right":
+                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.14, x: -28 }}, {{ scale: 1.14, x: 28, duration: {du}, ease: "none" }}, {st});')
+            elif mot == "pan_left":
+                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.14, x: 28 }}, {{ scale: 1.14, x: -28, duration: {du}, ease: "none" }}, {st});')
+            else:
+                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.03, y: 0 }}, {{ scale: 1.16, y: -12, duration: {du}, ease: "none" }}, {st});')
 
         if has_mc:
-            gsap_lines.append(f'      tl.to("#{sc_id} .bg-img", {{ filter: "brightness(0.42) blur(4px)", duration: 0.35 }}, {round(st + 0.15, 2)});')
-            gsap_lines.append(f'      tl.to("#mc_{i}", {{ opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.7)" }}, {round(st + 0.18, 2)});')
+            gsap_lines.append(f'      tl.fromTo("#card_{i}", {{ y: 36, scale: 0.86, autoAlpha: 0 }}, {{ y: 0, scale: 1, autoAlpha: 1, duration: 0.42, ease: "back.out(1.7)" }}, {round(st + 0.15, 2)});')
 
-        gsap_lines.append(f'      tl.set("#{sc_id}", {{ opacity: 0 }}, {end_t});')
+        gsap_lines.append(f'      tl.to("#inner_{i}", {{ autoAlpha: 0, duration: 0.16 }}, {max(st, round(st + du - 0.16, 2))});')
 
         if SHOW_SUBTITLES:
             sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""), bp)
-            sub_layers.append(
-                f'    <div class="sub-wrap clip" id="{sub_id}" data-start="{st}" data-duration="{du}" data-track-index="1">'
-                f'<div class="subtitle-box">{sub_html}</div></div>'
+            sub_clips.append(
+                f'    <div class="sub-clip clip" id="sub_{i}" data-start="{st}" data-duration="{du}" data-track-index="1">'
+                f'<div class="sub-inner" id="subin_{i}"><div class="subtitle-box">{sub_html}</div></div></div>'
             )
-            gsap_lines.append(f'      tl.set("#{sub_id}", {{ opacity: 1 }}, {st});')
-            gsap_lines.append(f'      tl.from("#{sub_id} .subtitle-box", {{ y: 24, opacity: 0, duration: 0.28, ease: "power3.out" }}, {st});')
-            gsap_lines.append(f'      tl.set("#{sub_id}", {{ opacity: 0 }}, {end_t});')
+            gsap_lines.append(f'      tl.fromTo("#subin_{i}", {{ y: 22, autoAlpha: 0 }}, {{ y: 0, autoAlpha: 1, duration: 0.22, ease: "power2.out" }}, {st});')
+            gsap_lines.append(f'      tl.to("#subin_{i}", {{ autoAlpha: 0, duration: 0.12 }}, {max(st, round(st + du - 0.12, 2))});')
 
-        audio_layers.append(
-            f'    <audio data-start="{st}" data-duration="{tm["audio_duration"]}" '
-            f'data-track-index="2" data-volume="1.0" src="{tm["audio_file"]}"></audio>'
+        audio_clips.append(
+            f'    <audio id="audio_{i}" data-start="{st}" data-duration="{tm["audio_duration"]}" '
+            f'data-track-index="3" data-volume="1.0" src="{tm["audio_file"]}"></audio>'
         )
 
     return f"""<!DOCTYPE html>
@@ -306,45 +274,33 @@ def build_ab_hyperframes_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ background: #05080c; display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow: hidden; }}
-    #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080c; overflow: hidden; color: #fff; }}
-    .scene-layer {{ position: absolute; inset: 0; opacity: 0; overflow: hidden; z-index: 5; }}
-    .bg-img {{ width: 100%; height: 100%; object-fit: cover; transform-origin: center center; will-change: transform, filter; }}
-    .bg-fallback {{ width: 100%; height: 100%; background: radial-gradient(circle at 50% 35%, #1e293b, #05080c 78%); }}
-    .vignette {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,8,15,0.52) 0%, rgba(5,8,15,0.08) 28%, rgba(5,8,15,0.12) 68%, rgba(5,8,15,0.88) 100%); pointer-events: none; z-index: 10; }}
-    #fxCanvas {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }}
-    .sub-wrap {{ position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: 35; }}
-{bp_css}
+    body {{ background: #05080f; display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow: hidden; font-family: '{font_name}', 'Kanit', sans-serif; }}
+    #stage {{ position: relative; width: {stage_w}px; height: {stage_h}px; background: #05080f; overflow: hidden; color: #fff; }}
+    .scene-clip {{ position: absolute; inset: 0; z-index: 5; }}
+    .scene-inner {{ position: relative; width: 100%; height: 100%; overflow: hidden; visibility: hidden; background: #090d1a; }}
+    .bg-img {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
+    .bg-fallback {{ position: absolute; inset: 0; background: radial-gradient(circle at 50% 35%, #1e293b, #05080f 80%); }}
+    .vignette {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4,7,15,0.55) 0%, rgba(4,7,15,0.08) 30%, rgba(4,7,15,0.18) 65%, rgba(4,7,15,0.88) 100%); pointer-events: none; }}
+    .holo-card {{ position: absolute; top: 18%; left: 50%; width: {880 if is_portrait else 780}px; margin-left: {-440 if is_portrait else -390}px; background: rgba(10, 18, 34, 0.88); border: 2px solid var(--accent); border-left: 12px solid var(--accent); border-radius: 18px; padding: 24px 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.65); z-index: 15; }}
+    .holo-tag {{ font-size: 22px; font-weight: 800; letter-spacing: 2px; color: var(--accent); margin-bottom: 8px; }}
+    .holo-text {{ font-size: {38 if is_portrait else 32}px; font-weight: 900; color: #fef08a; line-height: 1.3; }}
+    .hud-top {{ position: absolute; top: {badge_top}%; left: 40px; right: 40px; z-index: 40; }}
+    .hud-inner {{ display: flex; justify-content: space-between; align-items: center; }}
+    .badge {{ background: rgba(10,15,28,0.85); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {26 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .timer {{ font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(10,15,28,0.85); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
+    .sub-clip {{ position: absolute; inset: 0; pointer-events: none; z-index: 35; }}
+    .sub-inner {{ position: absolute; top: {sub_y}%; left: {sub_x}%; width: {940 if is_portrait else 1100}px; margin-left: {-470 if is_portrait else -550}px; margin-top: -60px; visibility: hidden; }}
+    .subtitle-box {{ text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(2, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.95), 0 0 {max(3, round(stroke_w))}px {sub_stroke}; }}
+    .hl {{ {hl_css} }}
   </style>
 </head>
 <body>
-  <div id="stage" data-composition-id="{ep_id}" data-start="0" data-width="{stage_w}" data-height="{stage_h}">
-{chr(10).join(scene_layers)}
-    <canvas id="fxCanvas" width="{stage_w}" height="{stage_h}"></canvas>
+  <div id="stage" data-composition-id="{ep_id}" data-start="0" data-duration="{total_dur}" data-width="{stage_w}" data-height="{stage_h}">
+{chr(10).join(scene_clips)}
 {hud_html}
-{chr(10).join(sub_layers)}
-{chr(10).join(audio_layers)}
+{chr(10).join(sub_clips)}
+{chr(10).join(audio_clips)}
     <script>
-      const fx = document.getElementById("fxCanvas");
-      const fctx = fx.getContext("2d");
-      const particles = Array.from({{ length: 42 }}, (_, i) => ({{
-        x: (i * 197) % {stage_w},
-        y: (i * 311) % {stage_h},
-        r: 2 + (i % 4) * 1.4,
-        vy: 18 + (i % 5) * 10,
-        col: i % 3 === 0 ? "#facc15" : "#38bdf8"
-      }}));
-      function drawFx(t) {{
-        fctx.clearRect(0, 0, {stage_w}, {stage_h});
-        for (const p of particles) {{
-          const py = (p.y - t * p.vy + {stage_h} * 10) % {stage_h};
-          const px = p.x + Math.sin(t * 1.6 + p.y * 0.01) * 18;
-          fctx.globalAlpha = 0.28 + Math.abs(Math.sin(t * 2 + p.x)) * 0.35;
-          fctx.fillStyle = p.col;
-          fctx.beginPath(); fctx.arc(px, py, p.r, 0, Math.PI * 2); fctx.fill();
-        }}
-        fctx.globalAlpha = 1;
-      }}
       const totalDur = {total_dur};
       const tl = gsap.timeline({{ paused: true }});
       const clock = {{ t: 0 }};
@@ -353,7 +309,6 @@ def build_ab_hyperframes_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
         duration: totalDur,
         ease: "none",
         onUpdate: () => {{
-          drawFx(clock.t);
           const tEl = document.getElementById("timerText");
           if (tEl) {{
             const rem = Math.max(0, Math.ceil(totalDur - clock.t));
@@ -362,7 +317,6 @@ def build_ab_hyperframes_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
         }}
       }}, 0);
 {chr(10).join(gsap_lines)}
-      drawFx(0);
       window.__timelines = window.__timelines || {{}};
       window.__timelines["{ep_id}"] = tl;
     </script>
@@ -372,7 +326,7 @@ def build_ab_hyperframes_html(ep_id: str, ep_label: str, ep_title: str, scenes: 
 """
 
 def main():
-    print(f"📡 Fetching saved episode '{EP_NUMBER}' from Google Sheets (GAS)...", flush=True)
+    print(f"📡 Fetching episode '{EP_NUMBER}' from Google Sheets (Voice={VOICE_GENDER})...", flush=True)
     sheet_data = fetch_sheet_data()
     ep = pick_episode_from_sheet(sheet_data, EP_NUMBER)
     bp = load_blueprint(ep)
@@ -386,7 +340,8 @@ def main():
 
     ep_dir_name = ep_folder_name(ep_label)
     ep_dir = Path("episodes") / ep_dir_name
-    ep_dir.mkdir(parents=True, exist_ok=True)
+    img_dir = ep_dir / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
 
     gh_env = os.getenv("GITHUB_ENV")
     if gh_env:
@@ -394,26 +349,30 @@ def main():
             f.write(f"EP_DIR={ep_dir_name}\n")
             f.write(f"EP_LABEL={ep_label}\n")
 
+    # เจนภาพอนิเมะทุกซีนด้วย Cloudflare FLUX 1 Schnell
+    ok_imgs = 0
+    for sc in scenes:
+        fname = f"s{sc['scene_no']:02d}.jpg"
+        out_img = img_dir / fname
+        if generate_cf_flux_image(sc.get("image_prompt", ""), out_img, sc["scene_no"]):
+            sc["image_file"] = f"images/{fname}"
+            ok_imgs += 1
+        else:
+            sc["image_file"] = ""
+    print(f"🖼️ เจนภาพอนิเมะสำเร็จ {ok_imgs}/{len(scenes)} ซีน", flush=True)
+
     spd_val = float(bp.get("voice_speed", 1.0))
     rate_pct = int(round((spd_val - 1.0) * 100))
     eff_rate = f"{rate_pct:+d}%" if rate_pct != 0 else VOICE_RATE
 
-    is_portrait = (ASPECT_RATIO != "16:9")
-    download_anime_images(scenes, ep_dir / "images", is_portrait=is_portrait)
     timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=eff_rate)
-
-    (ep_dir / "storyboard.json").write_text(
-        json.dumps({"ep_number": ep_label, "ep_title": ep_title, "style_blueprint": bp, "scenes": scenes, "timings": timings}, ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
-
-    html_out = build_ab_hyperframes_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
+    html_out = build_v27_cf_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
     (ep_dir / "index.html").write_text(html_out, encoding="utf-8")
-    print(f"✅ พร้อมเรนเดอร์แนวทาง A+B: episodes/{ep_dir_name}/index.html ({len(scenes)} ซีน, {sum(t['duration'] for t in timings):.2f}s)", flush=True)
+    print(f"✅ พร้อมเรนเดอร์ V27.5 Cloudflare FLUX: episodes/{ep_dir_name}/index.html ({len(scenes)} ซีน, {sum(t['duration'] for t in timings):.2f}s)", flush=True)
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        print(f"❌ Render From Sheet (A+B) failed: {e}", file=sys.stderr, flush=True)
+        print(f"❌ V27.5 Failed: {e}", file=sys.stderr, flush=True)
         sys.exit(1)

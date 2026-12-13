@@ -8,7 +8,7 @@ on:
         required: true
         default: 'LATEST'
       render_mode:
-        description: 'โหมดภาพ (AUTO จะใช้โค้ด Canvas HTML ถ้ามี ไม่งั้นใช้ V23 2.5D)'
+        description: 'โหมดภาพ'
         type: choice
         required: true
         default: 'AUTO_CANVAS_OR_V23'
@@ -27,13 +27,13 @@ on:
           - '9:16'
           - '16:9'
       voice_gender:
-        description: 'เสียงพากย์ไทย (Edge-TTS)'
+        description: 'เสียงพากย์ไทย (Edge-TTS + gTTS Fallback)'
         type: choice
         required: true
-        default: 'MALE'
+        default: 'FEMALE'
         options:
-          - MALE
           - FEMALE
+          - MALE
       show_subtitles:
         description: 'ซ้อนซับคาราโอเกะภาษาไทย'
         type: boolean
@@ -75,13 +75,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-thai-tlwg
-          pip install requests pythainlp edge-tts
+          pip install requests pythainlp edge-tts gTTS
 
-      - name: Fetch Sheet, Generate Thai Voice & Build HyperFrames Bundle
+      - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           EP_NUMBER: ${{ github.event.inputs.ep_number }}
-          RENDER_MODE: ${{ github.event.inputs.render_mode }}
           ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
           VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
           SHOW_SUBTITLES: ${{ github.event.inputs.show_subtitles }}
@@ -104,4 +105,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (Studio V25.1 | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"
+          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (V27.5 Cloudflare FLUX | เสียงหญิง | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"
