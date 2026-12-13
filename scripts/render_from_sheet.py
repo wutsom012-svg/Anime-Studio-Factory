@@ -202,8 +202,8 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     else:
         hl_css = ""
 
-    show_badge = bp.get("badge_show", True)
-    show_timer = bp.get("timer_show", True)
+    show_badge = False
+    show_timer = False
     b_html = f'<div class="badge">{html.escape(ep_label)} | {html.escape(ep_title)}</div>' if show_badge else '<div></div>'
     t_html = '<div class="timer" id="timerText">00:00</div>' if show_timer else '<div></div>'
     hud_html = f'    <div class="hud-top clip" data-start="0" data-duration="{total_dur}" data-track-index="2"><div class="hud-inner">{b_html}{t_html}</div></div>' if (show_badge or show_timer) else ""
@@ -213,7 +213,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
         st, du = tm["start"], tm["duration"]
         img_file = sc.get("image_file", "")
         mc = sc.get("motion_card") or {}
-        has_mc = (mc.get("type") not in (None, "", "none")) and bool(mc.get("text"))
+        has_mc = False
         accent = html.escape(str(mc.get("accent") or "#38bdf8"))
 
         img_html = f'<img class="bg-img" id="img_{i}" src="{img_file}" alt="scene {i}">' if img_file else '<div class="bg-fallback"></div>'
