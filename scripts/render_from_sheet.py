@@ -138,7 +138,7 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
         "Authorization": f"Bearer {CF_API_TOKEN}",
         "Content-Type": "application/json"
     }
-    payload = {"prompt": full_prompt[:950], "steps": 8, "width": img_w, "height": img_h}
+    payload = {"prompt": full_prompt[:950], "steps": 8}
 
     for attempt in range(1, 4):
         try:
