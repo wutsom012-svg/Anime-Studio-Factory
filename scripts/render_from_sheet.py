@@ -408,6 +408,8 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     .hl {{ {hl_css} }}
   
 
+
+
 /* [V28.2 CLEAN WHITE SUBTITLE - NO YELLOW KARAOKE PILL] */
 [class*="sub"] span, [id*="sub"] span,
 [class*="cap"] span, [id*="cap"] span,
