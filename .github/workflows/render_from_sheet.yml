@@ -82,6 +82,8 @@ jobs:
           GAS_URL: ${{ secrets.GAS_URL }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           EP_NUMBER: ${{ github.event.inputs.ep_number }}
           ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}

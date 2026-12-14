@@ -124,57 +124,117 @@ def parse_scenes(ep: dict) -> list:
     return normalized
 
 
-# === [V27.9 GEMINI IMAGE FALLBACK (8-KEY ROTATION)] ===
-_CF_QUOTA_EXHAUSTED = False
-_GEMINI_KEY_CURSOR = 0
 
-def _generate_image_gemini_fallback(prompt: str, out_path, aspect_ratio: str = "9:16") -> bool:
-    global _GEMINI_KEY_CURSOR
+
+# === [V28.0 CF MULTI-ACCOUNT POOL (STEPS=4)] ===
+_CF_DEAD_ACCOUNTS = set()
+_CF_POOL_CURSOR = 0
+
+def _load_cf_accounts():
+    import re as _re
+    accounts = []
+    seen = set()
+
+    raw_pool = os.getenv("CF_ACCOUNTS", "").strip()
+    if raw_pool:
+        for item in _re.split(r"[\n,;]+", raw_pool):
+            item = item.strip()
+            if ":" in item:
+                acc_id, token = item.split(":", 1)
+                acc_id, token = acc_id.strip(), token.strip()
+                if acc_id and token and acc_id not in seen:
+                    accounts.append((acc_id, token))
+                    seen.add(acc_id)
+
+    # ดึงบัญชีเก่าจาก CF_ACCOUNT_ID / CF_API_TOKEN มารวมให้ด้วยอัตโนมัติ (ไม่ซ้ำ)
+    single_id = os.getenv("CF_ACCOUNT_ID", "").strip()
+    single_tk = os.getenv("CF_API_TOKEN", "").strip()
+    if single_id and single_tk and single_id not in seen:
+        accounts.append((single_id, single_tk))
+        seen.add(single_id)
+
+    return accounts
+
+def _generate_image_cf_pool(prompt: str, out_path) -> bool:
+    global _CF_POOL_CURSOR
     import base64 as _b64
-    raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
-    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
-    if not keys:
-        print("⚠️ ไม่มี GEMINI_API_KEYS สำหรับเจนภาพสำรอง", flush=True)
-        return False
 
-    models = ["gemini-3.1-flash-image", "gemini-nano-banana-3", "gemini-2.5-flash-image"]
-    orient = "vertical 9:16 portrait" if aspect_ratio == "9:16" else "widescreen 16:9 landscape"
-    full_p = f"Create a high-quality {orient} anime/manhwa illustration with NO text and NO watermark: {prompt[:900]}"
+    accounts = _load_cf_accounts()
+    clean_prompt = str(prompt or "").strip()[:1000]
+    total = len(accounts)
 
-    for mdl in models:
-        for step in range(len(keys)):
-            idx = (_GEMINI_KEY_CURSOR + step) % len(keys)
-            key = keys[idx]
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
-            payload = {
-                "contents": [{"parts": [{"text": full_p}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]}
+    if total == 0:
+        print("❌ ไม่พบบัญชี Cloudflare ใน CF_ACCOUNTS หรือ CF_ACCOUNT_ID/CF_API_TOKEN", flush=True)
+    else:
+        for step in range(total):
+            idx = (_CF_POOL_CURSOR + step) % total
+            if idx in _CF_DEAD_ACCOUNTS:
+                continue
+
+            acc_id, token = accounts[idx]
+            url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
             }
+            payload = {
+                "prompt": clean_prompt,
+                "steps": 4,
+            }
+
             try:
-                r = requests.post(url, json=payload, timeout=90)
+                print(f"🎨 เจนภาพ FLUX (steps=4) ด้วย Cloudflare บัญชี #{idx + 1}/{total}...", flush=True)
+                r = requests.post(url, headers=headers, json=payload, timeout=75)
                 if r.status_code == 200:
-                    cands = r.json().get("candidates", [])
-                    parts = cands[0].get("content", {}).get("parts", []) if cands else []
-                    for pt in parts:
-                        inline = pt.get("inlineData") or pt.get("inline_data")
-                        if inline and inline.get("data"):
-                            img_bytes = _b64.b64decode(inline["data"])
-                            Path(out_path).write_bytes(img_bytes)
-                            _GEMINI_KEY_CURSOR = (idx + 1) % len(keys)
-                            print(f"✨ เจนภาพสำรองสำเร็จด้วย {mdl} (คีย์ #{idx + 1})", flush=True)
-                            return True
+                    ct = r.headers.get("content-type", "").lower()
+                    if "image/" in ct:
+                        Path(out_path).write_bytes(r.content)
+                    else:
+                        data = r.json()
+                        img_b64 = (data.get("result") or {}).get("image")
+                        if not img_b64:
+                            print(f"⚠️ บัญชี #{idx + 1} ตอบกลับไม่มีข้อมูลภาพ", flush=True)
+                            continue
+                        Path(out_path).write_bytes(_b64.b64decode(img_b64))
+                    _CF_POOL_CURSOR = (idx + 1) % total
+                    print(f"✅ สำเร็จด้วย Cloudflare บัญชี #{idx + 1}/{total}", flush=True)
+                    return True
+                elif r.status_code in (401, 403, 429):
+                    _CF_DEAD_ACCOUNTS.add(idx)
+                    print(f"⚡ บัญชี #{idx + 1} ติด HTTP {r.status_code} (โควต้าเต็ม/คีย์มีปัญหา) -> ข้ามไปบัญชีถัดไปทันที", flush=True)
                 else:
-                    print(f"⚠️ {mdl} คีย์ #{idx + 1} HTTP {r.status_code}", flush=True)
+                    print(f"⚠️ บัญชี #{idx + 1} ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
             except Exception as ex:
-                print(f"⚠️ {mdl} คีย์ #{idx + 1} error: {ex}", flush=True)
+                print(f"⚠️ บัญชี #{idx + 1} error: {ex}", flush=True)
+
+    # สำรองขั้นสุดท้าย: Hugging Face FLUX (ถ้าใส่ HF_TOKEN ไว้ใน Secrets)
+    hf_token = os.getenv("HF_TOKEN", "").strip()
+    if hf_token:
+        try:
+            print("🤗 Cloudflare เต็มทุกบัญชี -> สลับไปใช้ Hugging Face FLUX.1-schnell...", flush=True)
+            hf_url = "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell"
+            r_hf = requests.post(
+                hf_url,
+                headers={"Authorization": f"Bearer {hf_token}", "Content-Type": "application/json"},
+                json={"inputs": clean_prompt},
+                timeout=90,
+            )
+            if r_hf.status_code == 200 and "image/" in r_hf.headers.get("content-type", "").lower():
+                Path(out_path).write_bytes(r_hf.content)
+                print("✅ สำเร็จด้วย Hugging Face FLUX!", flush=True)
+                return True
+            print(f"⚠️ Hugging Face HTTP {r_hf.status_code}: {r_hf.text[:140]}", flush=True)
+        except Exception as ex:
+            print(f"⚠️ Hugging Face error: {ex}", flush=True)
+
+    print("❌ เจนภาพไม่สำเร็จ (ทุกบัญชี Cloudflare เต็มหรือคีย์ไม่ถูกต้อง)", flush=True)
     return False
-# === [END V27.9 GEMINI IMAGE FALLBACK] ===
+# === [END V28.0 CF MULTI-ACCOUNT POOL] ===
 
 def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
-    global _CF_QUOTA_EXHAUSTED
-    if _CF_QUOTA_EXHAUSTED:
-        if _generate_image_gemini_fallback(prompt, out_path):
-            return True
+    # [V28.0 HOOK] วนหลายบัญชี Cloudflare (steps=4) + Optional HF
+    return _generate_image_cf_pool(prompt, out_path)
+
 
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
         print(f"⚠️ ซีน {scene_no}: ไม่พบ CF_ACCOUNT_ID หรือ CF_API_TOKEN ใน GitHub Secrets", flush=True)
@@ -210,12 +270,6 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
                     print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({len(r.content) // 1024} KB)", flush=True)
                     return True
             print(f"   ⚠️ Cloudflare ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
-            if r.status_code == 429:
-                print('⚡ Cloudflare โควต้าเต็ม (429) -> สลับไปเจนภาพด้วย Gemini 8 คีย์ทันที!', flush=True)
-                _CF_QUOTA_EXHAUSTED = True
-                if _generate_image_gemini_fallback(prompt, out_path):
-                    return True
-                break
         except Exception as e:
             print(f"   ⚠️ Cloudflare Error รอบ {attempt}: {str(e)[:100]}", flush=True)
         time.sleep(2.0 * attempt)
