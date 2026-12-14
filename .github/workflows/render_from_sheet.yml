@@ -52,9 +52,9 @@ on:
       cinema_fx_bgm:
         description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
         type: choice
-        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
+        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
         options:
-          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
+          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
           - 'DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)'
           - 'ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)'
           - 'FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)'
@@ -106,7 +106,7 @@ jobs:
       - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
-          CINEMA_FX_BGM: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)' }}
+          CINEMA_FX_BGM: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
           VOICE_TONE: "${{ github.event.inputs.voice_tone || 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
           AUDIO_PODCAST_EQ: ${{ github.event.inputs.audio_podcast_eq || 'true' }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
@@ -129,7 +129,7 @@ jobs:
       - name: Mix BGM & Transition SFX (Lyria AI + Ambient Fallback)
         env:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-          CINEMA_FX_BGM: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)' }}
+          CINEMA_FX_BGM: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
         run: python scripts/mix_bgm_sfx.py
 
       - name: Upload MP4 Artifact
