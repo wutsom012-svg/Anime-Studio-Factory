@@ -83,7 +83,7 @@ def main():
    - **Creature / Extreme Detail:** ซูมเจาะแค่ดวงตาสัตว์อสูร, กรงเล็บ, หรือภาพมุมกว้าง (Wide Establishing Shot) ของสถานที่/เมือง/ห้องโถง
 2. **Character Consistency (เฉพาะซีนที่มีตัวละคร):** บรรยายหน้าตา สีผม สีตา และชุดของตัวละครหลักให้ตรงกันทุกซีน และให้ทำท่าทางที่มีอารมณ์/แอคชันชัดเจน (ห้ามยืนนิ่งซ้ำมุมเดิม)
 3. **Image Prompt (ภาษาอังกฤษเท่านั้น สำหรับ Flux):** ระบุ [Shot Type / Camera Angle] + [Subject: Object / Metaphor / Beast / Character Action] + [Rich Environment & Lighting] + Solo Leveling manhwa anime style, ultra detailed, 8k, no text, no watermark
-4. **บทพากย์ไทย (narration) & คาราโอเกะ (highlight):** 1–2 ประโยคกระชับเร้าใจ (40–80 ตัวอักษร) **ผสมผสานระหว่างเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครในซีนที่เหมาะสมเพื่อให้เรื่องมีชีวิตชีวา** และเลือกคำพีค 1 คำมาใส่ใน highlight
+4. **บทพากย์ไทย (narration) & คาราโอเกะ (highlight):** 1–2 ประโยคกระชับเร้าใจ (40–80 ตัวอักษร) **ผสมผสานระหว่างเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครในซีนที่เหมาะสมเพื่อให้เรื่องมีชีวิตชีวา** โดยตั้งค่า highlight เป็นค่าว่าง "" ทุกซีน (ไม่ต้องใส่สีไฮไลต์)
 5. ตั้งค่า motion_card เป็น {{"type": "none"}} ทุกซีนเพื่อให้ภาพอนิเมะแสดงเต็มจอแบบคลีนที่สุด
 
 ## ตัวละครในเรื่อง:
@@ -103,7 +103,7 @@ def main():
       "scene_no": 1,
       "shot_category": "hero_prop | visual_metaphor | beast_detail | environment | character_action",
       "narration": "บทพากย์ภาษาไทยกระชับเร้าใจ",
-      "highlight": "คำพีคที่จะไฮไลต์สี",
+      "highlight": "",
       "image_prompt": "Macro close-up shot of ..., Solo Leveling manhwa anime style, ultra detailed, 8k, no text, no watermark",
       "camera_motion": "zoom_in | zoom_out | pan_left | pan_right",
       "fx_overlay": "none",
@@ -145,6 +145,10 @@ def main():
 
     result_json["is_video_series"] = True
     result_json["ep_number"] = ep_label
+    # [V28.1 NO-HIGHLIGHT]
+    for _sc in (result_json.get("scenes") or []):
+        if isinstance(_sc, dict):
+            _sc["highlight"] = ""
     if not result_json.get("voice_script") and isinstance(result_json.get("scenes"), list):
         result_json["voice_script"] = "\n".join(
             str(s.get("narration") or s.get("dialogue") or "").strip()

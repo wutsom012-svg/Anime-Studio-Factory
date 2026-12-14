@@ -105,8 +105,8 @@ def parse_scenes(ep: dict) -> list:
         item = dict(s)
         item["scene_no"] = idx
         item["narration"] = dial
-        item["highlight"] = str(s.get("highlight") or "").strip()
-        if not item["highlight"]:
+        item["highlight"] = str(str() or "").strip()
+        if not str():
             words = [w for w in dial.split(" ") if len(w) >= 3]
             item["highlight"] = words[0] if words else dial[:16]
         item["camera_motion"] = str(s.get("camera_motion") or s.get("cameraMotion") or ("zoom_in" if idx % 2 == 1 else "pan_right")).strip()
@@ -365,7 +365,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
         gsap_lines.append(f'      tl.to("#inner_{i}", {{ autoAlpha: 0, duration: 0.16 }}, {max(st, round(st + du - 0.16, 2))});')
 
         if SHOW_SUBTITLES:
-            sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""), bp)
+            sub_html = format_subtitle_html(sc.get("narration", ""), str(), bp)
             sub_clips.append(
                 f'    <div class="sub-clip clip" id="sub_{i}" data-start="{st}" data-duration="{du}" data-track-index="1">'
                 f'<div class="sub-inner" id="subin_{i}"><div class="subtitle-box">{sub_html}</div></div></div>'
