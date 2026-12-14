@@ -1,0 +1,69 @@
+name: Auto Anime Factory (Sequential EP Generator -> Render -> Telegram)
+
+on:
+  schedule:
+    # รันอัตโนมัติวันละ 4 ตอน (08:00, 14:00, 20:00, 02:00 เวลาไทย UTC+7)
+    - cron: '0 1,7,13,19 * * *'
+  workflow_dispatch:
+    inputs:
+      ep_override:
+        description: 'ระบุตอนเฉพาะ (เว้นว่าง = หาตอนถัดไปเรียงอัตโนมัติ)'
+        required: false
+        default: ''
+      voice_gender:
+        description: 'เสียงพากย์'
+        type: choice
+        default: 'FEMALE'
+        options:
+          - FEMALE
+          - MALE
+      aspect_ratio:
+        description: 'สัดส่วนภาพ'
+        type: choice
+        default: '9:16'
+        options:
+          - '9:16'
+          - '16:9'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  auto-generate-and-dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install requests
+
+      - name: Generate Next Episode via gemini-4-hydrogen (8-Key Rotation)
+        env:
+          GAS_URL: ${{ secrets.GAS_URL }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          EP_OVERRIDE: ${{ github.event.inputs.ep_override || '' }}
+        run: python scripts/auto_gen_next_ep.py
+
+      - name: Trigger Render Factory (render_from_sheet.yml)
+        if: env.ALL_DONE != 'true' && env.NEXT_EP != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VOICE_G: ${{ github.event.inputs.voice_gender || 'FEMALE' }}
+          RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
+        run: |
+          echo "🚀 Dispatching render_from_sheet.yml for ${NEXT_EP}..."
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/render_from_sheet.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"ep_number\":\"${NEXT_EP}\",\"render_mode\":\"AUTO_CANVAS_OR_V23\",\"aspect_ratio\":\"${RATIO}\",\"voice_gender\":\"${VOICE_G}\",\"show_subtitles\":\"true\",\"fps\":\"30\"}}"
+          echo "✅ Dispatched ${NEXT_EP} to Render Factory!"
