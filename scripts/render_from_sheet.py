@@ -123,7 +123,59 @@ def parse_scenes(ep: dict) -> list:
         raise RuntimeError("ไม่พบข้อความบทพากย์หรือซีนในตอนนี้")
     return normalized
 
+
+# === [V27.9 GEMINI IMAGE FALLBACK (8-KEY ROTATION)] ===
+_CF_QUOTA_EXHAUSTED = False
+_GEMINI_KEY_CURSOR = 0
+
+def _generate_image_gemini_fallback(prompt: str, out_path, aspect_ratio: str = "9:16") -> bool:
+    global _GEMINI_KEY_CURSOR
+    import base64 as _b64
+    raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
+    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
+    if not keys:
+        print("⚠️ ไม่มี GEMINI_API_KEYS สำหรับเจนภาพสำรอง", flush=True)
+        return False
+
+    models = ["gemini-3.1-flash-image", "gemini-nano-banana-3", "gemini-2.5-flash-image"]
+    orient = "vertical 9:16 portrait" if aspect_ratio == "9:16" else "widescreen 16:9 landscape"
+    full_p = f"Create a high-quality {orient} anime/manhwa illustration with NO text and NO watermark: {prompt[:900]}"
+
+    for mdl in models:
+        for step in range(len(keys)):
+            idx = (_GEMINI_KEY_CURSOR + step) % len(keys)
+            key = keys[idx]
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+            payload = {
+                "contents": [{"parts": [{"text": full_p}]}],
+                "generationConfig": {"responseModalities": ["IMAGE"]}
+            }
+            try:
+                r = requests.post(url, json=payload, timeout=90)
+                if r.status_code == 200:
+                    cands = r.json().get("candidates", [])
+                    parts = cands[0].get("content", {}).get("parts", []) if cands else []
+                    for pt in parts:
+                        inline = pt.get("inlineData") or pt.get("inline_data")
+                        if inline and inline.get("data"):
+                            img_bytes = _b64.b64decode(inline["data"])
+                            Path(out_path).write_bytes(img_bytes)
+                            _GEMINI_KEY_CURSOR = (idx + 1) % len(keys)
+                            print(f"✨ เจนภาพสำรองสำเร็จด้วย {mdl} (คีย์ #{idx + 1})", flush=True)
+                            return True
+                else:
+                    print(f"⚠️ {mdl} คีย์ #{idx + 1} HTTP {r.status_code}", flush=True)
+            except Exception as ex:
+                print(f"⚠️ {mdl} คีย์ #{idx + 1} error: {ex}", flush=True)
+    return False
+# === [END V27.9 GEMINI IMAGE FALLBACK] ===
+
 def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
+    global _CF_QUOTA_EXHAUSTED
+    if _CF_QUOTA_EXHAUSTED:
+        if _generate_image_gemini_fallback(prompt, out_path):
+            return True
+
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
         print(f"⚠️ ซีน {scene_no}: ไม่พบ CF_ACCOUNT_ID หรือ CF_API_TOKEN ใน GitHub Secrets", flush=True)
         return False
@@ -158,6 +210,12 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
                     print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({len(r.content) // 1024} KB)", flush=True)
                     return True
             print(f"   ⚠️ Cloudflare ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
+            if r.status_code == 429:
+                print('⚡ Cloudflare โควต้าเต็ม (429) -> สลับไปเจนภาพด้วย Gemini 8 คีย์ทันที!', flush=True)
+                _CF_QUOTA_EXHAUSTED = True
+                if _generate_image_gemini_fallback(prompt, out_path):
+                    return True
+                break
         except Exception as e:
             print(f"   ⚠️ Cloudflare Error รอบ {attempt}: {str(e)[:100]}", flush=True)
         time.sleep(2.0 * attempt)
