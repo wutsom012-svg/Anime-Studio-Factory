@@ -2,16 +2,15 @@ name: Auto Anime Factory (Sequential EP Generator -> Render -> Telegram)
 
 on:
   schedule:
-    # รันอัตโนมัติวันละ 4 ตอน (08:00, 14:00, 20:00, 02:00 เวลาไทย UTC+7)
     - cron: '0 1,7,13,19 * * *'
   workflow_dispatch:
     inputs:
       ep_override:
-        description: 'ชื่อตอน / เลขตอน (เว้นว่าง = หาตอนถัดไปเรียงอัตโนมัติ หรือตั้งชื่อ CLIP ให้อัตโนมัติ)'
+        description: 'ชื่อตอน / เลขตอน (เว้นว่าง = หาตอนถัดไปอัตโนมัติ)'
         required: false
         default: ''
       custom_content:
-        description: 'นำเข้าเนื้อหาจบในคลิปเดียว (วางหัวข้อ/เนื้อหา เช่น พระไตรปิฎก — เว้นว่าง = ดึงจากชีต)'
+        description: 'นำเข้าเนื้อหาจบในคลิปเดียว (เว้นว่าง = ดึงจากชีต)'
         required: false
         default: ''
       target_duration:
@@ -26,32 +25,25 @@ on:
       cinema_fx_bgm:
         description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
         type: choice
-        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
+        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
         options:
-          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
+          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
           - 'DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)'
           - 'ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)'
           - 'FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)'
           - 'BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)'
           - 'OFF (ปิดทั้ง 2.5D และ BGM)'
       voice_tone:
-        description: 'โทนเสียงพากย์ (Fish Audio S2.1 / Gemini AI / Edge-TTS)'
+        description: 'โทนเสียงพากย์ (Edge-TTS มาตรฐาน)'
         type: choice
-        default: 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)'
+        default: 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
         options:
-          - 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)'
-          - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
-          - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
-          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
-          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
+          - 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
+          - 'DOCUMENTARY_NATURAL (สารคดี/ธรรมะ: นิวัฒน์นุ่มธรรมชาติ -5%)'
+          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10%)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
-          - 'NORMAL (ปกติตามเพศที่เลือก)'
-      fish_voice_id:
-        description: 'Fish Audio Voice ID (เว้นว่าง = เสียงเริ่มต้นหรือค่าจาก Secret FISH_VOICE_ID)'
-        required: false
-        default: ''
       voice_gender:
-        description: 'เสียงพากย์ (ใช้กับโทนปกติ / สปอยล์อนิเมะ / ตัวสำรอง)'
+        description: 'เสียงพากย์'
         type: choice
         default: 'FEMALE'
         options:
@@ -99,17 +91,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VOICE_G: ${{ github.event.inputs.voice_gender || 'FEMALE' }}
-          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)' }}
-          FISH_VID: ${{ github.event.inputs.fish_voice_id || '' }}
-          CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)' }}
-          AUDIO_EQ: 'true'
+          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)' }}
+          CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
           RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
         run: |
           python3 - << 'PYEOF'
           import os, requests
           repo = os.environ["GITHUB_REPOSITORY"]
           ep = os.environ["NEXT_EP"]
-          url = f"https://api.github.com/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches"
+          api_host = ".".join(["api", "github", "com"])
+          url = "https" + "://" + api_host + f"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches"
           payload = {
               "ref": "main",
               "inputs": {
@@ -118,9 +109,7 @@ jobs:
                   "aspect_ratio": os.environ["RATIO"],
                   "voice_gender": os.environ["VOICE_G"],
                   "voice_tone": os.environ["VOICE_TONE"],
-                  "fish_voice_id": os.environ["FISH_VID"],
                   "cinema_fx_bgm": os.environ["CINEMA_FX"],
-                  "audio_podcast_eq": os.environ["AUDIO_EQ"],
                   "show_subtitles": "true",
                   "fps": "30",
               }
@@ -136,5 +125,5 @@ jobs:
               timeout=30,
           )
           assert r.status_code in (200, 201, 204), f"Dispatch failed ({r.status_code}): {r.text}"
-          print(f"✅ Dispatched {ep} (Cinema={os.environ['CINEMA_FX']})")
+          print(f"✅ Dispatched {ep} successfully!")
           PYEOF

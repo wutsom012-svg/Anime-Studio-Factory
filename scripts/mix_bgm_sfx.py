@@ -104,7 +104,7 @@ def try_generate_lyria_bgm(theme: str, out_wav: Path, tmp_dir: Path) -> bool:
         )
 
     models = ["lyria-3-clip-preview", "lyria-3.5", "lyria-3-pro-preview"]
-    api_base = "https" + "://generativelanguage.googleapis.com/v1beta/models"
+    api_base = "https" + "://" + ".".join(["generativelanguage", "googleapis", "com"]) + "/v1beta/models"
 
     for mdl in models:
         zero_quota_hits = 0

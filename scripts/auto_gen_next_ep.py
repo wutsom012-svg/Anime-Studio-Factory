@@ -26,25 +26,25 @@ def get_duration_rules(dur_label: str):
     if "3 - 5 นาที" in dur_label or "3-5" in dur_label:
         return (
             "22–28 ซีน",
-            "95–135 ตัวอักษรต่อซีน (เขียนให้เต็ม 2–3 ประโยคต่อซีน รวมทั้งคลิปประมาณ 2,400–3,300 ตัวอักษร เพื่อให้อ่านออกเสียงยาว 3.5–5 นาทีจริง ห้ามเขียนสั้นเกินไป)",
-            "ขยายความเล่าเรื่องอย่างลึกซึ้งเหมือนสารคดี/พอดแคสต์อนิเมะ แบ่งจังหวะเล่าเป็น 5 องก์ชัดเจน: (1) ซีน 1–2 ยิงฮุกเปิดเรื่องให้หยุดนิ้ว (2) ซีน 3–7 ปูที่มา เบื้องหลัง และบริบทสถานที่/ตัวบุคคล (3) ซีน 8–15 ไต่ระดับเหตุการณ์สำคัญและรายละเอียดเชิงลึก (4) ซีน 16–22 จุดพีค/แก่นธรรมคำสอนสำคัญ (5) ซีนท้าย สรุปข้อคิดและปิดจบอย่างทรงพลังในคลิปเดียว"
+            "95–135 ตัวอักษรต่อซีน (เขียนให้เต็ม 2–3 ประโยคต่อซีน รวมทั้งคลิปประมาณ 2,400–3,300 ตัวอักษร)",
+            "เล่าเรื่องลึกซึ้งเหมือนสารคดี แบ่ง 5 ช่วง: ฮุกเปิดเรื่อง -> ปูที่มา -> ไต่ระดับเหตุการณ์ -> จุดพีค -> สรุปจบในคลิปเดียว"
         )
     if "2 - 3 นาที" in dur_label or "2-3" in dur_label:
         return (
             "15–18 ซีน",
-            "80–110 ตัวอักษรต่อซีน (เขียน 2 ประโยคเต็มๆ ต่อซีน รวมทั้งคลิปประมาณ 1,350–1,850 ตัวอักษร เพื่อให้อ่านออกเสียงยาวประมาณ 2–3 นาที)",
-            "เล่าเรื่องละเอียดครบทุกมิติ ปูที่มา-ไต่ระดับเหตุการณ์-จุดพีค-บทสรุปอย่างสมดุล จบครบในคลิปเดียวที่ความยาวประมาณ 2–3 นาที"
+            "80–110 ตัวอักษรต่อซีน (เขียน 2 ประโยคต่อซีน รวมประมาณ 1,350–1,850 ตัวอักษร)",
+            "เล่าเรื่องละเอียดครบทุกมิติ ปูที่มา-จุดพีค-บทสรุป จบในคลิปเดียว 2–3 นาที"
         )
     if "30 วินาที" in dur_label:
         return (
             "5–6 ซีน",
-            "35–50 ตัวอักษรต่อซีน (รวมทั้งคลิปไม่เกิน 260 ตัวอักษร เพื่อให้อ่านจบภายใน 25–30 วินาที)",
-            "คุมจังหวะกระชับฉับไว ตัดเข้าฮุกตั้งแต่วินาทีแรก อ่านจบทั้งหมดภายใน 30 วินาทีห้ามเกินเด็ดขาด"
+            "35–50 ตัวอักษรต่อซีน (รวมทั้งคลิปไม่เกิน 260 ตัวอักษร)",
+            "ยิงฮุกตั้งแต่วินาทีแรก อ่านจบภายใน 30 วินาที"
         )
     return (
         "8–9 ซีน",
-        "45–68 ตัวอักษรต่อซีน (รวมทั้งคลิปประมาณ 420–560 ตัวอักษร เพื่อให้อ่านจบภายใน 50–65 วินาที)",
-        "คุมความยาวรวมให้อยู่ประมาณ 1 นาที (50–65 วินาที) จังหวะเล่าเรื่องน่าติดตาม ไม่ยืดเยื้อ"
+        "45–68 ตัวอักษรต่อซีน (รวมทั้งคลิปประมาณ 420–560 ตัวอักษร)",
+        "คุมความยาวรวมประมาณ 1 นาที (50–65 วินาที) จังหวะเล่ากระชับน่าติดตาม"
     )
 
 def clean_json_text(raw: str) -> str:
@@ -69,10 +69,10 @@ def main():
     print(f"⏱️ Target duration rule: {TARGET_DURATION} -> {scene_range}", flush=True)
 
     # ==================================================================
-    # โหมด A: นำเข้าเนื้อหาเอง (จบในคลิปเดียว / V29.1 Strict Dharma & Story Prompt)
+    # โหมด A: นำเข้าเนื้อหาจบในคลิปเดียว (Standalone One-Shot)
     # ==================================================================
     if CUSTOM_CONTENT:
-        print("✨ Mode: ONE-SHOT CUSTOM CONTENT V29.1 (Strict Accuracy + Visual Guard)", flush=True)
+        print("✨ Mode: ONE-SHOT CUSTOM CONTENT (จบในคลิปเดียว)", flush=True)
         if EP_OVERRIDE:
             ep_label = EP_OVERRIDE
         else:
@@ -86,43 +86,28 @@ def main():
             ep_label = f"CLIP-{next_clip}"
 
         chapter_ref = EP_OVERRIDE if EP_OVERRIDE else f"คลิปสั้น {ep_label}"
+        safe_chapter_ref = chapter_ref.replace('"', "")
         print(f"🎯 Target standalone clip ID: {ep_label}", flush=True)
 
-        prompt = f"""# ROLE: Master Anime Documentary Director, Buddhist Script Consultant & FLUX Prompt Engineer
-ภารกิจ: นำเนื้อหาต้นฉบับด้านล่างมาสร้างเป็นสตอรี่บอร์ดวิดีโออนิเมะแบบ **"จบในคลิปเดียว" (Standalone One-Shot)** จำนวน **{scene_range}**
+        prompt = f"""# ROLE: Master Anime Documentary Director & FLUX Prompt Engineer
+ภารกิจ: นำเนื้อหาต้นฉบับด้านล่างมาสร้างสตอรี่บอร์ดวิดีโออนิเมะแบบ **"จบในคลิปเดียว"** จำนวน **{scene_range}**
 
-## 1. กติกาความแม่นยำของเนื้อหาและบทพากย์ (STRICT SCRIPT & FACT FIDELITY):
+## 1. กติกาเนื้อหาและบทพากย์:
 1. **ความยาวเป้าหมาย ({TARGET_DURATION}):** {duration_rule}
-2. **ความยาวบทพากย์ไทย (narration):** {char_range} และตั้งค่า `"highlight": ""` ทุกซีน
-3. **ห้ามมโนสถานที่หรือเปลี่ยนข้อเท็จจริงข้ามเรื่องเด็ดขาด!**
-   - ยึดชื่อสถานที่ ตัวบุคคล และบริบทตามพระสูตรหรือเนื้อหาต้นฉบับ 100% เท่านั้น (เช่น หากเรื่องเกิดที่สวนมะม่วงอัมพวัน ห้ามเขียนว่าป่าไผ่เด็ดขาด; หากเกิดที่อุทยานอัมพลัฏฐิกา ให้ใช้สวนป่าอุทยานนั้นตรงๆ)
-   - หากเนื้อหาต้นฉบับที่ส่งมามี **Hook, บทพากย์ หรือโครงสร้างซีน** มาให้แล้ว ให้เคารพถ้อยคำและโครงเรื่องหลักของผู้ใช้เป็นแกนกลาง ห้ามแต่งเรื่องใหม่จนเพี้ยน
-4. **ความแม่นยำของคำศัพท์และจังหวะเสียงพากย์ (TTS-Friendly Thai):**
-   - ใช้ศัพท์ธรรมะและคำไทยให้ตรงความหมายที่สุด (เช่น "ผลของงาน" ไม่ใช่ "ผลงาน" เมื่อกล่าวถึงผลแห่งการกระทำ/สามัญผล)
-   - เขียนภาษาไทยสละสลวย เป็นธรรมชาติ ใช้การเว้นวรรคช่วยแบ่งจังหวะลมหายใจให้ TTS อ่านชัดทุกคำ (หลีกเลี่ยงคำเชื่อมยาวติดกันเกินไปจนเสียงพากย์อ่านรวบเพี้ยน)
+2. **บทพากย์ไทย (narration):** {char_range} และตั้งค่า `"highlight": ""` ทุกซีน
+3. **ยึดข้อเท็จจริงและสถานที่ตามต้นฉบับ 100%:** ห้ามมโนสถานที่ข้ามเรื่อง (เช่น สวนมะม่วงห้ามเปลี่ยนเป็นป่าไผ่) และใช้ศัพท์ธรรมะให้ตรงความหมาย (เช่น "ผลของงาน" ไม่ใช่ "ผลงาน")
+4. หากเนื้อหามี Hook หรือบทพากย์มาให้แล้ว ให้ยึดถ้อยคำนั้นเป็นหลักและเว้นวรรคให้เสียงพากย์อ่านชัด
 
-## 2. กฎเหล็กความเหมาะสมทางพุทธศาสนา (CRITICAL BUDDHIST ETIQUETTE & ICONOGRAPHY):
-*ใช้กฎนี้ทันทีหากเนื้อหาเกี่ยวข้องกับพระพุทธเจ้า พระสงฆ์ พุทธประวัติ หรือพระไตรปิฎก:*
-1. **ห้ามพระพุทธเจ้าพนมมือไหว้หรือก้มกราบผู้ใดเด็ดขาด!**
-   - ในทุก `image_prompt` ที่มีพระพุทธเจ้าอยู่ร่วมเฟรมกับพระราชา คฤหัสถ์ หรือพระสาวก **ต้องแยกตำแหน่งและท่ามือของแต่ละฝ่ายอย่างชัดเจน**:
-     - พระพุทธเจ้า: ประทับนั่งอย่างสงบมั่นคงในท่าขัดสมาธิบนอาสนะที่สูงกว่า พระหัตถ์วางนิ่งบนพระเพลา (dhyana mudra) หรือยกพระหัตถ์ขวาแสดงธรรม (vitarka mudra) **ห้ามระบุคำว่า folding hands / praying / bowing ให้พระพุทธเจ้าเด็ดขาด**
-     - ผู้เข้าเฝ้า (พระราชา / พระสาวก / สามเณร / คฤหัสถ์): นั่งต่ำกว่าบนพื้นหรือเสื่อ พนมมือไหว้หรือกราบลงด้วยความเคารพ
-   - หรือเลือกมุมกล้องแบบ **Over-the-shoulder จากด้านหลังพระพุทธเจ้า** หรือ **มุมซูมผู้ฟัง / วัตถุสัญลักษณ์** เพื่อป้องกันโมเดลสร้างภาพสับสนท่าทาง
-2. **คุมสถาปัตยกรรมและวัฒนธรรมให้ตรงยุคอินเดียโบราณ (AUTHENTIC ANCIENT INDIAN ERA):**
-   - สถานที่ยุคพุทธกาลต้องเป็น **อินเดียโบราณสมัยแคว้นมคธ/โกศล** เท่านั้น: ศาลาไม้สักหรือหินทรายแบบเปิดโล่ง (open-air ancient Indian sandstone and teakwood pavilion), สวนมะม่วง/ต้นโพธิ์/ป่าโปร่ง, ตะเกียงดินเผาน้ำมัน (small earthen clay oil diyas), จีวรห่มเฉียงสีกรัก/เหลืองหม่นแบบเถรวาท
-   - **ห้ามหลุดเป็นวัดจีนหรือญี่ปุ่นเด็ดขาด!** ในทุกซีนยุคพุทธกาล **ต้องลงท้าย `image_prompt`** ด้วยคำกันหลุดว่า: `authentic ancient Indian Buddhist era, strictly NO Chinese lanterns, NO red pillars, NO East Asian pagoda, NO modern clothes, NO modern backpack`
-3. **แยกยุคสมัยให้ขาด (สำหรับคลิปที่เล่าเชื่อมชีวิตคนยุคปัจจุบันกับพุทธประวัติ):**
-   - หากซีนนั้นพูดถึงคนยุคปัจจุบัน (เช่น ซีนเปิด Hook หรือซีนทบทวนชีวิตปลายปี) ให้ระบุชัดเจนว่าเป็น `modern contemporary Thai person in a warm cozy room`
-   - หากซีนนั้นเข้าเรื่องพุทธประวัติหรืออุปมาโบราณ ให้ระบุชัดเจนว่าเป็น `ancient Indian historical era` (ห้ามเอาเป้สะพายหลัง เสื้อยืด หรือของยุคใหม่มาโผล่ในซีนโบราณหรือซีนอุปมาเด็ดขาด)
-
-## 3. กฎล็อกหน้าตาตัวละครข้ามซีน (CHARACTER CONSISTENCY LOCK):
-- ก่อนเขียน `image_prompt` ให้กำหนด **"ลักษณะประจำตัวละครหลัก"** ไว้ใน `character_visual_lock` (ระบุอายุ, สีผม/หนวด, สีผิว, เครื่องแต่งกาย, สีชุด ให้ชัดเจน)
-- **ทุกซีนที่มีตัวละครเดิมปรากฏตัว ต้องคัดลอกคำบรรยายลักษณะเดิมนั้นลงใน `image_prompt` ทุกครั้ง** ห้ามเปลี่ยนอายุหรือสีหนวดกลางคลิป (เช่น หากเป็นกษัตริย์หนุ่มอายุ 30 หนวดดำสั้น ให้บรรยาย `30-year-old ancient Indian king with neatly trimmed black beard, golden crown, crimson-and-gold royal silk` ซ้ำทุกซีนที่ปรากฏ)
-
-## 4. ความหลากหลายของมุมกล้อง (VISUAL DIVERSITY):
-- สลับมุมกล้องตลอดคลิป: `environment` (ภาพมุมกว้างสถานที่), `hero_prop` (ซูมเจาะวัตถุสำคัญ เช่น กระจกทองเหลืองโบราณ ผิวน้ำใส ตะเกียงดินเผา สมุดบันทึก), `visual_metaphor` (ภาพเปรียบเปรยเชิงสัญลักษณ์ที่ตรงยุค), `character_action` (เหตุการณ์และการสนทนาที่มีมิติแสงเงาสวยงาม)
-- `image_prompt` เป็น **ภาษาอังกฤษเท่านั้นสำหรับ FLUX** โครงสร้าง: `[Shot Type & Angle] + [Exact Era & Setting] + [Consistent Character Description & Clear Separate Poses] + [Lighting & Cinematic Anime Art Style] + [Negative Guards], ultra detailed, 8k, no text, no watermark`
-- ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีน
+## 2. กฎเฉพาะสำหรับภาพพระพุทธเจ้าและพระสงฆ์ (ใช้เฉพาะซีนที่มีพระพุทธเจ้า พระสงฆ์ หรือสามเณร):
+1. **ห้ามพระพุทธเจ้าพนมมือไหว้หรือก้มกราบผู้ใดเด็ดขาด:** แยกท่าทางและตำแหน่งชัดเจน (พระพุทธเจ้าประทับนั่งสงบวางพระหัตถ์ในท่าสมาธิหรือแสดงธรรมบนอาสนะที่สูงกว่า ส่วนพระราชา/สามเณร/คฤหัสถ์นั่งประนมมือต่ำกว่า)
+2. **ห้ามพระพุทธเจ้าและพระสงฆ์ปากอมชมพูหรือแก้มแดงเด็ดขาด (STRICT ANTI-MAKEUP FOR BUDDHA & MONKS):**
+   - ห้ามวาดใบหน้าพระพุทธเจ้า พระสงฆ์ และสามเณรให้ออกแนวหน้าหวาน ปากสีชมพูเงา หรือมีแก้มแดงปัดแก้มเด็ดขาด
+   - หลีกเลี่ยงการซูมหน้าใกล้มาก (extreme close-up face) ของพระพุทธเจ้าและพระสงฆ์ ให้เน้นมุมกล้องระดับครึ่งตัว มุมกว้าง หรือวัตถุสัญลักษณ์แทน
+   - ทุก `image_prompt` ที่มีพระพุทธเจ้า พระสงฆ์ หรือสามเณร **ต้องใส่คำกำกับนี้เสมอ:** `serene austere natural face, matte natural skin tone, muted understated natural lip color, strictly NO lipstick, NO pink glossy lips, NO makeup, NO rosy cheeks, NO blush`
+3. **คุมสถาปัตยกรรมยุคพุทธกาลให้ตรงอินเดียโบราณ:** ศาลาไม้สักหรือหินทรายเปิดโล่ง สวนป่า ตะเกียงดินเผา จีวรสีกรัก/เหลืองหม่น และพ่วงท้ายซีนยุคพุทธกาลว่า `authentic ancient Indian Buddhist era, strictly NO Chinese lanterns, NO red pillars, NO East Asian pagoda, NO modern backpack`
+4. **แยกยุคให้ขาด:** หากเรื่องเล่าเชื่อมชีวิตคนยุคปัจจุบันกับพุทธประวัติ ให้ระบุซีนยุคปัจจุบันเป็น `modern contemporary Thai person` แยกขาดจากซีนพุทธกาล
+5. **ล็อกหน้าตาตัวละครข้ามซีน:** ระบุอายุ สีผม/หนวด และชุดของตัวละครเดิมซ้ำให้เหมือนกันทุกซีนที่ปรากฏ
+6. **สลับมุมกล้องหลากหลาย:** `environment`, `hero_prop`, `visual_metaphor`, `character_action` | `image_prompt` ภาษาอังกฤษเท่านั้น ลงท้าย `cinematic anime illustration, ultra detailed, 8k, no text, no watermark` | `"motion_card": {{ "type": "none" }}` ทุกซีน
 
 ## เนื้อหาต้นฉบับที่นำเข้า:
 {CUSTOM_CONTENT}
@@ -131,15 +116,11 @@ def main():
 {{
   "is_video_series": true,
   "ep_number": "{ep_label}",
-  "chapter_ref": "{chapter_ref.replace('"', '')}",
+  "chapter_ref": "{safe_chapter_ref}",
   "episode_title": "ชื่อคลิปภาษาไทยที่ดึงดูดและตรงกับเนื้อหา",
-  "character_visual_lock": {{
-    "main_character_1": "Exact English visual description (age, hair/beard, clothing) reused identically in every scene"
-  }},
   "scenes": [
     {{
       "scene_no": 1,
-      "era": "modern | ancient_indian | symbolic",
       "shot_category": "environment | hero_prop | visual_metaphor | character_action",
       "narration": "บทพากย์ภาษาไทยถูกต้องตามต้นฉบับ เว้นวรรคอ่านง่าย",
       "highlight": "",
@@ -153,7 +134,7 @@ def main():
 }}"""
 
     # ==================================================================
-    # โหมด B: เรียงตอนอัตโนมัติจาก Google Sheets (Serial Episode Mode)
+    # โหมด B: เรียงตอนนิยายจาก Google Sheets (พร้อมท์นิยายล้วน 100%)
     # ==================================================================
     else:
         assert recaps, "❌ No recaps found in Google Sheets"
@@ -170,7 +151,6 @@ def main():
 
         chosen_recap = None
         target_num = None
-
         if EP_OVERRIDE:
             target_num = extract_num(EP_OVERRIDE)
             for idx, r in enumerate(recaps, start=1):
@@ -194,6 +174,7 @@ def main():
             return
 
         ep_label = f"EP.{target_num}"
+        safe_recap_title = str(chosen_recap.get("chapter_title", "")).replace('"', "")
         print(f"🎯 Target next episode: {ep_label} ({chosen_recap.get('chapter_title')})", flush=True)
 
         chars_txt = "\n".join(
@@ -206,16 +187,16 @@ def main():
 
 ## กติกาความยาวและบทพากย์ ({TARGET_DURATION}):
 1. {duration_rule}
-2. **บทพากย์ไทย (narration):** {char_range} ผสมผสานระหว่างเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครในซีนที่เหมาะสม ใช้การเว้นวรรคให้ TTS อ่านชัดเป็นธรรมชาติ และตั้งค่า `"highlight": ""` ทุกซีน
+2. **บทพากย์ไทย (narration):** {char_range} ผสมผสานระหว่างเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครในซีนที่เหมาะสมเพื่อให้เรื่องมีชีวิตชีวา และตั้งค่า `"highlight": ""` ทุกซีน
 
 ## กติกาภาพประกอบ (STRICT ANTI-BORING VISUAL RULES):
 1. **ห้ามวาดแค่ตัวละครยืนเก๊กทุกซีน!** บังคับสลับใช้ช็อตต่อไปนี้อย่างน้อย 40% ของจำนวนซีนทั้งหมด:
-   - **Macro Object / Hero Prop:** ซูมเจาะวัตถุสำคัญเต็มจอ เช่น แหวนเรืองแสง, ไข่สัตว์อสูรร้าว, ผลไม้วิญญาณ, โต๊ะอาหาร, อาวุธ, ถ้วยชา
-   - **Visual Metaphor (ภาพเปรียบเปรยสกิล/พลัง):** วาดสัญลักษณ์แทนการยืนเบ่งพลัง เช่น เมล็ดพันธุ์มรกตแตกหน่อ, โซ่ตรวนเหล็กดำขาดสะบั้น, พายุสายฟ้า
-   - **Creature / Extreme Detail:** ซูมเจาะดวงตาสัตว์อสูร, กรงเล็บ, หรือภาพมุมกว้าง (Wide Establishing Shot) ของสถานที่
-2. **Character Consistency (เฉพาะซีนที่มีตัวละคร):** บรรยายหน้าตา อายุ สีผม สีตา และชุดของตัวละครหลักให้เหมือนกันเป๊ะทุกซีน และให้ทำท่าทางแอคชันชัดเจน
+   - **Macro Object / Hero Prop:** ซูมเจาะวัตถุสำคัญเต็มจอ เช่น แหวนเรืองแสง, ไข่สัตว์อสูรร้าว, ผลไม้วิญญาณ, โต๊ะอาหาร, อาวุธ, ถ้วยชา, โทรศัพท์
+   - **Visual Metaphor (ภาพเปรียบเปรยสกิล/พลัง):** แทนที่จะวาดคนยืนเบ่งพลัง ให้วาดเป็นสัญลักษณ์แทน เช่น เมล็ดพันธุ์มรกตแตกหน่อเติบโตเป็นต้นไม้ยักษ์, โซ่ตรวนเหล็กดำที่ขาดสะบั้น, พายุสายฟ้าผ่ากลางมหาสมุทร
+   - **Creature / Extreme Detail:** ซูมเจาะแค่ดวงตาสัตว์อสูร, กรงเล็บ, หรือภาพมุมกว้าง (Wide Establishing Shot) ของสถานที่/เมือง/ห้องโถง
+2. **Character Consistency (เฉพาะซีนที่มีตัวละคร):** บรรยายหน้าตา สีผม สีตา และชุดของตัวละครหลักให้ตรงกันทุกซีน และให้ทำท่าทางที่มีอารมณ์/แอคชันชัดเจน (ห้ามยืนนิ่งซ้ำมุมเดิม)
 3. **Image Prompt (ภาษาอังกฤษเท่านั้น สำหรับ Flux):** ระบุ [Shot Type / Camera Angle] + [Subject: Object / Metaphor / Beast / Character Action] + [Rich Environment & Lighting] + Solo Leveling manhwa anime style, ultra detailed, 8k, no text, no watermark
-4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีน
+4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีนเพื่อให้ภาพอนิเมะแสดงเต็มจอแบบคลีนที่สุด
 
 ## ตัวละครในเรื่อง:
 {chars_txt or "- ตัวเอกและตัวละครตามเรื่องย่อ"}
@@ -227,7 +208,7 @@ def main():
 {{
   "is_video_series": true,
   "ep_number": "{ep_label}",
-  "chapter_ref": "{str(chosen_recap.get('chapter_title', '')).replace('"', '')}",
+  "chapter_ref": "{safe_recap_title}",
   "episode_title": "ชื่อตอนภาษาไทยที่เร้าใจ",
   "scenes": [
     {{
@@ -244,82 +225,49 @@ def main():
   "voice_script": "รวมบทพากย์ทุกซีนบรรทัดละ 1 ซีน"
 }}"""
 
-    # ==================================================================
-    # ยิง Gemini API (V28.6 Stable Failover 11 รุ่น + วน 8 คีย์ + 2 รอบ)
-    # ==================================================================
-    models_to_try = [
-        MODEL_NAME,
-        "gemini-2.5-flash",
-        "gemini-flash-latest",
-        "gemini-3-flash-preview",
-        "gemini-3.7-flash",
-        "gemini-3.6-flash",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-flash-lite-latest",
-    ]
-    models_to_try = list(dict.fromkeys([m for m in models_to_try if m]))
-    api_base = "https" + "://[generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
+    # ยิงแค่ 3 โมเดลหลัก (คลีนๆ) + ประกอบ URL แบบแยกคำกันบั๊ก Markdown 100%
+    models_to_try = list(dict.fromkeys([MODEL_NAME, "gemini-2.5-flash", "gemini-flash-latest"]))
+    gen_host = ".".join(["generativelanguage", "googleapis", "com"])
+    api_base = "https" + "://" + gen_host + "/v1beta/models"
     req_timeout = 150 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 90
     result_json = None
 
-    for round_no in (1, 2):
-        if round_no == 2:
-            print("⏳ รอบแรกติด 503/โควต้าทุกโมเดล -> พัก 15 วินาทีแล้วลองรอบที่ 2...", flush=True)
-            time.sleep(15)
-
-        for mdl in models_to_try:
-            overload_hits = 0
-            zero_quota_hits = 0
-            for idx, key in enumerate(keys, start=1):
-                print(f"🚀 [R{round_no}] Calling {mdl} with key #{idx}/{len(keys)} (timeout={req_timeout}s)...", flush=True)
-                url = f"{api_base}/{mdl}:generateContent?key={key}"
-                payload = {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": 0.7,
-                        "responseMimeType": "application/json"
-                    }
+    for mdl in models_to_try:
+        overload_hits = 0
+        for idx, key in enumerate(keys, start=1):
+            print(f"🚀 Calling {mdl} with key #{idx}/{len(keys)} (timeout={req_timeout}s)...", flush=True)
+            url = f"{api_base}/{mdl}:generateContent?key={key}"
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.7,
+                    "responseMimeType": "application/json"
                 }
-                try:
-                    resp = requests.post(url, json=payload, timeout=req_timeout)
-                    if resp.status_code == 200:
-                        raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                        result_json = json.loads(clean_json_text(raw_text))
-                        sc_count = len(result_json.get("scenes") or [])
-                        total_chars = sum(len(str(s.get("narration") or "")) for s in (result_json.get("scenes") or []))
-                        print(f"✅ Storyboard generated via {mdl} (key #{idx}): {sc_count} scenes, {total_chars} chars!", flush=True)
-                        break
-                    elif resp.status_code in (500, 502, 503, 504):
-                        overload_hits += 1
-                        print(f"⚠️ {mdl} Key #{idx} server busy (HTTP {resp.status_code})", flush=True)
-                        if overload_hits >= 2:
-                            print(f"⚡ {mdl} กำลังคนใช้เยอะ (HTTP {resp.status_code}) -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
-                            break
-                        time.sleep(5)
-                    elif resp.status_code == 404:
-                        print(f"⚠️ {mdl} ไม่รองรับ (HTTP 404) -> ข้ามไปโมเดลถัดไป", flush=True)
-                        break
-                    elif resp.status_code == 429:
-                        body_txt = resp.text[:160]
-                        print(f"⚠️ {mdl} Key #{idx} quota exceeded (HTTP 429): {body_txt}", flush=True)
-                        if "check your plan and billing" in resp.text.lower() or "limit: 0" in resp.text.lower():
-                            zero_quota_hits += 1
-                            if zero_quota_hits >= 2:
-                                print(f"⚡ {mdl} โควต้าฟรีเป็น 0 -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
-                                break
-                    else:
-                        print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
-                except requests.exceptions.Timeout:
-                    print(f"⏱️ {mdl} Key #{idx} timed out ({req_timeout}s) -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
+            }
+            try:
+                resp = requests.post(url, json=payload, timeout=req_timeout)
+                if resp.status_code == 200:
+                    raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    result_json = json.loads(clean_json_text(raw_text))
+                    sc_count = len(result_json.get("scenes") or [])
+                    total_chars = sum(len(str(s.get("narration") or "")) for s in (result_json.get("scenes") or []))
+                    print(f"✅ Storyboard generated via {mdl} (key #{idx}): {sc_count} scenes, {total_chars} chars!", flush=True)
                     break
-                except Exception as e:
-                    safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
-                    print(f"⚠️ Key #{idx} exception: {safe_err}", flush=True)
-            if result_json:
+                elif resp.status_code in (500, 502, 503, 504):
+                    overload_hits += 1
+                    print(f"⚠️ {mdl} Key #{idx} server busy (HTTP {resp.status_code})", flush=True)
+                    if overload_hits >= 2:
+                        print(f"⚡ {mdl} กำลังคนใช้เยอะ -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
+                        break
+                    time.sleep(3)
+                else:
+                    print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
+            except requests.exceptions.Timeout:
+                print(f"⏱️ {mdl} Key #{idx} timed out ({req_timeout}s) -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
                 break
+            except Exception as e:
+                safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
+                print(f"⚠️ Key #{idx} exception: {safe_err}", flush=True)
         if result_json:
             break
 

@@ -634,208 +634,6 @@ def main():
 
 
 
-# === [V28.8 VOICE ENGINE & CLEAN EQ] ===
-_V288_GEMINI_TTS_CURSOR = 0
-_V288_GEMINI_TTS_DEAD = False
-
-def _v288_resolve_voice_cfg(default_voice=None):
-    tone = str(os.getenv("VOICE_TONE", "DOCUMENTARY_NATURAL") or "DOCUMENTARY_NATURAL").upper()
-    gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
-    base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
-
-    if "GEMINI_TTS_DEEP" in tone:
-        return "GEMINI_DEEP", "th-TH-NiwatNeural", "-5%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
-    if "GEMINI_TTS_FEMALE" in tone:
-        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "-2%", "+0Hz", "Gemini AI เสียงหญิงนุ่มนวล (Aoede -> Fallback Premwadee)"
-    if "DOCUMENTARY" in tone or "DEEP" in tone:
-        return "EDGE", "th-TH-NiwatNeural", "-5%", "+0Hz", "โทนสารคดี/พระไตรปิฎกธรรมชาติ (Niwat -5%, 0Hz ไม่ดัดเสียง)"
-    if "ANIME" in tone or "ACTION" in tone:
-        return "EDGE", base_voice, "+10%", "+0Hz", f"โทนสปอยล์อนิเมะกระชับ ({base_voice} +10%, 0Hz)"
-    if "STORY" in tone or "BRIGHT" in tone:
-        return "EDGE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +4%, 0Hz)"
-    return "EDGE", base_voice, "+0%", "+0Hz", f"โทนปกติ ({base_voice})"
-
-def _v288_try_gemini_tts(text, out_path, style_mode):
-    global _V288_GEMINI_TTS_CURSOR, _V288_GEMINI_TTS_DEAD
-    if _V288_GEMINI_TTS_DEAD:
-        return False
-    raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
-    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
-    if not keys:
-        return False
-
-    import base64 as _b64
-    import subprocess as _sp
-    _orig_run = getattr(_sp, "_v288_orig_run", _sp.run)
-
-    voice_name = "Charon" if style_mode == "GEMINI_DEEP" else "Aoede"
-    style_hint = (
-        "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงทุ้มนุ่ม สุขุม อบอุ่น จังหวะพอดีเหมือนนักเล่าสารคดีมืออาชีพ: "
-        if style_mode == "GEMINI_DEEP"
-        else "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงนุ่มนวล ชัดเจน ฟังสบาย เป็นธรรมชาติ: "
-    )
-    api_base = "https" + "://generativelanguage.googleapis.com/v1beta/models"
-    mdl = "gemini-2.5-flash-preview-tts"
-
-    for step in range(len(keys)):
-        idx = (_V288_GEMINI_TTS_CURSOR + step) % len(keys)
-        key = keys[idx]
-        url = f"{api_base}/{mdl}:generateContent?key={key}"
-        payload = {
-            "contents": [{"parts": [{"text": style_hint + str(text).strip()}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": voice_name}
-                    }
-                }
-            }
-        }
-        try:
-            r = requests.post(url, json=payload, timeout=45)
-            if r.status_code == 200:
-                cands = r.json().get("candidates") or []
-                parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
-                for pt in parts:
-                    inline = pt.get("inlineData") or pt.get("inline_data")
-                    if inline and inline.get("data"):
-                        pcm_bytes = _b64.b64decode(inline["data"])
-                        p_out = Path(out_path)
-                        pcm_tmp = p_out.with_suffix(".v288.pcm")
-                        pcm_tmp.write_bytes(pcm_bytes)
-                        ff = _orig_run(
-                            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(pcm_tmp), "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
-                            capture_output=True, text=True, timeout=30
-                        )
-                        pcm_tmp.unlink(missing_ok=True)
-                        if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400:
-                            _V288_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
-                            return True
-            elif r.status_code == 404:
-                _V288_GEMINI_TTS_DEAD = True
-                print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS ธรรมชาติ", flush=True)
-                return False
-            elif r.status_code == 429:
-                print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ลองคีย์ถัดไป", flush=True)
-            else:
-                print(f"⚠️ Gemini TTS HTTP {r.status_code}", flush=True)
-        except Exception as ex:
-            print(f"⚠️ Gemini TTS error: {ex}", flush=True)
-
-    _V288_GEMINI_TTS_DEAD = True
-    print("⚡ Gemini TTS เต็มทุกคีย์ -> สลับกลับ Edge-TTS ธรรมชาติทันที", flush=True)
-    return False
-
-def _v288_apply_clean_eq(audio_path):
-    if str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() not in ("1", "true", "yes", "on"):
-        return
-    import shutil as _shutil
-    import subprocess as _sp
-    p = Path(audio_path)
-    if not p.exists() or p.stat().st_size < 400:
-        return
-    tmp_p = p.with_name(p.stem + "_v288eq" + p.suffix)
-    # EQ แบบนุ่มสะอาด ไม่เร่งเบสจนอู้อี้
-    af = "highpass=f=80,acompressor=threshold=-20dB:ratio=2:attack=20:release=200:makeup=1.5,alimiter=limit=0.95"
-    _orig_run = getattr(_sp, "_v288_orig_run", _sp.run)
-    try:
-        r = _orig_run(
-            ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_p)],
-            capture_output=True, text=True, timeout=60
-        )
-        if r.returncode == 0 and tmp_p.exists() and tmp_p.stat().st_size > 400:
-            _shutil.move(str(tmp_p), str(p))
-        else:
-            tmp_p.unlink(missing_ok=True)
-    except Exception:
-        tmp_p.unlink(missing_ok=True)
-
-def _v288_install_tts_hooks():
-    import subprocess as _sp
-    try:
-        import edge_tts as _et
-        if not getattr(_et.Communicate, "_v288_wrapped", False):
-            _OrigComm = _et.Communicate
-            class _V288Communicate(_OrigComm):
-                _v288_wrapped = True
-                def __init__(self, text, voice="th-TH-PremwadeeNeural", *args, **kwargs):
-                    engine, v, rate, pitch, label = _v288_resolve_voice_cfg(voice)
-                    self._v288_text = text
-                    self._v288_engine = engine
-                    kwargs["rate"] = rate
-                    kwargs["pitch"] = pitch
-                    if not getattr(_V288Communicate, "_logged_once", False):
-                        eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
-                        print(f"🎙️ [V28.8 Voice] {label} | Clean EQ: {'ON' if eq_on else 'OFF'}", flush=True)
-                        _V288Communicate._logged_once = True
-                    super().__init__(text, v, *args, **kwargs)
-                async def save(self, audio_fname, *args, **kwargs):
-                    if self._v288_engine.startswith("GEMINI_"):
-                        if _v288_try_gemini_tts(self._v288_text, audio_fname, self._v288_engine):
-                            _v288_apply_clean_eq(audio_fname)
-                            return
-                    res = await super().save(audio_fname, *args, **kwargs)
-                    _v288_apply_clean_eq(audio_fname)
-                    return res
-            _et.Communicate = _V288Communicate
-            if "Communicate" in globals():
-                globals()["Communicate"] = _V288Communicate
-    except Exception:
-        pass
-
-    if not getattr(_sp, "_v288_run_wrapped", False):
-        _sp._v288_orig_run = _sp.run
-        _sp._v288_cli_logged = False
-        def _v288_run(cmd, *args, **kwargs):
-            is_edge_list = isinstance(cmd, (list, tuple)) and any("edge-tts" in str(x) or "edge_tts" in str(x) for x in cmd[:3])
-            if is_edge_list:
-                cmd_list = [str(x) for x in cmd]
-                cur_voice = None
-                out_media = None
-                txt_arg = None
-                new_cmd = []
-                i = 0
-                while i < len(cmd_list):
-                    tok = cmd_list[i]
-                    if tok in ("--voice", "-v") and i + 1 < len(cmd_list):
-                        cur_voice = cmd_list[i + 1]; i += 2; continue
-                    if tok.startswith("--voice="):
-                        cur_voice = tok.split("=", 1)[1]; i += 1; continue
-                    if tok in ("--rate", "--pitch") and i + 1 < len(cmd_list):
-                        i += 2; continue
-                    if tok.startswith("--rate=") or tok.startswith("--pitch="):
-                        i += 1; continue
-                    if tok in ("--text", "-t") and i + 1 < len(cmd_list):
-                        txt_arg = cmd_list[i + 1]
-                    elif tok.startswith("--text="):
-                        txt_arg = tok.split("=", 1)[1]
-                    if tok == "--write-media" and i + 1 < len(cmd_list):
-                        out_media = cmd_list[i + 1]
-                    elif tok.startswith("--write-media="):
-                        out_media = tok.split("=", 1)[1]
-                    new_cmd.append(tok)
-                    i += 1
-                engine, v, rate, pitch, label = _v288_resolve_voice_cfg(cur_voice)
-                if not _sp._v288_cli_logged:
-                    eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
-                    print(f"🎙️ [V28.8 Voice CLI] {label} | Clean EQ: {'ON' if eq_on else 'OFF'}", flush=True)
-                    _sp._v288_cli_logged = True
-                if engine.startswith("GEMINI_") and txt_arg and out_media:
-                    if _v288_try_gemini_tts(txt_arg, out_media, engine):
-                        _v288_apply_clean_eq(out_media)
-                        return _sp.CompletedProcess(cmd, 0, "", "")
-                new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
-                res = _sp._v288_orig_run(new_cmd, *args, **kwargs)
-                if res.returncode == 0 and out_media:
-                    _v288_apply_clean_eq(out_media)
-                return res
-            return _sp._v288_orig_run(cmd, *args, **kwargs)
-        _sp.run = _v288_run
-        _sp._v288_run_wrapped = True
-
-_v288_install_tts_hooks()
-# === [END V28.8 VOICE ENGINE & CLEAN EQ] ===
 
 
 # === [V29.2 2.5D CINEMA FX & AUDIO PLANNER] ===
@@ -1135,6 +933,78 @@ def _v292_post_bundle():
 
 _v292_atexit.register(_v292_post_bundle)
 # === [END V29.2 2.5D CINEMA FX & AUDIO PLANNER] ===
+
+
+# === [V29.3 CLEAN EDGE-TTS VOICE] ===
+def _v293_resolve_voice_cfg(default_voice=None):
+    tone = str(os.getenv("VOICE_TONE", "NORMAL") or "NORMAL").upper()
+    gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
+    base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
+
+    if "DOCUMENTARY" in tone or "DEEP" in tone:
+        return "th-TH-NiwatNeural", "-5%", "+0Hz", "Edge-TTS สารคดีนุ่มธรรมชาติ (Niwat -5%)"
+    if "ANIME" in tone or "ACTION" in tone:
+        return base_voice, "+10%", "+0Hz", f"Edge-TTS อนิเมะกระชับ ({base_voice} +10%)"
+    if "STORY" in tone or "BRIGHT" in tone:
+        return "th-TH-PremwadeeNeural", "+4%", "+0Hz", "Edge-TTS สดใส (Premwadee +4%)"
+    return base_voice, "+0%", "+0Hz", f"Edge-TTS มาตรฐาน ({base_voice})"
+
+def _v293_install_tts_hooks():
+    import subprocess as _sp
+    try:
+        import edge_tts as _et
+        if not getattr(_et.Communicate, "_v293_wrapped", False):
+            _OrigComm = _et.Communicate
+            class _V293Communicate(_OrigComm):
+                _v293_wrapped = True
+                def __init__(self, text, voice="th-TH-PremwadeeNeural", *args, **kwargs):
+                    v, rate, pitch, label = _v293_resolve_voice_cfg(voice)
+                    kwargs["rate"] = rate
+                    kwargs["pitch"] = pitch
+                    if not getattr(_V293Communicate, "_logged_once", False):
+                        print(f"🎙️ [V29.3 Voice] {label}", flush=True)
+                        _V293Communicate._logged_once = True
+                    super().__init__(text, v, *args, **kwargs)
+            _et.Communicate = _V293Communicate
+            if "Communicate" in globals():
+                globals()["Communicate"] = _V293Communicate
+    except Exception:
+        pass
+
+    if not getattr(_sp, "_v293_run_wrapped", False):
+        _sp._v293_orig_run = _sp.run
+        _sp._v293_cli_logged = False
+        def _v293_run(cmd, *args, **kwargs):
+            is_edge_list = isinstance(cmd, (list, tuple)) and any("edge-tts" in str(x) or "edge_tts" in str(x) for x in cmd[:3])
+            if is_edge_list:
+                cmd_list = [str(x) for x in cmd]
+                cur_voice = None
+                new_cmd = []
+                i = 0
+                while i < len(cmd_list):
+                    tok = cmd_list[i]
+                    if tok in ("--voice", "-v") and i + 1 < len(cmd_list):
+                        cur_voice = cmd_list[i + 1]; i += 2; continue
+                    if tok.startswith("--voice="):
+                        cur_voice = tok.split("=", 1)[1]; i += 1; continue
+                    if tok in ("--rate", "--pitch") and i + 1 < len(cmd_list):
+                        i += 2; continue
+                    if tok.startswith("--rate=") or tok.startswith("--pitch="):
+                        i += 1; continue
+                    new_cmd.append(tok)
+                    i += 1
+                v, rate, pitch, label = _v293_resolve_voice_cfg(cur_voice)
+                if not _sp._v293_cli_logged:
+                    print(f"🎙️ [V29.3 Voice CLI] {label}", flush=True)
+                    _sp._v293_cli_logged = True
+                new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
+                return _sp._v293_orig_run(new_cmd, *args, **kwargs)
+            return _sp._v293_orig_run(cmd, *args, **kwargs)
+        _sp.run = _v293_run
+        _sp._v293_run_wrapped = True
+
+_v293_install_tts_hooks()
+# === [END V29.3 CLEAN EDGE-TTS VOICE] ===
 
 if __name__ == "__main__":
     try:
