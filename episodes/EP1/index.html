@@ -25,8 +25,28 @@
     .hero-emblem { font-size: 190px; filter: drop-shadow(0 0 40px rgba(250,204,21,0.55)); z-index: 5; }
     .actor-tag { margin-top: 24px; background: rgba(15,23,42,0.85); border: 2px solid rgba(250,204,21,0.75); color: #fef08a; font-size: 32px; font-weight: 800; padding: 6px 26px; border-radius: 999px; z-index: 6; }
     .subtitle-box { position: absolute; bottom: 220px; left: 50%; transform: translateX(-50%); width: 930px; text-align: center; font-size: 52px; font-weight: 900; line-height: 1.38; text-shadow: 0 6px 18px rgba(0,0,0,0.96), 0 0 4px #000; z-index: 40; }
-    .hl { background: #d4e157; color: #0b1015; padding: 2px 16px; border-radius: 12px; text-shadow: none; }
-  </style>
+    .hl { background: transparent; color: #0b1015; padding: 2px 16px; border-radius: 12px;  }
+  
+
+/* [V28.2 CLEAN WHITE SUBTITLE - NO YELLOW KARAOKE PILL] */
+[class*="sub"] span, [id*="sub"] span,
+[class*="cap"] span, [id*="cap"] span,
+[class*="narr"] span, [id*="narr"] span,
+[class*="karaoke"] span, [id*="karaoke"] span,
+[class*="word"], [class*="chunk"], [class*="highlight"], [class*="hl-"],
+mark {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+}
+/* [END V28.2 CLEAN WHITE SUBTITLE] */
+</style>
 </head>
 <body>
   <div id="stage" data-composition-id="ep1" data-start="0" data-width="1080" data-height="1920">

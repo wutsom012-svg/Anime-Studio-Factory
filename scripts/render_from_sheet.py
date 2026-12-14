@@ -406,7 +406,27 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     .sub-inner {{ position: absolute; top: {sub_y}%; left: {sub_x}%; width: {940 if is_portrait else 1100}px; margin-left: {-470 if is_portrait else -550}px; margin-top: -60px; visibility: hidden; }}
     .subtitle-box {{ text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(2, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.95), 0 0 {max(3, round(stroke_w))}px {sub_stroke}; }}
     .hl {{ {hl_css} }}
-  </style>
+  
+
+/* [V28.2 CLEAN WHITE SUBTITLE - NO YELLOW KARAOKE PILL] */
+[class*="sub"] span, [id*="sub"] span,
+[class*="cap"] span, [id*="cap"] span,
+[class*="narr"] span, [id*="narr"] span,
+[class*="karaoke"] span, [id*="karaoke"] span,
+[class*="word"], [class*="chunk"], [class*="highlight"], [class*="hl-"],
+mark {{
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+}}
+/* [END V28.2 CLEAN WHITE SUBTITLE] */
+</style>
 </head>
 <body>
   <div id="stage" data-composition-id="{ep_id}" data-start="0" data-duration="{total_dur}" data-width="{stage_w}" data-height="{stage_h}">
