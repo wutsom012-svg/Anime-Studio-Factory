@@ -432,25 +432,24 @@ mark {{
 
 
 
-/* [V28.8 CINEMA CLEAN SUBTITLE] */
-.subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
-.caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
-.karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
-[class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-box"], [id*="sub-box"] {{
+
+
+/* [V29.0 PRESET SUBTITLE] */
+[data-v290-sub-box="1"] {{
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
   top: auto !important;
-  bottom: 3.2% !important;
+  width: 100% !important;
+  max-width: 100% !important;
   height: auto !important;
-  max-height: 26% !important;
-  overflow: visible !important;
-  -webkit-line-clamp: unset !important;
+  margin: 0 !important;
   transform: none !important;
   box-sizing: border-box !important;
-  width: 82% !important;
-  max-width: 82% !important;
-  left: 50% !important;
-  margin-left: -41% !important;
-  padding: 0 2% !important;
-  margin-bottom: 0 !important;
+  display: block !important;
+  text-align: center !important;
+  overflow: visible !important;
+  -webkit-line-clamp: unset !important;
   font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
   font-weight: 600 !important;
   letter-spacing: 0.015em !important;
@@ -458,46 +457,27 @@ mark {{
   overflow-wrap: break-word !important;
   text-wrap: balance;
   paint-order: stroke fill !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
 }}
-@media (min-aspect-ratio: 1/1) {{
-  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
-  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
-  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
-  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
-  [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
-    font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
-    font-weight: 600 !important;
-    font-size: clamp(20px, 3.0vh, 33px) !important;
-    line-height: 1.38 !important;
-    -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.88) !important;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
-  }}
+[data-v290-sub-box="1"] * {{
+  font-family: inherit !important;
+  font-weight: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+  -webkit-text-stroke: inherit !important;
+  text-shadow: inherit !important;
+  paint-order: stroke fill !important;
+  position: static !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  transform: none !important;
+  max-width: 100% !important;
 }}
-@media (max-aspect-ratio: 1/1) {{
-  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
-  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
-  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
-  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"] {{
-    bottom: 6% !important;
-    width: 88% !important;
-    max-width: 88% !important;
-    left: 50% !important;
-    margin-left: -44% !important;
-  }}
-  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
-  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
-  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
-  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
-  [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
-    font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
-    font-weight: 600 !important;
-    font-size: clamp(22px, 2.15vh, 38px) !important;
-    line-height: 1.38 !important;
-    -webkit-text-stroke: 4px rgba(0, 0, 0, 0.88) !important;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
-  }}
-}}
-/* [END V28.8 CINEMA CLEAN SUBTITLE] */
+/* [END V29.0 PRESET SUBTITLE] */
 </style>
 </head>
 <body>
@@ -527,55 +507,81 @@ mark {{
       window.__timelines["{ep_id}"] = tl;
     </script>
   </div>
-<!-- [V28.8 AUTOFIT JS] -->
+<!-- [V29.0 PRESET LAYOUT JS] -->
 <script>
 (function() {{
+  var PRESETS = {{"9:16": {{"fontSize": 42, "minFontSize": 28, "bottom": "10%", "sidePadding": "7%", "lineHeight": "1.38", "stroke": "4px", "maxHeightRatio": 0.22}}, "16:9": {{"fontSize": 32, "minFontSize": 22, "bottom": "4.5%", "sidePadding": "10%", "lineHeight": "1.35", "stroke": "3px", "maxHeightRatio": 0.2}}}};
   var busy = false;
-  function fitSubs() {{
+
+  function findOuterSubBoxes() {{
+    var sels = '[class*="subtitle"],[id*="subtitle"],[class*="caption"],[id*="caption"],[class*="sub-box"],[id*="sub-box"],[class*="sub-wrap"],[id*="sub-wrap"],[class*="karaoke"],[id*="karaoke"],[class*="narr"],[id*="narr"],.sub,.subs,#sub,#subs';
+    var all = Array.prototype.slice.call(document.querySelectorAll(sels));
+    var vh = window.innerHeight || 1080;
+    var valid = all.filter(function(el) {{
+      if (!el || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'SVG') return false;
+      var txt = (el.innerText || '').trim();
+      if (txt.length < 2) return false;
+      var cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      var r = el.getBoundingClientRect();
+      // ข้ามกล่องคลุมทั้งหน้าจอ (stage/scene wrapper)
+      if (r.height > vh * 0.65 && r.top < vh * 0.25) return false;
+      return true;
+    }});
+    // เลือกเฉพาะกล่องซับชั้นนอกสุด (ไม่เอา span/div ลูกข้างใน)
+    return valid.filter(function(el) {{
+      return !valid.some(function(other) {{ return other !== el && other.contains(el); }});
+    }});
+  }}
+
+  function applyPresetLayout() {{
     if (busy) return;
     busy = true;
     try {{
-      var vh = window.innerHeight || 1080;
-      var vw = window.innerWidth || 1920;
-      var isLand = vw >= vh;
-      var maxBot = vh * (isLand ? 0.965 : 0.94);
-      var maxH = vh * (isLand ? 0.24 : 0.24);
-      var sels = '[class*="sub"],[id*="sub"],[class*="cap"],[id*="cap"],[class*="narr"],[id*="narr"],[class*="karaoke"],[id*="karaoke"]';
-      var nodes = document.querySelectorAll(sels);
-      nodes.forEach(function(el) {{
-        var txt = (el.innerText || '').trim();
-        if (!txt || txt.length < 4) return;
-        var cs = window.getComputedStyle(el);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return;
-        if (el.offsetHeight < 12) return;
-        var rect = el.getBoundingClientRect();
-        if (rect.top < vh * 0.45 && rect.height > vh * 0.5) return;
-        if (isLand && (cs.position === 'absolute' || cs.position === 'fixed')) {{
-          el.style.setProperty('top', 'auto', 'important');
-          el.style.setProperty('bottom', '3.2%', 'important');
-          el.style.setProperty('transform', 'none', 'important');
-        }}
-        rect = el.getBoundingClientRect();
-        var fs = parseFloat(cs.fontSize) || (isLand ? 30 : 34);
+      var boxes = findOuterSubBoxes();
+      boxes.forEach(function(box) {{
+        var parent = box.offsetParent || document.documentElement;
+        var vw = (parent && parent.clientWidth > 100) ? parent.clientWidth : (window.innerWidth || 1080);
+        var vh = (parent && parent.clientHeight > 100) ? parent.clientHeight : (window.innerHeight || 1920);
+        var mode = (vw >= vh) ? '16:9' : '9:16';
+        var cfg = PRESETS[mode];
+        var txt = (box.innerText || '').trim();
+        var sig = mode + '|' + vw + 'x' + vh + '|' + txt;
+
+        if (box.getAttribute('data-v290-sig') === sig) return;
+
+        box.setAttribute('data-v290-sub-box', '1');
+        box.style.setProperty('bottom', cfg.bottom, 'important');
+        box.style.setProperty('padding', '0 ' + cfg.sidePadding, 'important');
+        box.style.setProperty('line-height', cfg.lineHeight, 'important');
+        box.style.setProperty('-webkit-text-stroke', cfg.stroke + ' rgba(0, 0, 0, 0.88)', 'important');
+
+        var fs = cfg.fontSize;
+        box.style.setProperty('font-size', fs + 'px', 'important');
+
+        // ย่อขนาดเฉพาะซีนที่ยาวเกินเพดานความสูงของ Preset นั้น
+        var maxH = vh * cfg.maxHeightRatio;
         var guard = 0;
-        while ((rect.bottom > maxBot || rect.height > maxH) && fs > 17 && guard < 18) {{
-          fs = Math.max(17, Math.floor(fs * 0.92));
-          el.style.setProperty('font-size', fs + 'px', 'important');
-          el.style.setProperty('line-height', '1.32', 'important');
-          rect = el.getBoundingClientRect();
+        while (box.getBoundingClientRect().height > maxH && fs > cfg.minFontSize && guard < 16) {{
+          fs = Math.max(cfg.minFontSize, fs - 2);
+          box.style.setProperty('font-size', fs + 'px', 'important');
           guard++;
         }}
+
+        box.setAttribute('data-v290-sig', sig);
       }});
     }} finally {{
       busy = false;
     }}
   }}
-  window.addEventListener('load', fitSubs);
-  new MutationObserver(fitSubs).observe(document.documentElement, {{ childList: true, subtree: true, characterData: true }});
-  setInterval(fitSubs, 200);
+
+  window.addEventListener('load', applyPresetLayout);
+  window.addEventListener('resize', applyPresetLayout);
+  new MutationObserver(applyPresetLayout).observe(document.documentElement, {{ childList: true, subtree: true, characterData: true }});
+  setInterval(applyPresetLayout, 180);
 }})();
 </script>
-<!-- [END V28.8 AUTOFIT JS] -->
+<!-- [END V29.0 PRESET LAYOUT JS] -->
 </body>
 </html>
 """
