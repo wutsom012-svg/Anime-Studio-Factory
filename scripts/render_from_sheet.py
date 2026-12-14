@@ -428,6 +428,51 @@ mark {{
   -webkit-text-fill-color: #FFFFFF !important;
 }}
 /* [END V28.2 CLEAN WHITE SUBTITLE] */
+
+
+/* [V28.7 ANTI-OVERFLOW SUBTITLE] */
+.subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
+.caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
+.karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
+[class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-box"], [id*="sub-box"] {{
+  top: auto !important;
+  bottom: 5.5% !important;
+  height: auto !important;
+  max-height: 36% !important;
+  overflow: visible !important;
+  -webkit-line-clamp: unset !important;
+  box-sizing: border-box !important;
+  width: 92% !important;
+  max-width: 92% !important;
+  padding-left: 3% !important;
+  padding-right: 3% !important;
+  padding-bottom: 1% !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+  text-wrap: balance;
+  paint-order: stroke fill !important;
+}}
+@media (min-aspect-ratio: 1/1) {{
+  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
+  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
+  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
+  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
+  [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
+    font-size: clamp(22px, 3.6vh, 40px) !important;
+    line-height: 1.32 !important;
+  }}
+}}
+@media (max-aspect-ratio: 1/1) {{
+  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
+  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
+  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
+  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
+  [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
+    font-size: clamp(24px, 2.35vh, 44px) !important;
+    line-height: 1.34 !important;
+  }}
+}}
+/* [END V28.7 ANTI-OVERFLOW SUBTITLE] */
 </style>
 </head>
 <body>
@@ -457,6 +502,53 @@ mark {{
       window.__timelines["{ep_id}"] = tl;
     </script>
   </div>
+<!-- [V28.7 AUTOFIT JS] -->
+<script>
+(function() {{
+  var busy = false;
+  function fitSubs() {{
+    if (busy) return;
+    busy = true;
+    try {{
+      var vh = window.innerHeight || 1080;
+      var vw = window.innerWidth || 1920;
+      var isLand = vw >= vh;
+      var maxBot = vh * 0.945;
+      var maxH = vh * (isLand ? 0.34 : 0.28);
+      var sels = '[class*="sub"],[id*="sub"],[class*="cap"],[id*="cap"],[class*="narr"],[id*="narr"],[class*="karaoke"],[id*="karaoke"]';
+      var nodes = document.querySelectorAll(sels);
+      nodes.forEach(function(el) {{
+        var txt = (el.innerText || '').trim();
+        if (!txt || txt.length < 4) return;
+        var cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return;
+        if (el.offsetHeight < 12) return;
+        var rect = el.getBoundingClientRect();
+        if (rect.top < vh * 0.42 && rect.height > vh * 0.5) return;
+        var fs = parseFloat(cs.fontSize) || (isLand ? 38 : 42);
+        var guard = 0;
+        while ((rect.bottom > maxBot || rect.height > maxH) && fs > 18 && guard < 18) {{
+          fs = Math.max(18, Math.floor(fs * 0.92));
+          el.style.setProperty('font-size', fs + 'px', 'important');
+          el.style.setProperty('line-height', '1.28', 'important');
+          rect = el.getBoundingClientRect();
+          guard++;
+        }}
+        if (rect.bottom > maxBot && (cs.position === 'absolute' || cs.position === 'fixed')) {{
+          el.style.setProperty('top', 'auto', 'important');
+          el.style.setProperty('bottom', '5.5%', 'important');
+        }}
+      }});
+    }} finally {{
+      busy = false;
+    }}
+  }}
+  window.addEventListener('load', fitSubs);
+  new MutationObserver(fitSubs).observe(document.documentElement, {{ childList: true, subtree: true, characterData: true }});
+  setInterval(fitSubs, 200);
+}})();
+</script>
+<!-- [END V28.7 AUTOFIT JS] -->
 </body>
 </html>
 """
@@ -505,6 +597,123 @@ def main():
     html_out = build_v27_cf_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
     (ep_dir / "index.html").write_text(html_out, encoding="utf-8")
     print(f"✅ พร้อมเรนเดอร์ V27.5 Cloudflare FLUX: episodes/{ep_dir_name}/index.html ({len(scenes)} ซีน, {sum(t['duration'] for t in timings):.2f}s)", flush=True)
+
+
+# === [V28.7 VOICE TONE & PODCAST EQ] ===
+def _v287_resolve_voice_cfg(default_voice=None):
+    tone = str(os.getenv("VOICE_TONE", "NORMAL") or "NORMAL").upper()
+    gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
+    base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
+
+    if "DOCUMENTARY" in tone or "DEEP" in tone:
+        return "th-TH-NiwatNeural", "-8%", "-6Hz", "โทนสารคดี/พระไตรปิฎก (Niwat -6Hz, -8%)"
+    if "ANIME" in tone or "ACTION" in tone:
+        return base_voice, "+12%", "+3Hz", f"โทนสปอยล์อนิเมะเร้าใจ ({base_voice} +3Hz, +12%)"
+    if "STORY" in tone or "BRIGHT" in tone:
+        return "th-TH-PremwadeeNeural", "+5%", "+4Hz", "โทนเล่านิทาน/สดใส (Premwadee +4Hz, +5%)"
+    return base_voice, "+0%", "+0Hz", f"โทนปกติ ({base_voice})"
+
+def _v287_apply_podcast_eq(audio_path):
+    if str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() not in ("1", "true", "yes", "on"):
+        return
+    import shutil as _shutil
+    import subprocess as _sp
+    p = Path(audio_path)
+    if not p.exists() or p.stat().st_size < 400:
+        return
+    tmp_p = p.with_name(p.stem + "_v287eq" + p.suffix)
+    af = "highpass=f=70,bass=g=4:f=110:w=0.6,treble=g=1.5:f=5500,acompressor=threshold=-18dB:ratio=3:attack=15:release=180:makeup=2,alimiter=limit=0.95"
+    _orig_run = getattr(_sp, "_v287_orig_run", _sp.run)
+    try:
+        r = _orig_run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_p)],
+            capture_output=True, text=True, timeout=60
+        )
+        if r.returncode == 0 and tmp_p.exists() and tmp_p.stat().st_size > 400:
+            _shutil.move(str(tmp_p), str(p))
+        else:
+            tmp_p.unlink(missing_ok=True)
+    except Exception:
+        tmp_p.unlink(missing_ok=True)
+
+def _v287_install_tts_hooks():
+    import subprocess as _sp
+    # A) Hook Python edge_tts.Communicate
+    try:
+        import edge_tts as _et
+        if not getattr(_et.Communicate, "_v287_wrapped", False):
+            _OrigComm = _et.Communicate
+            class _V287Communicate(_OrigComm):
+                _v287_wrapped = True
+                def __init__(self, text, voice="th-TH-PremwadeeNeural", *args, **kwargs):
+                    v, rate, pitch, label = _v287_resolve_voice_cfg(voice)
+                    kwargs["rate"] = rate
+                    kwargs["pitch"] = pitch
+                    if not getattr(_V287Communicate, "_logged_once", False):
+                        eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
+                        print(f"🎙️ [V28.7 Voice] {label} | Podcast EQ: {'ON' if eq_on else 'OFF'}", flush=True)
+                        _V287Communicate._logged_once = True
+                    super().__init__(text, v, *args, **kwargs)
+                async def save(self, audio_fname, *args, **kwargs):
+                    res = await super().save(audio_fname, *args, **kwargs)
+                    _v287_apply_podcast_eq(audio_fname)
+                    return res
+            _et.Communicate = _V287Communicate
+            if "Communicate" in globals():
+                globals()["Communicate"] = _V287Communicate
+    except Exception:
+        pass
+
+    # B) Hook CLI edge-tts via subprocess.run
+    if not getattr(_sp, "_v287_run_wrapped", False):
+        _sp._v287_orig_run = _sp.run
+        _sp._v287_cli_logged = False
+        def _v287_run(cmd, *args, **kwargs):
+            is_edge_list = isinstance(cmd, (list, tuple)) and any("edge-tts" in str(x) or "edge_tts" in str(x) for x in cmd[:3])
+            if is_edge_list:
+                cmd_list = [str(x) for x in cmd]
+                cur_voice = None
+                out_media = None
+                new_cmd = []
+                i = 0
+                while i < len(cmd_list):
+                    tok = cmd_list[i]
+                    if tok in ("--voice", "-v") and i + 1 < len(cmd_list):
+                        cur_voice = cmd_list[i + 1]
+                        i += 2
+                        continue
+                    if tok.startswith("--voice="):
+                        cur_voice = tok.split("=", 1)[1]
+                        i += 1
+                        continue
+                    if tok in ("--rate", "--pitch") and i + 1 < len(cmd_list):
+                        i += 2
+                        continue
+                    if tok.startswith("--rate=") or tok.startswith("--pitch="):
+                        i += 1
+                        continue
+                    if tok == "--write-media" and i + 1 < len(cmd_list):
+                        out_media = cmd_list[i + 1]
+                    elif tok.startswith("--write-media="):
+                        out_media = tok.split("=", 1)[1]
+                    new_cmd.append(tok)
+                    i += 1
+                v, rate, pitch, label = _v287_resolve_voice_cfg(cur_voice)
+                new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
+                if not _sp._v287_cli_logged:
+                    eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
+                    print(f"🎙️ [V28.7 Voice CLI] {label} | Podcast EQ: {'ON' if eq_on else 'OFF'}", flush=True)
+                    _sp._v287_cli_logged = True
+                res = _sp._v287_orig_run(new_cmd, *args, **kwargs)
+                if res.returncode == 0 and out_media:
+                    _v287_apply_podcast_eq(out_media)
+                return res
+            return _sp._v287_orig_run(cmd, *args, **kwargs)
+        _sp.run = _v287_run
+        _sp._v287_run_wrapped = True
+
+_v287_install_tts_hooks()
+# === [END V28.7 VOICE TONE & PODCAST EQ] ===
 
 if __name__ == "__main__":
     try:

@@ -34,6 +34,19 @@ on:
         options:
           - FEMALE
           - MALE
+      voice_tone:
+        description: 'โทนเสียงพากย์ (ปรับ pitch/rate อัตโนมัติ)'
+        type: choice
+        default: 'NORMAL (ปกติตามเพศที่เลือก)'
+        options:
+          - 'NORMAL (ปกติตามเพศที่เลือก)'
+          - 'DOCUMENTARY_DEEP (สารคดี/พระไตรปิฎก: นิวัฒน์ทุ้มนุ่ม -6Hz -8%)'
+          - 'ANIME_ACTION (สปอยล์อนิเมะเร้าใจ: +3Hz +12%)'
+          - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้นสดใส: เปรมวดี +4Hz +5%)'
+      audio_podcast_eq:
+        description: 'แต่งเสียงพอดแคสต์ด้วย FFmpeg (Bass + Compressor)'
+        type: boolean
+        default: true
       show_subtitles:
         description: 'ซ้อนซับคาราโอเกะภาษาไทย'
         type: boolean
@@ -80,6 +93,8 @@ jobs:
       - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
+          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'NORMAL (ปกติตามเพศที่เลือก)' }}
+          AUDIO_PODCAST_EQ: ${{ github.event.inputs.audio_podcast_eq || 'true' }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
