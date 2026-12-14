@@ -34,16 +34,22 @@ on:
           - 'BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)'
           - 'OFF (ปิดทั้ง 2.5D และ BGM)'
       voice_tone:
-        description: 'โทนเสียงพากย์ (Edge-TTS มาตรฐาน)'
+        description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
         type: choice
-        default: 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
+        default: 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
         options:
-          - 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
-          - 'DOCUMENTARY_NATURAL (สารคดี/ธรรมะ: นิวัฒน์นุ่มธรรมชาติ -5%)'
-          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10%)'
+          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+          - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
+          - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
+          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
+          - 'NORMAL (ปกติตามเพศที่เลือก)'
+      audio_podcast_eq:
+        description: 'แต่งเสียงพอดแคสต์คลีนๆ ด้วย FFmpeg'
+        type: boolean
+        default: true
       voice_gender:
-        description: 'เสียงพากย์'
+        description: 'เสียงพากย์ (ใช้กับโทนปกติ และโทนสปอยล์อนิเมะ)'
         type: choice
         default: 'FEMALE'
         options:
@@ -81,19 +87,20 @@ jobs:
           GAS_URL: ${{ secrets.GAS_URL }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_MODEL: gemini-4-hydrogen
-          EP_OVERRIDE: ${{ github.event.inputs.ep_override || '' }}
-          CUSTOM_CONTENT: ${{ github.event.inputs.custom_content || '' }}
-          TARGET_DURATION: ${{ github.event.inputs.target_duration || 'ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)' }}
+          EP_OVERRIDE: "${{ github.event.inputs.ep_override || '' }}"
+          CUSTOM_CONTENT: "${{ github.event.inputs.custom_content || '' }}"
+          TARGET_DURATION: "${{ github.event.inputs.target_duration || 'ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)' }}"
         run: python scripts/auto_gen_next_ep.py
 
       - name: Trigger Render Factory (render_from_sheet.yml)
         if: env.ALL_DONE != 'true' && env.NEXT_EP != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VOICE_G: ${{ github.event.inputs.voice_gender || 'FEMALE' }}
-          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)' }}
-          CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
-          RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
+          VOICE_G: "${{ github.event.inputs.voice_gender || 'FEMALE' }}"
+          VOICE_TONE: "${{ github.event.inputs.voice_tone || 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
+          AUDIO_EQ: "${{ github.event.inputs.audio_podcast_eq || 'true' }}"
+          CINEMA_FX: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
+          RATIO: "${{ github.event.inputs.aspect_ratio || '9:16' }}"
         run: |
           python3 - << 'PYEOF'
           import os, requests
@@ -109,6 +116,7 @@ jobs:
                   "aspect_ratio": os.environ["RATIO"],
                   "voice_gender": os.environ["VOICE_G"],
                   "voice_tone": os.environ["VOICE_TONE"],
+                  "audio_podcast_eq": os.environ["AUDIO_EQ"],
                   "cinema_fx_bgm": os.environ["CINEMA_FX"],
                   "show_subtitles": "true",
                   "fps": "30",

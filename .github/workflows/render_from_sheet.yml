@@ -35,14 +35,16 @@ on:
           - FEMALE
           - MALE
       voice_tone:
-        description: 'โทนเสียงพากย์ (Edge-TTS มาตรฐาน)'
+        description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
         type: choice
-        default: 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
+        default: 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
         options:
-          - 'NORMAL (เสียงมาตรฐาน Edge-TTS ตามเพศที่เลือก)'
-          - 'DOCUMENTARY_NATURAL (สารคดี/ธรรมะ: นิวัฒน์นุ่มธรรมชาติ -5%)'
-          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10%)'
+          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+          - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
+          - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
+          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
+          - 'NORMAL (ปกติตามเพศที่เลือก)'
       audio_podcast_eq:
         description: 'แต่งเสียงพอดแคสต์ด้วย FFmpeg (Bass + Compressor)'
         type: boolean
@@ -105,7 +107,7 @@ jobs:
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
           CINEMA_FX_BGM: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)' }}
-          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'NORMAL (ปกติตามเพศที่เลือก)' }}
+          VOICE_TONE: "${{ github.event.inputs.voice_tone || 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
           AUDIO_PODCAST_EQ: ${{ github.event.inputs.audio_podcast_eq || 'true' }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
