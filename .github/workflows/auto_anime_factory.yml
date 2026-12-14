@@ -23,23 +23,35 @@ on:
           - '2 - 3 นาที (15-18 ซีน เล่าละเอียด)'
           - '3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)'
           - 'ภายใน 30 วินาที (5-6 ซีน ยิงฮุกสั้น)'
-      voice_tone:
-        description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
+      cinema_fx_bgm:
+        description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
         type: choice
-        default: 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
         options:
-          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)'
+          - 'DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)'
+          - 'ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)'
+          - 'FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)'
+          - 'BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)'
+          - 'OFF (ปิดทั้ง 2.5D และ BGM)'
+      voice_tone:
+        description: 'โทนเสียงพากย์ (Fish Audio S2.1 / Gemini AI / Edge-TTS)'
+        type: choice
+        default: 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)'
+        options:
+          - 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)'
           - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
           - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
+          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
           - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
           - 'NORMAL (ปกติตามเพศที่เลือก)'
-      audio_podcast_eq:
-        description: 'แต่งเสียงพอดแคสต์ด้วย FFmpeg (Bass + Compressor)'
-        type: boolean
-        default: true
+      fish_voice_id:
+        description: 'Fish Audio Voice ID (เว้นว่าง = เสียงเริ่มต้นหรือค่าจาก Secret FISH_VOICE_ID)'
+        required: false
+        default: ''
       voice_gender:
-        description: 'เสียงพากย์ (ใช้กับโทนปกติ และโทนสปอยล์อนิเมะ)'
+        description: 'เสียงพากย์ (ใช้กับโทนปกติ / สปอยล์อนิเมะ / ตัวสำรอง)'
         type: choice
         default: 'FEMALE'
         options:
@@ -87,12 +99,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VOICE_G: ${{ github.event.inputs.voice_gender || 'FEMALE' }}
-          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'NORMAL (ปกติตามเพศที่เลือก)' }}
-          AUDIO_EQ: ${{ github.event.inputs.audio_podcast_eq || 'true' }}
+          VOICE_TONE: ${{ github.event.inputs.voice_tone || 'FISH_AUDIO_S21 (Fish Audio S2.1 Pro ฟรี - เสียงเนียนสุด)' }}
+          FISH_VID: ${{ github.event.inputs.fish_voice_id || '' }}
+          CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM Lyria + ซาวด์เปลี่ยนฉาก)' }}
+          AUDIO_EQ: 'true'
           RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
         run: |
           python3 - << 'PYEOF'
-          import json, os, requests
+          import os, requests
           repo = os.environ["GITHUB_REPOSITORY"]
           ep = os.environ["NEXT_EP"]
           url = f"https://api.github.com/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches"
@@ -104,6 +118,8 @@ jobs:
                   "aspect_ratio": os.environ["RATIO"],
                   "voice_gender": os.environ["VOICE_G"],
                   "voice_tone": os.environ["VOICE_TONE"],
+                  "fish_voice_id": os.environ["FISH_VID"],
+                  "cinema_fx_bgm": os.environ["CINEMA_FX"],
                   "audio_podcast_eq": os.environ["AUDIO_EQ"],
                   "show_subtitles": "true",
                   "fps": "30",
@@ -120,5 +136,5 @@ jobs:
               timeout=30,
           )
           assert r.status_code in (200, 201, 204), f"Dispatch failed ({r.status_code}): {r.text}"
-          print(f"✅ Dispatched {ep} (Tone={os.environ['VOICE_TONE']}, EQ={os.environ['AUDIO_EQ']})")
+          print(f"✅ Dispatched {ep} (Cinema={os.environ['CINEMA_FX']})")
           PYEOF

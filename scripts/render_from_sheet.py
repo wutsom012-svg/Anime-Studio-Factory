@@ -837,6 +837,305 @@ def _v288_install_tts_hooks():
 _v288_install_tts_hooks()
 # === [END V28.8 VOICE ENGINE & CLEAN EQ] ===
 
+
+# === [V29.2 2.5D CINEMA FX & AUDIO PLANNER] ===
+import atexit as _v292_atexit
+import time as _v292_time
+
+_V292_START_TS = _v292_time.time()
+
+def _v292_detect_theme(mode_str: str, text_blob: str) -> str:
+    up = str(mode_str or "AUTO_FULL").upper()
+    if "DHARMA" in up or "ZEN" in up:
+        return "DHARMA_GOLD"
+    if "ANIME" in up or "EPIC" in up:
+        return "ANIME_EPIC"
+    dharma_kw = (
+        "พระพุทธ", "พระสูตร", "พระไตรปิฎก", "ธรรมะ", "พระสงฆ์",
+        "พระราหุล", "อชาตศัตรู", "กุศล", "อกุศล", "มิจฉา", "สามัญผล",
+        "นิพพาน", "สมาธิ", "ปัญญา", "สติ", "ศีล", "กรรม", "อุทยาน",
+    )
+    hits = sum(1 for kw in dharma_kw if kw in text_blob)
+    return "DHARMA_GOLD" if hits >= 2 else "ANIME_EPIC"
+
+def _v292_build_25d_snippet(theme: str) -> str:
+    is_dharma = (theme == "DHARMA_GOLD")
+    ray_color = "rgba(255, 224, 150, 0.24)" if is_dharma else "rgba(130, 195, 255, 0.20)"
+    ray_color_2 = "rgba(255, 196, 105, 0.16)" if is_dharma else "rgba(255, 145, 90, 0.16)"
+    p_far_col = "rgba(255, 236, 175, 0.85)" if is_dharma else "rgba(255, 185, 110, 0.85)"
+    p_near_col = "rgba(255, 214, 120, 0.42)" if is_dharma else "rgba(255, 115, 70, 0.40)"
+    vig_warm = "rgba(42, 24, 8, 0.24)" if is_dharma else "rgba(8, 12, 28, 0.28)"
+
+    return f"""<!-- [V29.2 2.5D CINEMA ENGINE] -->
+<style>
+[data-v290-sub-box="1"] {{
+  z-index: 9999 !important;
+}}
+#v292-fx-layer {{
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}}
+.v292-vignette {{
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 44%, transparent 52%, {vig_warm} 82%, rgba(0, 0, 0, 0.52) 100%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.14) 22%, transparent 40%);
+}}
+.v292-rays {{
+  position: absolute;
+  top: -28%;
+  left: -18%;
+  width: 140%;
+  height: 120%;
+  mix-blend-mode: screen;
+  background:
+    repeating-linear-gradient(
+      118deg,
+      transparent 0%,
+      transparent 9%,
+      {ray_color} 13%,
+      transparent 19%,
+      {ray_color_2} 25%,
+      transparent 33%
+    );
+  filter: blur(18px);
+  opacity: 0.72;
+  transform-origin: 35% 0%;
+  animation: v292RaySway 14s ease-in-out infinite alternate;
+}}
+.v292-mote-far {{
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, {p_far_col} 45%, transparent 72%);
+  mix-blend-mode: screen;
+  animation: v292FloatFar var(--dur, 11s) linear var(--del, 0s) infinite;
+}}
+.v292-mote-near {{
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, {p_far_col} 0%, {p_near_col} 50%, transparent 75%);
+  filter: blur(2.6px);
+  mix-blend-mode: screen;
+  animation: v292FloatNear var(--dur, 7s) linear var(--del, 0s) infinite;
+}}
+[data-v292-stage="1"] {{
+  perspective: 1150px !important;
+  transform-style: preserve-3d !important;
+}}
+.v292-cam-0 {{
+  transform-origin: 50% 46% !important;
+  animation: v292CamA 13s ease-in-out infinite alternate !important;
+}}
+.v292-cam-1 {{
+  transform-origin: 48% 52% !important;
+  animation: v292CamB 14s ease-in-out infinite alternate !important;
+}}
+.v292-cam-2 {{
+  transform-origin: 52% 48% !important;
+  animation: v292CamC 12s ease-in-out infinite alternate !important;
+}}
+.v292-cam-3 {{
+  transform-origin: 50% 50% !important;
+  animation: v292CamD 15s ease-in-out infinite alternate !important;
+}}
+@keyframes v292RaySway {{
+  0% {{ transform: translate3d(-3%, -2%, 0) rotate(-3deg) scale(1.02); opacity: 0.52; }}
+  50% {{ transform: translate3d(2%, 1%, 0) rotate(2deg) scale(1.07); opacity: 0.82; }}
+  100% {{ transform: translate3d(4%, -1%, 0) rotate(4deg) scale(1.04); opacity: 0.62; }}
+}}
+@keyframes v292FloatFar {{
+  0% {{ transform: translate3d(0, 8vh, 0) scale(0.7); opacity: 0; }}
+  18% {{ opacity: 0.85; }}
+  82% {{ opacity: 0.70; }}
+  100% {{ transform: translate3d(var(--dx, 35px), -95vh, 0) scale(1.1); opacity: 0; }}
+}}
+@keyframes v292FloatNear {{
+  0% {{ transform: translate3d(0, 12vh, 0) scale(0.85); opacity: 0; }}
+  20% {{ opacity: 0.68; }}
+  80% {{ opacity: 0.55; }}
+  100% {{ transform: translate3d(var(--dx, 95px), -110vh, 0) scale(1.35); opacity: 0; }}
+}}
+@keyframes v292CamA {{
+  0% {{ transform: perspective(1150px) scale(1.06) translate3d(-1.4%, 0.6%, 0) rotateY(-2.0deg) rotateX(0.9deg); }}
+  100% {{ transform: perspective(1150px) scale(1.15) translate3d(1.6%, -0.8%, 0) rotateY(2.0deg) rotateX(-0.9deg); }}
+}}
+@keyframes v292CamB {{
+  0% {{ transform: perspective(1150px) scale(1.14) translate3d(1.5%, -0.7%, 0) rotateY(1.8deg) rotateX(-0.8deg); }}
+  100% {{ transform: perspective(1150px) scale(1.06) translate3d(-1.5%, 0.7%, 0) rotateY(-1.8deg) rotateX(0.8deg); }}
+}}
+@keyframes v292CamC {{
+  0% {{ transform: perspective(1150px) scale(1.07) translate3d(0%, 1.4%, 0) rotateY(-1.4deg) rotateX(1.3deg); }}
+  100% {{ transform: perspective(1150px) scale(1.16) translate3d(0.8%, -1.4%, 0) rotateY(1.4deg) rotateX(-1.1deg); }}
+}}
+@keyframes v292CamD {{
+  0% {{ transform: perspective(1150px) scale(1.13) translate3d(-1.6%, -0.5%, 0) rotateY(1.5deg) rotateX(0.7deg); }}
+  100% {{ transform: perspective(1150px) scale(1.07) translate3d(1.6%, 0.5%, 0) rotateY(-1.5deg) rotateX(-0.7deg); }}
+}}
+</style>
+<script>
+(function() {{
+  function seedRand(s) {{
+    var x = Math.sin(s * 9999.13) * 10000;
+    return x - Math.floor(x);
+  }}
+  function mount25DFX() {{
+    if (!document.getElementById('v292-fx-layer')) {{
+      var layer = document.createElement('div');
+      layer.id = 'v292-fx-layer';
+
+      var vig = document.createElement('div');
+      vig.className = 'v292-vignette';
+      layer.appendChild(vig);
+
+      var rays = document.createElement('div');
+      rays.className = 'v292-rays';
+      layer.appendChild(rays);
+
+      // ชั้นไกล: ละอองแสงเล็กคม 24 จุด
+      for (var i = 0; i < 24; i++) {{
+        var p = document.createElement('div');
+        p.className = 'v292-mote-far';
+        var sz = 3 + seedRand(i + 1) * 5;
+        p.style.width = sz.toFixed(1) + 'px';
+        p.style.height = sz.toFixed(1) + 'px';
+        p.style.left = (seedRand(i + 31) * 98).toFixed(1) + '%';
+        p.style.top = (65 + seedRand(i + 61) * 40).toFixed(1) + '%';
+        p.style.setProperty('--dur', (9 + seedRand(i + 91) * 7).toFixed(1) + 's');
+        p.style.setProperty('--del', (-seedRand(i + 121) * 14).toFixed(1) + 's');
+        p.style.setProperty('--dx', ((seedRand(i + 151) - 0.35) * 90).toFixed(0) + 'px');
+        layer.appendChild(p);
+      }}
+
+      // ชั้นใกล้: โบเก้เบลอใหญ่ 11 จุด เคลื่อนที่ไวกว่า = มิติ Parallax 2.5D
+      for (var j = 0; j < 11; j++) {{
+        var q = document.createElement('div');
+        q.className = 'v292-mote-near';
+        var sz2 = 12 + seedRand(j + 201) * 16;
+        q.style.width = sz2.toFixed(1) + 'px';
+        q.style.height = sz2.toFixed(1) + 'px';
+        q.style.left = (seedRand(j + 231) * 96).toFixed(1) + '%';
+        q.style.top = (70 + seedRand(j + 261) * 38).toFixed(1) + '%';
+        q.style.setProperty('--dur', (5.5 + seedRand(j + 291) * 4.5).toFixed(1) + 's');
+        q.style.setProperty('--del', (-seedRand(j + 321) * 9).toFixed(1) + 's');
+        q.style.setProperty('--dx', ((seedRand(j + 351) - 0.3) * 150).toFixed(0) + 'px');
+        layer.appendChild(q);
+      }}
+
+      document.body.appendChild(layer);
+    }}
+
+    // เพิ่ม 2.5D Perspective Parallax ให้ภาพซีนทุกเฟรม (ไม่กระทบกล่องซับ)
+    var imgs = document.querySelectorAll('img');
+    imgs.forEach(function(img, idx) {{
+      if (img.getAttribute('data-v292-cam')) return;
+      var w = img.clientWidth || img.naturalWidth || 0;
+      var h = img.clientHeight || img.naturalHeight || 0;
+      if (w < 180 && h < 180) return;
+      if (img.parentElement) {{
+        img.parentElement.setAttribute('data-v292-stage', '1');
+      }}
+      img.setAttribute('data-v292-cam', '1');
+      img.classList.add('v292-cam-' + (idx % 4));
+    }});
+  }}
+  window.addEventListener('load', mount25DFX);
+  new MutationObserver(mount25DFX).observe(document.documentElement, {{ childList: true, subtree: true }});
+  setTimeout(mount25DFX, 120);
+}})();
+</script>
+<!-- [END V29.2 2.5D CINEMA ENGINE] -->"""
+
+def _v292_post_bundle():
+    try:
+        import json as _json
+        import re as _re
+        import subprocess as _sp
+
+        mode_str = str(os.getenv("CINEMA_FX_BGM", "AUTO_FULL") or "AUTO_FULL").strip()
+        mode_up = mode_str.upper()
+        enable_25d = not (mode_up.startswith("OFF") or "BGM_ONLY" in mode_up)
+
+        # 1. หาไฟล์ HTML บันเดิลที่เพิ่งถูกสร้างในรอบนี้
+        html_files = []
+        for p in Path(".").rglob("*.html"):
+            if any(part in p.parts for part in (".git", "node_modules", "_v292_tmp")):
+                continue
+            try:
+                if p.stat().st_mtime >= (_V292_START_TS - 10):
+                    html_files.append(p)
+            except Exception:
+                pass
+
+        sample_text = ""
+        for hp in html_files:
+            try:
+                sample_text += "\n" + hp.read_text(encoding="utf-8", errors="ignore")[:8000]
+            except Exception:
+                pass
+
+        theme = _v292_detect_theme(mode_str, sample_text)
+
+        # 2. ฉีดเอฟเฟกต์ 2.5D ลงไฟล์ HTML บันเดิลโดยตรง
+        if enable_25d and html_files:
+            snippet = _v292_build_25d_snippet(theme)
+            for hp in html_files:
+                htxt = hp.read_text(encoding="utf-8", errors="ignore")
+                if "V29.2 2.5D CINEMA ENGINE" not in htxt and "</body>" in htxt:
+                    htxt = htxt.replace("</body>", snippet + "\n</body>", 1)
+                    hp.write_text(htxt, encoding="utf-8")
+                    print(f"✨ [V29.2 2.5D] ติดตั้งภาพขยับ 2.5D + แสง/ละออง ({theme}) ลง {hp} แล้ว!", flush=True)
+
+        # 3. เก็บเวลาคัตซีนจากไฟล์เสียง s01.mp3, s02.mp3... เพื่อส่งต่อให้ mix_bgm_sfx.py
+        audio_files = []
+        for ap in Path(".").rglob("*.mp3"):
+            if any(part in ap.parts for part in (".git", "node_modules", "_v292_tmp")):
+                continue
+            m = _re.match(r"^(?:s|scene)[_-]?(\d+)\.mp3$", ap.name, _re.IGNORECASE)
+            if m:
+                try:
+                    if ap.stat().st_mtime >= (_V292_START_TS - 10):
+                        audio_files.append((int(m.group(1)), ap))
+                except Exception:
+                    pass
+        audio_files.sort(key=lambda x: x[0])
+
+        scene_cuts = []
+        acc_t = 0.0
+        _orig_run = getattr(_sp, "_v289_orig_run", _sp.run)
+        for _, ap in audio_files:
+            try:
+                rr = _orig_run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(ap)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                dur = float(rr.stdout.strip())
+                if dur > 0.2:
+                    acc_t += dur
+                    scene_cuts.append(round(acc_t, 2))
+            except Exception:
+                pass
+
+        if scene_cuts:
+            scene_cuts = scene_cuts[:-1]  # ไม่วางซาวด์เปลี่ยนฉากหลังจบซีนสุดท้าย
+
+        plan = {
+            "cinema_mode": mode_str,
+            "theme": theme,
+            "scene_cuts": scene_cuts,
+            "sample_text": sample_text[:3000],
+        }
+        Path("v292_audio_plan.json").write_text(_json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"📝 [V29.2 Audio Plan] โทน={theme}, พบจังหวะเปลี่ยนฉาก {len(scene_cuts)} จุด", flush=True)
+    except Exception as ex:
+        print(f"⚠️ [V29.2 Post-Bundle] warning: {ex}", flush=True)
+
+_v292_atexit.register(_v292_post_bundle)
+# === [END V29.2 2.5D CINEMA FX & AUDIO PLANNER] ===
+
 if __name__ == "__main__":
     try:
         main()
