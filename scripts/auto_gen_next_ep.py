@@ -229,13 +229,24 @@ def main():
     # ==================================================================
     # ยิง Gemini API (วน 8 คีย์อัตโนมัติ + Timeout 240s สำหรับคลิปยาว)
     # ==================================================================
-    models_to_try = [MODEL_NAME, "gemini-3.5-flash"]
+    models_to_try = [
+        MODEL_NAME,
+        "gemini-4-neon",
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-2.5-pro",
+        "gemini-3.5-flash",
+    ]
+    models_to_try = list(dict.fromkeys([m for m in models_to_try if m]))
+    api_base = "https" + "://generativelanguage.googleapis.com/v1beta/models"
+    req_timeout = 150 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 90
     result_json = None
 
     for mdl in models_to_try:
+        overload_hits = 0
         for idx, key in enumerate(keys, start=1):
-            print(f"🚀 Calling {mdl} with key #{idx}/{len(keys)}...", flush=True)
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+            print(f"🚀 Calling {mdl} with key #{idx}/{len(keys)} (timeout={req_timeout}s)...", flush=True)
+            url = f"{api_base}/{mdl}:generateContent?key={key}"
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
@@ -244,7 +255,7 @@ def main():
                 }
             }
             try:
-                resp = requests.post(url, json=payload, timeout=240)
+                resp = requests.post(url, json=payload, timeout=req_timeout)
                 if resp.status_code == 200:
                     raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                     result_json = json.loads(clean_json_text(raw_text))
@@ -252,11 +263,22 @@ def main():
                     total_chars = sum(len(str(s.get("narration") or "")) for s in (result_json.get("scenes") or []))
                     print(f"✅ Storyboard generated via {mdl} (key #{idx}): {sc_count} scenes, {total_chars} chars!", flush=True)
                     break
+                elif resp.status_code in (500, 502, 503, 504):
+                    overload_hits += 1
+                    print(f"⚠️ {mdl} Key #{idx} server busy (HTTP {resp.status_code})", flush=True)
+                    if overload_hits >= 2:
+                        print(f"⚡ {mdl} กำลังคนใช้เยอะ (HTTP {resp.status_code}) -> ข้ามไปลองโมเดลถัดไปทันที!", flush=True)
+                        break
+                    time.sleep(2)
+                elif resp.status_code == 404:
+                    print(f"⚠️ {mdl} ไม่รองรับ (HTTP 404) -> ข้ามไปโมเดลถัดไป", flush=True)
+                    break
                 else:
                     print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
+            except requests.exceptions.Timeout:
+                print(f"⏱️ {mdl} Key #{idx} timed out ({req_timeout}s) -> ข้ามไปลองโมเดลถัดไปทันที!", flush=True)
+                break
             except Exception as e:
-                safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
-                safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
                 safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
                 print(f"⚠️ Key #{idx} exception: {safe_err}", flush=True)
         if result_json:
