@@ -255,7 +255,8 @@ def main():
                 else:
                     print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
             except Exception as e:
-                print(f"⚠️ Key #{idx} exception: {re.sub(r'key=[^&\\s\'\")\]]+', 'key=***', str(e))}", flush=True)
+                safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
+                print(f"⚠️ Key #{idx} exception: {safe_err}", flush=True)
         if result_json:
             break
 
