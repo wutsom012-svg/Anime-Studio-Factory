@@ -430,23 +430,30 @@ mark {{
 /* [END V28.2 CLEAN WHITE SUBTITLE] */
 
 
-/* [V28.7 ANTI-OVERFLOW SUBTITLE] */
+
+
+/* [V28.8 CINEMA CLEAN SUBTITLE] */
 .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
 .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
 .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
 [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-box"], [id*="sub-box"] {{
   top: auto !important;
-  bottom: 5.5% !important;
+  bottom: 3.2% !important;
   height: auto !important;
-  max-height: 36% !important;
+  max-height: 26% !important;
   overflow: visible !important;
   -webkit-line-clamp: unset !important;
+  transform: none !important;
   box-sizing: border-box !important;
-  width: 92% !important;
-  max-width: 92% !important;
-  padding-left: 3% !important;
-  padding-right: 3% !important;
-  padding-bottom: 1% !important;
+  width: 82% !important;
+  max-width: 82% !important;
+  left: 50% !important;
+  margin-left: -41% !important;
+  padding: 0 2% !important;
+  margin-bottom: 0 !important;
+  font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.015em !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
   text-wrap: balance;
@@ -458,21 +465,39 @@ mark {{
   .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
   [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
   [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
-    font-size: clamp(22px, 3.6vh, 40px) !important;
-    line-height: 1.32 !important;
+    font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
+    font-weight: 600 !important;
+    font-size: clamp(20px, 3.0vh, 33px) !important;
+    line-height: 1.38 !important;
+    -webkit-text-stroke: 3.5px rgba(0, 0, 0, 0.88) !important;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
   }}
 }}
 @media (max-aspect-ratio: 1/1) {{
   .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
   .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
   .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
+  [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"] {{
+    bottom: 6% !important;
+    width: 88% !important;
+    max-width: 88% !important;
+    left: 50% !important;
+    margin-left: -44% !important;
+  }}
+  .subtitle, .subtitles, .sub-box, .subtitle-box, .sub-wrap, .subtitle-wrap,
+  .caption, .captions, .cap-box, .caption-box, .narration, .narration-box,
+  .karaoke-box, #subtitle, #subtitles, #sub-box, #subtitle-box, #caption, #caption-box, #narration,
   [class*="subtitle"], [id*="subtitle"], [class*="caption"], [id*="caption"], [class*="sub-"], [id*="sub-"],
   [class*="subtitle"] *, [id*="subtitle"] *, [class*="caption"] *, [id*="caption"] *, [class*="sub-"] *, [id*="sub-"] * {{
-    font-size: clamp(24px, 2.35vh, 44px) !important;
-    line-height: 1.34 !important;
+    font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
+    font-weight: 600 !important;
+    font-size: clamp(22px, 2.15vh, 38px) !important;
+    line-height: 1.38 !important;
+    -webkit-text-stroke: 4px rgba(0, 0, 0, 0.88) !important;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
   }}
 }}
-/* [END V28.7 ANTI-OVERFLOW SUBTITLE] */
+/* [END V28.8 CINEMA CLEAN SUBTITLE] */
 </style>
 </head>
 <body>
@@ -502,7 +527,7 @@ mark {{
       window.__timelines["{ep_id}"] = tl;
     </script>
   </div>
-<!-- [V28.7 AUTOFIT JS] -->
+<!-- [V28.8 AUTOFIT JS] -->
 <script>
 (function() {{
   var busy = false;
@@ -513,8 +538,8 @@ mark {{
       var vh = window.innerHeight || 1080;
       var vw = window.innerWidth || 1920;
       var isLand = vw >= vh;
-      var maxBot = vh * 0.945;
-      var maxH = vh * (isLand ? 0.34 : 0.28);
+      var maxBot = vh * (isLand ? 0.965 : 0.94);
+      var maxH = vh * (isLand ? 0.24 : 0.24);
       var sels = '[class*="sub"],[id*="sub"],[class*="cap"],[id*="cap"],[class*="narr"],[id*="narr"],[class*="karaoke"],[id*="karaoke"]';
       var nodes = document.querySelectorAll(sels);
       nodes.forEach(function(el) {{
@@ -524,19 +549,21 @@ mark {{
         if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return;
         if (el.offsetHeight < 12) return;
         var rect = el.getBoundingClientRect();
-        if (rect.top < vh * 0.42 && rect.height > vh * 0.5) return;
-        var fs = parseFloat(cs.fontSize) || (isLand ? 38 : 42);
+        if (rect.top < vh * 0.45 && rect.height > vh * 0.5) return;
+        if (isLand && (cs.position === 'absolute' || cs.position === 'fixed')) {{
+          el.style.setProperty('top', 'auto', 'important');
+          el.style.setProperty('bottom', '3.2%', 'important');
+          el.style.setProperty('transform', 'none', 'important');
+        }}
+        rect = el.getBoundingClientRect();
+        var fs = parseFloat(cs.fontSize) || (isLand ? 30 : 34);
         var guard = 0;
-        while ((rect.bottom > maxBot || rect.height > maxH) && fs > 18 && guard < 18) {{
-          fs = Math.max(18, Math.floor(fs * 0.92));
+        while ((rect.bottom > maxBot || rect.height > maxH) && fs > 17 && guard < 18) {{
+          fs = Math.max(17, Math.floor(fs * 0.92));
           el.style.setProperty('font-size', fs + 'px', 'important');
-          el.style.setProperty('line-height', '1.28', 'important');
+          el.style.setProperty('line-height', '1.32', 'important');
           rect = el.getBoundingClientRect();
           guard++;
-        }}
-        if (rect.bottom > maxBot && (cs.position === 'absolute' || cs.position === 'fixed')) {{
-          el.style.setProperty('top', 'auto', 'important');
-          el.style.setProperty('bottom', '5.5%', 'important');
         }}
       }});
     }} finally {{
@@ -548,7 +575,7 @@ mark {{
   setInterval(fitSubs, 200);
 }})();
 </script>
-<!-- [END V28.7 AUTOFIT JS] -->
+<!-- [END V28.8 AUTOFIT JS] -->
 </body>
 </html>
 """
@@ -599,21 +626,102 @@ def main():
     print(f"✅ พร้อมเรนเดอร์ V27.5 Cloudflare FLUX: episodes/{ep_dir_name}/index.html ({len(scenes)} ซีน, {sum(t['duration'] for t in timings):.2f}s)", flush=True)
 
 
-# === [V28.7 VOICE TONE & PODCAST EQ] ===
-def _v287_resolve_voice_cfg(default_voice=None):
-    tone = str(os.getenv("VOICE_TONE", "NORMAL") or "NORMAL").upper()
+
+
+# === [V28.8 VOICE ENGINE & CLEAN EQ] ===
+_V288_GEMINI_TTS_CURSOR = 0
+_V288_GEMINI_TTS_DEAD = False
+
+def _v288_resolve_voice_cfg(default_voice=None):
+    tone = str(os.getenv("VOICE_TONE", "DOCUMENTARY_NATURAL") or "DOCUMENTARY_NATURAL").upper()
     gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
     base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
 
+    if "GEMINI_TTS_DEEP" in tone:
+        return "GEMINI_DEEP", "th-TH-NiwatNeural", "-5%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
+    if "GEMINI_TTS_FEMALE" in tone:
+        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "-2%", "+0Hz", "Gemini AI เสียงหญิงนุ่มนวล (Aoede -> Fallback Premwadee)"
     if "DOCUMENTARY" in tone or "DEEP" in tone:
-        return "th-TH-NiwatNeural", "-8%", "-6Hz", "โทนสารคดี/พระไตรปิฎก (Niwat -6Hz, -8%)"
+        return "EDGE", "th-TH-NiwatNeural", "-5%", "+0Hz", "โทนสารคดี/พระไตรปิฎกธรรมชาติ (Niwat -5%, 0Hz ไม่ดัดเสียง)"
     if "ANIME" in tone or "ACTION" in tone:
-        return base_voice, "+12%", "+3Hz", f"โทนสปอยล์อนิเมะเร้าใจ ({base_voice} +3Hz, +12%)"
+        return "EDGE", base_voice, "+10%", "+0Hz", f"โทนสปอยล์อนิเมะกระชับ ({base_voice} +10%, 0Hz)"
     if "STORY" in tone or "BRIGHT" in tone:
-        return "th-TH-PremwadeeNeural", "+5%", "+4Hz", "โทนเล่านิทาน/สดใส (Premwadee +4Hz, +5%)"
-    return base_voice, "+0%", "+0Hz", f"โทนปกติ ({base_voice})"
+        return "EDGE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +4%, 0Hz)"
+    return "EDGE", base_voice, "+0%", "+0Hz", f"โทนปกติ ({base_voice})"
 
-def _v287_apply_podcast_eq(audio_path):
+def _v288_try_gemini_tts(text, out_path, style_mode):
+    global _V288_GEMINI_TTS_CURSOR, _V288_GEMINI_TTS_DEAD
+    if _V288_GEMINI_TTS_DEAD:
+        return False
+    raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
+    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
+    if not keys:
+        return False
+
+    import base64 as _b64
+    import subprocess as _sp
+    _orig_run = getattr(_sp, "_v288_orig_run", _sp.run)
+
+    voice_name = "Charon" if style_mode == "GEMINI_DEEP" else "Aoede"
+    style_hint = (
+        "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงทุ้มนุ่ม สุขุม อบอุ่น จังหวะพอดีเหมือนนักเล่าสารคดีมืออาชีพ: "
+        if style_mode == "GEMINI_DEEP"
+        else "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงนุ่มนวล ชัดเจน ฟังสบาย เป็นธรรมชาติ: "
+    )
+    api_base = "https" + "://generativelanguage.googleapis.com/v1beta/models"
+    mdl = "gemini-2.5-flash-preview-tts"
+
+    for step in range(len(keys)):
+        idx = (_V288_GEMINI_TTS_CURSOR + step) % len(keys)
+        key = keys[idx]
+        url = f"{api_base}/{mdl}:generateContent?key={key}"
+        payload = {
+            "contents": [{"parts": [{"text": style_hint + str(text).strip()}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": voice_name}
+                    }
+                }
+            }
+        }
+        try:
+            r = requests.post(url, json=payload, timeout=45)
+            if r.status_code == 200:
+                cands = r.json().get("candidates") or []
+                parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+                for pt in parts:
+                    inline = pt.get("inlineData") or pt.get("inline_data")
+                    if inline and inline.get("data"):
+                        pcm_bytes = _b64.b64decode(inline["data"])
+                        p_out = Path(out_path)
+                        pcm_tmp = p_out.with_suffix(".v288.pcm")
+                        pcm_tmp.write_bytes(pcm_bytes)
+                        ff = _orig_run(
+                            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(pcm_tmp), "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
+                            capture_output=True, text=True, timeout=30
+                        )
+                        pcm_tmp.unlink(missing_ok=True)
+                        if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400:
+                            _V288_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
+                            return True
+            elif r.status_code == 404:
+                _V288_GEMINI_TTS_DEAD = True
+                print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS ธรรมชาติ", flush=True)
+                return False
+            elif r.status_code == 429:
+                print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ลองคีย์ถัดไป", flush=True)
+            else:
+                print(f"⚠️ Gemini TTS HTTP {r.status_code}", flush=True)
+        except Exception as ex:
+            print(f"⚠️ Gemini TTS error: {ex}", flush=True)
+
+    _V288_GEMINI_TTS_DEAD = True
+    print("⚡ Gemini TTS เต็มทุกคีย์ -> สลับกลับ Edge-TTS ธรรมชาติทันที", flush=True)
+    return False
+
+def _v288_apply_clean_eq(audio_path):
     if str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() not in ("1", "true", "yes", "on"):
         return
     import shutil as _shutil
@@ -621,9 +729,10 @@ def _v287_apply_podcast_eq(audio_path):
     p = Path(audio_path)
     if not p.exists() or p.stat().st_size < 400:
         return
-    tmp_p = p.with_name(p.stem + "_v287eq" + p.suffix)
-    af = "highpass=f=70,bass=g=4:f=110:w=0.6,treble=g=1.5:f=5500,acompressor=threshold=-18dB:ratio=3:attack=15:release=180:makeup=2,alimiter=limit=0.95"
-    _orig_run = getattr(_sp, "_v287_orig_run", _sp.run)
+    tmp_p = p.with_name(p.stem + "_v288eq" + p.suffix)
+    # EQ แบบนุ่มสะอาด ไม่เร่งเบสจนอู้อี้
+    af = "highpass=f=80,acompressor=threshold=-20dB:ratio=2:attack=20:release=200:makeup=1.5,alimiter=limit=0.95"
+    _orig_run = getattr(_sp, "_v288_orig_run", _sp.run)
     try:
         r = _orig_run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_p)],
@@ -636,84 +745,91 @@ def _v287_apply_podcast_eq(audio_path):
     except Exception:
         tmp_p.unlink(missing_ok=True)
 
-def _v287_install_tts_hooks():
+def _v288_install_tts_hooks():
     import subprocess as _sp
-    # A) Hook Python edge_tts.Communicate
     try:
         import edge_tts as _et
-        if not getattr(_et.Communicate, "_v287_wrapped", False):
+        if not getattr(_et.Communicate, "_v288_wrapped", False):
             _OrigComm = _et.Communicate
-            class _V287Communicate(_OrigComm):
-                _v287_wrapped = True
+            class _V288Communicate(_OrigComm):
+                _v288_wrapped = True
                 def __init__(self, text, voice="th-TH-PremwadeeNeural", *args, **kwargs):
-                    v, rate, pitch, label = _v287_resolve_voice_cfg(voice)
+                    engine, v, rate, pitch, label = _v288_resolve_voice_cfg(voice)
+                    self._v288_text = text
+                    self._v288_engine = engine
                     kwargs["rate"] = rate
                     kwargs["pitch"] = pitch
-                    if not getattr(_V287Communicate, "_logged_once", False):
+                    if not getattr(_V288Communicate, "_logged_once", False):
                         eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
-                        print(f"🎙️ [V28.7 Voice] {label} | Podcast EQ: {'ON' if eq_on else 'OFF'}", flush=True)
-                        _V287Communicate._logged_once = True
+                        print(f"🎙️ [V28.8 Voice] {label} | Clean EQ: {'ON' if eq_on else 'OFF'}", flush=True)
+                        _V288Communicate._logged_once = True
                     super().__init__(text, v, *args, **kwargs)
                 async def save(self, audio_fname, *args, **kwargs):
+                    if self._v288_engine.startswith("GEMINI_"):
+                        if _v288_try_gemini_tts(self._v288_text, audio_fname, self._v288_engine):
+                            _v288_apply_clean_eq(audio_fname)
+                            return
                     res = await super().save(audio_fname, *args, **kwargs)
-                    _v287_apply_podcast_eq(audio_fname)
+                    _v288_apply_clean_eq(audio_fname)
                     return res
-            _et.Communicate = _V287Communicate
+            _et.Communicate = _V288Communicate
             if "Communicate" in globals():
-                globals()["Communicate"] = _V287Communicate
+                globals()["Communicate"] = _V288Communicate
     except Exception:
         pass
 
-    # B) Hook CLI edge-tts via subprocess.run
-    if not getattr(_sp, "_v287_run_wrapped", False):
-        _sp._v287_orig_run = _sp.run
-        _sp._v287_cli_logged = False
-        def _v287_run(cmd, *args, **kwargs):
+    if not getattr(_sp, "_v288_run_wrapped", False):
+        _sp._v288_orig_run = _sp.run
+        _sp._v288_cli_logged = False
+        def _v288_run(cmd, *args, **kwargs):
             is_edge_list = isinstance(cmd, (list, tuple)) and any("edge-tts" in str(x) or "edge_tts" in str(x) for x in cmd[:3])
             if is_edge_list:
                 cmd_list = [str(x) for x in cmd]
                 cur_voice = None
                 out_media = None
+                txt_arg = None
                 new_cmd = []
                 i = 0
                 while i < len(cmd_list):
                     tok = cmd_list[i]
                     if tok in ("--voice", "-v") and i + 1 < len(cmd_list):
-                        cur_voice = cmd_list[i + 1]
-                        i += 2
-                        continue
+                        cur_voice = cmd_list[i + 1]; i += 2; continue
                     if tok.startswith("--voice="):
-                        cur_voice = tok.split("=", 1)[1]
-                        i += 1
-                        continue
+                        cur_voice = tok.split("=", 1)[1]; i += 1; continue
                     if tok in ("--rate", "--pitch") and i + 1 < len(cmd_list):
-                        i += 2
-                        continue
+                        i += 2; continue
                     if tok.startswith("--rate=") or tok.startswith("--pitch="):
-                        i += 1
-                        continue
+                        i += 1; continue
+                    if tok in ("--text", "-t") and i + 1 < len(cmd_list):
+                        txt_arg = cmd_list[i + 1]
+                    elif tok.startswith("--text="):
+                        txt_arg = tok.split("=", 1)[1]
                     if tok == "--write-media" and i + 1 < len(cmd_list):
                         out_media = cmd_list[i + 1]
                     elif tok.startswith("--write-media="):
                         out_media = tok.split("=", 1)[1]
                     new_cmd.append(tok)
                     i += 1
-                v, rate, pitch, label = _v287_resolve_voice_cfg(cur_voice)
-                new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
-                if not _sp._v287_cli_logged:
+                engine, v, rate, pitch, label = _v288_resolve_voice_cfg(cur_voice)
+                if not _sp._v288_cli_logged:
                     eq_on = str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
-                    print(f"🎙️ [V28.7 Voice CLI] {label} | Podcast EQ: {'ON' if eq_on else 'OFF'}", flush=True)
-                    _sp._v287_cli_logged = True
-                res = _sp._v287_orig_run(new_cmd, *args, **kwargs)
+                    print(f"🎙️ [V28.8 Voice CLI] {label} | Clean EQ: {'ON' if eq_on else 'OFF'}", flush=True)
+                    _sp._v288_cli_logged = True
+                if engine.startswith("GEMINI_") and txt_arg and out_media:
+                    if _v288_try_gemini_tts(txt_arg, out_media, engine):
+                        _v288_apply_clean_eq(out_media)
+                        return _sp.CompletedProcess(cmd, 0, "", "")
+                new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
+                res = _sp._v288_orig_run(new_cmd, *args, **kwargs)
                 if res.returncode == 0 and out_media:
-                    _v287_apply_podcast_eq(out_media)
+                    _v288_apply_clean_eq(out_media)
                 return res
-            return _sp._v287_orig_run(cmd, *args, **kwargs)
-        _sp.run = _v287_run
-        _sp._v287_run_wrapped = True
+            return _sp._v288_orig_run(cmd, *args, **kwargs)
+        _sp.run = _v288_run
+        _sp._v288_run_wrapped = True
 
-_v287_install_tts_hooks()
-# === [END V28.7 VOICE TONE & PODCAST EQ] ===
+_v288_install_tts_hooks()
+# === [END V28.8 VOICE ENGINE & CLEAN EQ] ===
 
 if __name__ == "__main__":
     try:

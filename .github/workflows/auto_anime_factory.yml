@@ -24,14 +24,16 @@ on:
           - '3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)'
           - 'ภายใน 30 วินาที (5-6 ซีน ยิงฮุกสั้น)'
       voice_tone:
-        description: 'โทนเสียงพากย์ (ปรับ pitch/rate อัตโนมัติ)'
+        description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
         type: choice
-        default: 'NORMAL (ปกติตามเพศที่เลือก)'
+        default: 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
         options:
+          - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+          - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
+          - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
+          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
+          - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
           - 'NORMAL (ปกติตามเพศที่เลือก)'
-          - 'DOCUMENTARY_DEEP (สารคดี/พระไตรปิฎก: นิวัฒน์ทุ้มนุ่ม -6Hz -8%)'
-          - 'ANIME_ACTION (สปอยล์อนิเมะเร้าใจ: +3Hz +12%)'
-          - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้นสดใส: เปรมวดี +4Hz +5%)'
       audio_podcast_eq:
         description: 'แต่งเสียงพอดแคสต์ด้วย FFmpeg (Bass + Compressor)'
         type: boolean
