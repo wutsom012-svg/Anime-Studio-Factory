@@ -235,7 +235,7 @@ def main():
     for mdl in models_to_try:
         for idx, key in enumerate(keys, start=1):
             print(f"🚀 Calling {mdl} with key #{idx}/{len(keys)}...", flush=True)
-            url = f"[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){mdl}:generateContent?key={key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
@@ -255,7 +255,7 @@ def main():
                 else:
                     print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
             except Exception as e:
-                print(f"⚠️ Key #{idx} exception: {e}", flush=True)
+                print(f"⚠️ Key #{idx} exception: {re.sub(r'key=[^&\\s\'\")\]]+', 'key=***', str(e))}", flush=True)
         if result_json:
             break
 
