@@ -1,10 +1,14 @@
-name: Cooking 3D ASMR Stitcher (Flow Queue -> FFmpeg -> Telegram)
+name: Cooking 3D ASMR Stitcher (Google Drive via GAS -> FFmpeg -> Telegram)
 
 on:
   workflow_dispatch:
     inputs:
       job_id:
-        description: 'รหัสคิวงานใน cooking_queue/ (เว้นว่าง = ดึงคิวล่าสุดอัตโนมัติ)'
+        description: 'รหัสคิวงานใน Google Drive (เว้นว่าง = ดึงโฟลเดอร์ล่าสุดอัตโนมัติ)'
+        required: false
+        default: ''
+      gas_drive_url:
+        description: 'URL ของ GAS Drive Bridge (เว้นว่าง = ใช้ secrets.GAS_URL)'
         required: false
         default: ''
       menu_title:
@@ -28,12 +32,9 @@ on:
           - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
           - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
       cleanup_after:
-        description: 'ลบไฟล์ช็อตดิบใน cooking_queue/ หลังส่ง Telegram สำเร็จ'
+        description: 'ย้ายโฟลเดอร์ช็อตดิบใน Google Drive ลงถังขยะหลังส่ง Telegram สำเร็จ'
         type: boolean
-        default: true
-
-permissions:
-  contents: write
+        default: false
 
 jobs:
   stitch-and-send:
@@ -53,12 +54,15 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install requests
 
-      - name: Stitch Flow Clips + ASMR Audio Mastering + Cozy BGM
+      - name: Download from Google Drive via GAS & Stitch with ASMR + Cozy BGM
         env:
           JOB_ID: "${{ github.event.inputs.job_id || '' }}"
+          GAS_DRIVE_URL: "${{ github.event.inputs.gas_drive_url || '' }}"
+          GAS_URL: ${{ secrets.GAS_URL }}
           MENU_TITLE: "${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}"
           ASMR_EQ: "${{ github.event.inputs.asmr_eq || 'true' }}"
           COZY_BGM: "${{ github.event.inputs.cozy_bgm || 'true' }}"
+          CLEANUP_AFTER: "${{ github.event.inputs.cleanup_after || 'false' }}"
         run: python scripts/stitch_cooking_asmr.py
 
       - name: Send Finished Cooking MP4 to Telegram
@@ -74,15 +78,3 @@ jobs:
           PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
           PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
         run: python scripts/send_to_telegram.py
-
-      - name: Cleanup Uploaded Raw Shots from Repo
-        if: "${{ github.event.inputs.cleanup_after != 'false' && env.COOKING_JOB_DIR != '' }}"
-        run: |
-          rm -rf "$COOKING_JOB_DIR"
-          git config user.name "github-actions[bot]"
-          git config user.email "bot@localhost"
-          git add -A cooking_queue
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: cleanup processed cooking queue $COOKING_JOB_DIR"
-            git push
-          fi
