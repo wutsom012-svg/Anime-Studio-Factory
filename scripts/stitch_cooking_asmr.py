@@ -15,6 +15,7 @@ MENU_TITLE = str(os.getenv("MENU_TITLE", "3D Cozy Cooking ASMR") or "3D Cozy Coo
 ASMR_EQ = str(os.getenv("ASMR_EQ", "true") or "true").strip().lower() in ("1", "true", "yes", "on")
 COZY_BGM = str(os.getenv("COZY_BGM", "true") or "true").strip().lower() in ("1", "true", "yes", "on")
 CLEANUP_DRIVE = str(os.getenv("CLEANUP_AFTER", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
+CLIP_ORDER = str(os.getenv("CLIP_ORDER", "NORMAL") or "NORMAL").strip().upper()
 
 
 def write_gh_env_multiline(k: str, v: str):
@@ -158,6 +159,11 @@ def main():
 
     resolved_job, clips = fetch_clips_from_gas_drive(tmp_in)
     assert clips, "❌ ไม่พบไฟล์ MP4 สำหรับรวมคลิป"
+    if CLIP_ORDER.startswith("REVERSE"):
+        clips.reverse()
+        print("⇅ กลับลำดับคลิปเป็น ล่างขึ้นบน (Reverse): " + " -> ".join(c.name for c in clips), flush=True)
+    else:
+        print("⬇️ เรียงลำดับคลิปปกติ (Normal): " + " -> ".join(c.name for c in clips), flush=True)
 
     w0, h0 = probe_video_size(clips[0])
     is_portrait = h0 >= w0

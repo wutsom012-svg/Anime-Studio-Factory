@@ -7,6 +7,13 @@ on:
         description: 'รหัสคิวงานใน Google Drive (เว้นว่าง = ดึงโฟลเดอร์ล่าสุดอัตโนมัติ)'
         required: false
         default: ''
+      clip_order:
+        description: 'ลำดับการเรียงคลิป (เลือก REVERSE เพื่อเรียงจากล่างขึ้นบน / เก่าไปใหม่)'
+        type: choice
+        default: 'NORMAL (เรียงปกติ: shot_01 -> shot_08)'
+        options:
+          - 'NORMAL (เรียงปกติ: shot_01 -> shot_08)'
+          - 'REVERSE (เรียงจากล่างขึ้นบน / กลับลำดับ: shot_08 -> shot_01)'
       gas_drive_url:
         description: 'URL ของ GAS Drive Bridge (เว้นว่าง = ใช้ secrets.GAS_URL)'
         required: false
@@ -57,6 +64,7 @@ jobs:
       - name: Download from Google Drive via GAS & Stitch with ASMR + Cozy BGM
         env:
           JOB_ID: "${{ github.event.inputs.job_id || '' }}"
+          CLIP_ORDER: "${{ github.event.inputs.clip_order || 'NORMAL' }}"
           GAS_DRIVE_URL: "${{ github.event.inputs.gas_drive_url || '' }}"
           GAS_URL: ${{ secrets.GAS_URL }}
           MENU_TITLE: "${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}"
