@@ -1,0 +1,83 @@
+name: Cooking 3D ASMR Stitcher (Flow Queue -> FFmpeg -> Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'รหัสคิวงานใน cooking_queue/ (เว้นว่าง = ดึงคิวล่าสุดอัตโนมัติ)'
+        required: false
+        default: ''
+      menu_title:
+        description: 'ชื่อเมนูสำหรับแคปชัน Telegram'
+        required: false
+        default: '3D Cozy Cooking ASMR'
+      asmr_eq:
+        description: 'เปิด ASMR Crisp EQ (ดันเสียงหั่น ชับๆ & กระทะฉ่าให้คมชัด)'
+        type: boolean
+        default: true
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง'
+        type: choice
+        default: 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+        options:
+          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
+          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+      cleanup_after:
+        description: 'ลบไฟล์ช็อตดิบใน cooking_queue/ หลังส่ง Telegram สำเร็จ (ประหยัดพื้นที่ Repo)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  stitch-and-send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg & Requests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install requests
+
+      - name: Stitch Flow Clips + ASMR Audio Mastering
+        env:
+          JOB_ID: "${{ github.event.inputs.job_id || '' }}"
+          MENU_TITLE: "${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}"
+          ASMR_EQ: "${{ github.event.inputs.asmr_eq || 'true' }}"
+        run: python scripts/stitch_cooking_asmr.py
+
+      - name: Send Finished Cooking MP4 to Telegram
+        env:
+          VIDEO_FILE: "${{ env.COOKING_MP4 }}"
+          CUSTOM_CAPTION: "${{ env.COOKING_CAPTION }}"
+          ASPECT_RATIO: "${{ env.COOKING_ASPECT }}"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/send_to_telegram.py
+
+      - name: Cleanup Uploaded Raw Shots from Repo
+        if: "${{ github.event.inputs.cleanup_after != 'false' && env.COOKING_JOB_DIR != '' }}"
+        run: |
+          rm -rf "$COOKING_JOB_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "bot@localhost"
+          git add -A cooking_queue
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: cleanup processed cooking queue $COOKING_JOB_DIR"
+            git push
+          fi
