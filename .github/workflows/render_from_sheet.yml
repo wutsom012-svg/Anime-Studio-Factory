@@ -45,10 +45,15 @@ on:
           - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
           - 'NORMAL (ปกติตามเพศที่เลือก)'
-      audio_podcast_eq:
-        description: 'แต่งเสียงพอดแคสต์ด้วย FFmpeg (Bass + Compressor)'
-        type: boolean
-        default: true
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง (Animerender / ซีรีย์ยาวลงยูทูป / เกมฟิสิกส์)'
+        type: choice
+        default: 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
+        options:
+          - 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
+          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
+          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
       cinema_fx_bgm:
         description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
         type: choice
@@ -108,7 +113,7 @@ jobs:
           GAS_URL: ${{ secrets.GAS_URL }}
           CINEMA_FX_BGM: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
           VOICE_TONE: "${{ github.event.inputs.voice_tone || 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
-          AUDIO_PODCAST_EQ: ${{ github.event.inputs.audio_podcast_eq || 'true' }}
+          AUDIO_PODCAST_EQ: "true"
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
@@ -138,9 +143,16 @@ jobs:
           name: ${{ env.EP_DIR }}-mp4
           path: ${{ env.EP_DIR }}_final.mp4
 
-      - name: Send MP4 to Telegram
+      - name: Send MP4 to Telegram (3-Group Auto Router)
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python scripts/telegram_bot.py video "${EP_DIR}_final.mp4" "🎬 เรนเดอร์ ${EP_LABEL} (V27.5 Cloudflare FLUX | เสียงหญิง | ${{ github.event.inputs.aspect_ratio }}) เสร็จแล้ว!"
+          EP_NUMBER: "${{ github.event.inputs.ep_number || '' }}"
+          ASPECT_RATIO: "${{ github.event.inputs.aspect_ratio || '9:16' }}"
+          VOICE_TONE: "${{ github.event.inputs.voice_tone || '' }}"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)' }}"
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/send_to_telegram.py

@@ -1,0 +1,127 @@
+name: Physics Game Factory (Hydrogen AI Generator -> MP4 -> Telegram)
+
+on:
+  schedule:
+    # รันอัตโนมัติวันละ 2 คลิป (10:00 และ 18:00 เวลาไทย UTC+7) ให้ Hydrogen สุ่มคิดเกมใหม่ทุกครั้ง
+    - cron: '0 3,11 * * *'
+  workflow_dispatch:
+    inputs:
+      physics_prompt:
+        description: 'Prompt ไอเดียเกมฟิสิกส์ที่อยากให้ Hydrogen สร้าง (เว้นว่าง = ให้ Hydrogen สุ่มคิดเกมเอง)'
+        required: false
+        default: ''
+      game_style:
+        description: 'แนวเกมฟิสิกส์ (ใช้เมื่อเว้นว่างช่อง Prompt)'
+        type: choice
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+        options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+          - 'RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)'
+          - 'BOUNCING_RING (แนวลูกบอลเด้งหนีวงแหวนหมุน/แตกกระจาย)'
+          - 'BATTLE_ARENA (แนวลูกบอลสู้กัน/ลดเลือด/อัปเกรดอาวุธ)'
+          - 'MULTIPLY_DROP (แนวด่านคูณจำนวน x2 / ตกทะลุด่านพิน)'
+          - 'SCALE_SIMULATION (แนวจำลองสเกล/พับกระดาษ/คณิตศาสตร์อวกาศ)'
+      duration_sec:
+        description: 'ความยาวคลิป (วินาที)'
+        type: choice
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+        options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+          - '20'
+          - '30'
+          - '45'
+          - '60'
+      aspect_ratio:
+        description: 'สัดส่วนภาพ (9:16 สำหรับ TikTok/Reels/Shorts)'
+        type: choice
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+        options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+          - '9:16'
+          - '16:9'
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง'
+        type: choice
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+        options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
+          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+      default_action:
+        description: 'การบันทึกค่า Default สำหรับโหมดฟิสิกส์'
+        type: choice
+        default: 'RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)'
+        options:
+          - 'RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)'
+          - 'SAVE_AND_RUN (บันทึกค่านี้เป็น Default + รันทันที)'
+          - 'SAVE_ONLY (แค่บันทึกค่านี้เป็น Default ยังไม่รันคลิป)'
+
+permissions:
+  contents: write
+
+jobs:
+  hydrogen-physics-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Playwright Chromium, FFmpeg & Thai Fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-waree fonts-tlwg-loma
+          pip install playwright requests
+          playwright install --with-deps chromium
+
+      - name: Resolve & Save Physics Defaults
+        env:
+          DEFAULT_PROFILE: physics
+          IN_GAME_STYLE: "${{ github.event.inputs.game_style || '' }}"
+          IN_DURATION_SEC: "${{ github.event.inputs.duration_sec || '' }}"
+          IN_ASPECT_RATIO: "${{ github.event.inputs.aspect_ratio || '' }}"
+          IN_TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || '' }}"
+          IN_DEFAULT_ACTION: "${{ github.event.inputs.default_action || 'RUN_ONLY' }}"
+        run: python scripts/resolve_defaults.py
+
+      - name: Commit Updated Physics Defaults
+        if: env.SHOULD_SAVE_DEFAULTS == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "bot@localhost"
+          git add factory_defaults.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update physics defaults from GitHub Actions UI"
+            git push
+          fi
+
+      - name: Generate & Render Physics Simulation via gemini-4-hydrogen
+        if: env.SKIP_RUN != 'true'
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          PHYSICS_PROMPT: "${{ github.event.inputs.physics_prompt || '' }}"
+          GAME_STYLE: "${{ env.EFF_GAME_STYLE }}"
+          DURATION_SEC: "${{ env.EFF_DURATION_SEC }}"
+          ASPECT_RATIO: "${{ env.EFF_ASPECT_RATIO }}"
+        run: python scripts/physics_hydrogen_render.py
+
+      - name: Send Physics MP4 to Telegram
+        if: env.SKIP_RUN != 'true'
+        env:
+          VIDEO_FILE: "${{ env.PHYSICS_MP4 }}"
+          CUSTOM_CAPTION: "${{ env.PHYSICS_CAPTION }}"
+          ASPECT_RATIO: "${{ env.EFF_ASPECT_RATIO }}"
+          TELEGRAM_TARGET: "${{ env.EFF_TELEGRAM_TARGET }}"
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/send_to_telegram.py

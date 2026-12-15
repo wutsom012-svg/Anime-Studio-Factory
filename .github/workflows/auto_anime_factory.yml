@@ -10,14 +10,15 @@ on:
         required: false
         default: ''
       custom_content:
-        description: 'นำเข้าเนื้อหาจบในคลิปเดียว (เว้นว่าง = ดึงจากชีต)'
+        description: 'นำเข้าเนื้อหาจบในคลิปเดียว (วางเรื่องพระพุทธเจ้า/ธรรมะ — เว้นว่าง = ดึงนิยายจากชีต)'
         required: false
         default: ''
       target_duration:
         description: 'ความยาวคลิปเป้าหมาย'
         type: choice
-        default: 'ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)'
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
         options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
           - 'ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)'
           - '2 - 3 นาที (15-18 ซีน เล่าละเอียด)'
           - '3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)'
@@ -25,8 +26,9 @@ on:
       cinema_fx_bgm:
         description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
         type: choice
-        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
         options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
           - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
           - 'DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)'
           - 'ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)'
@@ -36,36 +38,53 @@ on:
       voice_tone:
         description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
         type: choice
-        default: 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
         options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
           - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
           - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
           - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
           - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
           - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
           - 'NORMAL (ปกติตามเพศที่เลือก)'
-      audio_podcast_eq:
-        description: 'แต่งเสียงพอดแคสต์คลีนๆ ด้วย FFmpeg'
-        type: boolean
-        default: true
       voice_gender:
-        description: 'เสียงพากย์ (ใช้กับโทนปกติ และโทนสปอยล์อนิเมะ)'
+        description: 'เสียงพากย์'
         type: choice
-        default: 'FEMALE'
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
         options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
           - FEMALE
           - MALE
       aspect_ratio:
         description: 'สัดส่วนภาพ'
         type: choice
-        default: '9:16'
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
         options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
           - '9:16'
           - '16:9'
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง (แยกพระพุทธเจ้า / อนิเมะ / ฟิสิกส์)'
+        type: choice
+        default: 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+        options:
+          - 'USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)'
+          - 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
+          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
+          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+      default_action:
+        description: 'การบันทึกค่า Default (ใช้กับรอบรันอัตโนมัติ 4 ครั้ง/วัน และรอบถัดไป)'
+        type: choice
+        default: 'RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)'
+        options:
+          - 'RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)'
+          - 'SAVE_AND_RUN (บันทึกค่านี้เป็น Default + รันทันที)'
+          - 'SAVE_ONLY (แค่บันทึกค่านี้เป็น Default ยังไม่รันคลิป)'
 
 permissions:
   actions: write
-  contents: read
+  contents: write
 
 jobs:
   auto-generate-and-dispatch:
@@ -82,25 +101,44 @@ jobs:
       - name: Install Dependencies
         run: pip install requests
 
+      - name: Resolve & Save Factory Defaults
+        env:
+          DEFAULT_PROFILE: anime
+          IN_TARGET_DURATION: "${{ github.event.inputs.target_duration || '' }}"
+          IN_CINEMA_FX: "${{ github.event.inputs.cinema_fx_bgm || '' }}"
+          IN_VOICE_TONE: "${{ github.event.inputs.voice_tone || '' }}"
+          IN_VOICE_GENDER: "${{ github.event.inputs.voice_gender || '' }}"
+          IN_ASPECT_RATIO: "${{ github.event.inputs.aspect_ratio || '' }}"
+          IN_TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || '' }}"
+          IN_DEFAULT_ACTION: "${{ github.event.inputs.default_action || 'RUN_ONLY' }}"
+        run: python scripts/resolve_defaults.py
+
+      - name: Commit Updated Defaults to Repo
+        if: env.SHOULD_SAVE_DEFAULTS == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "bot@localhost"
+          git add factory_defaults.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update anime defaults from GitHub Actions UI"
+            git push
+          fi
+
       - name: Generate Next Episode or One-Shot Clip via gemini-4-hydrogen
+        if: env.SKIP_RUN != 'true'
         env:
           GAS_URL: ${{ secrets.GAS_URL }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_MODEL: gemini-4-hydrogen
           EP_OVERRIDE: "${{ github.event.inputs.ep_override || '' }}"
           CUSTOM_CONTENT: "${{ github.event.inputs.custom_content || '' }}"
-          TARGET_DURATION: "${{ github.event.inputs.target_duration || 'ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)' }}"
+          TARGET_DURATION: "${{ env.EFF_TARGET_DURATION }}"
         run: python scripts/auto_gen_next_ep.py
 
       - name: Trigger Render Factory (render_from_sheet.yml)
-        if: env.ALL_DONE != 'true' && env.NEXT_EP != ''
+        if: env.SKIP_RUN != 'true' && env.ALL_DONE != 'true' && env.NEXT_EP != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VOICE_G: "${{ github.event.inputs.voice_gender || 'FEMALE' }}"
-          VOICE_TONE: "${{ github.event.inputs.voice_tone || 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
-          AUDIO_EQ: "${{ github.event.inputs.audio_podcast_eq || 'true' }}"
-          CINEMA_FX: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
-          RATIO: "${{ github.event.inputs.aspect_ratio || '9:16' }}"
         run: |
           python3 - << 'PYEOF'
           import os, requests
@@ -113,11 +151,11 @@ jobs:
               "inputs": {
                   "ep_number": ep,
                   "render_mode": "AUTO_CANVAS_OR_V23",
-                  "aspect_ratio": os.environ["RATIO"],
-                  "voice_gender": os.environ["VOICE_G"],
-                  "voice_tone": os.environ["VOICE_TONE"],
-                  "audio_podcast_eq": os.environ["AUDIO_EQ"],
-                  "cinema_fx_bgm": os.environ["CINEMA_FX"],
+                  "aspect_ratio": os.environ["EFF_ASPECT_RATIO"],
+                  "voice_gender": os.environ["EFF_VOICE_GENDER"],
+                  "voice_tone": os.environ["EFF_VOICE_TONE"],
+                  "cinema_fx_bgm": os.environ["EFF_CINEMA_FX"],
+                  "telegram_target": os.environ["EFF_TELEGRAM_TARGET"],
                   "show_subtitles": "true",
                   "fps": "30",
               }
@@ -133,5 +171,5 @@ jobs:
               timeout=30,
           )
           assert r.status_code in (200, 201, 204), f"Dispatch failed ({r.status_code}): {r.text}"
-          print(f"✅ Dispatched {ep} successfully!")
+          print(f"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}")
           PYEOF

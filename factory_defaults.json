@@ -1,0 +1,12 @@
+{
+  "target_duration": "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)",
+  "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
+  "voice_tone": "DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)",
+  "voice_gender": "FEMALE",
+  "aspect_ratio": "9:16",
+  "telegram_target": "AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)",
+  "physics_game_style": "RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)",
+  "physics_duration_sec": "30",
+  "physics_aspect_ratio": "9:16",
+  "physics_telegram_target": "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)"
+}
