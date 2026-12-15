@@ -167,12 +167,12 @@ def main():
 
     w0, h0 = probe_video_size(clips[0])
     is_portrait = h0 >= w0
-    tw, th = (720, 1280) if is_portrait else (1280, 720)
-    aspect_label = "9:16" if is_portrait else "16:9"
+    tw, th = max(2, (w0 // 2) * 2), max(2, (h0 // 2) * 2)
+    aspect_label = f"{tw}x{th}"
     print(f"🍳 เริ่มรวมคลิป {resolved_job} | {len(clips)} ช็อต | {tw}x{th} ({aspect_label}) | Cozy BGM: {COZY_BGM}", flush=True)
 
     norm_files = []
-    vf = f"scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1,scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1,fps=30,format=yuv420p"
+    vf = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
     af = (
         "highpass=f=70,treble=g=3.2:f=4500:w=0.7,acompressor=threshold=-22dB:ratio=2.2:attack=15:release=180:makeup=1.5,loudnorm=I=-15:TP=-1.5:LRA=11"
         if ASMR_EQ else "loudnorm=I=-16:TP=-1.5:LRA=11"
