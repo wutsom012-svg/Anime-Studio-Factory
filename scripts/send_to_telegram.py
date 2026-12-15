@@ -64,6 +64,24 @@ def ffprobe_duration(p: Path) -> float:
         return 60.0
 
 
+
+def ffprobe_video_meta(p: Path):
+    w, h, dur = 0, 0, 0
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", str(p)],
+            capture_output=True, text=True, timeout=20,
+        )
+        parts = r.stdout.strip().split("x")
+        if len(parts) == 2:
+            w, h = int(parts[0]), int(parts[1])
+    except Exception:
+        pass
+    dur = int(round(ffprobe_duration(p)))
+    return w, h, dur
+
+
 def compress_if_over_limit(mp4_path: Path, max_mb: float = 48.5) -> Path:
     size_mb = mp4_path.stat().st_size / (1024 * 1024)
     if size_mb <= max_mb:
@@ -161,6 +179,8 @@ def main():
     url = "https" + "://" + tg_host + f"/bot{bot_token}/sendVideo"
     print(f"📤 กำลังส่ง {send_path.name} ({send_path.stat().st_size / (1024*1024):.1f} MB) -> {group_label}...", flush=True)
 
+    vw, vh, vdur = ffprobe_video_meta(send_path)
+    print(f"📐 Video meta: {vw}x{vh} | {vdur}s", flush=True)
     try:
         with open(send_path, "rb") as vf:
             resp = requests.post(
@@ -169,6 +189,8 @@ def main():
                     "chat_id": chat_id,
                     "caption": caption,
                     "supports_streaming": "true",
+                    **({"width": str(vw), "height": str(vh)} if vw > 0 and vh > 0 else {}),
+                    **({"duration": str(vdur)} if vdur > 0 else {}),
                 },
                 files={"video": (mp4_path.name, vf, "video/mp4")},
                 timeout=180,

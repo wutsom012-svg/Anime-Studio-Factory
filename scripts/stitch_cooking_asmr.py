@@ -172,7 +172,7 @@ def main():
     print(f"🍳 เริ่มรวมคลิป {resolved_job} | {len(clips)} ช็อต | {tw}x{th} ({aspect_label}) | Cozy BGM: {COZY_BGM}", flush=True)
 
     norm_files = []
-    vf = f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1,setdar={tw}/{th},fps=30,format=yuv420p"
+    vf = f"scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1,scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1,fps=30,format=yuv420p"
     af = (
         "highpass=f=70,treble=g=3.2:f=4500:w=0.7,acompressor=threshold=-22dB:ratio=2.2:attack=15:release=180:makeup=1.5,loudnorm=I=-15:TP=-1.5:LRA=11"
         if ASMR_EQ else "loudnorm=I=-16:TP=-1.5:LRA=11"
