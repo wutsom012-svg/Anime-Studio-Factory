@@ -65,7 +65,7 @@ jobs:
         env:
           JOB_ID: "${{ github.event.inputs.job_id || '' }}"
           CLIP_ORDER: "${{ github.event.inputs.clip_order || 'NORMAL' }}"
-          GAS_DRIVE_URL: "${{ github.event.inputs.gas_drive_url || '' }}"
+          GAS_DRIVE_URL: "${{ github.event.inputs.gas_drive_url || secrets.GAS_DRIVE_URL }}"
           GAS_URL: ${{ secrets.GAS_URL }}
           MENU_TITLE: "${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}"
           ASMR_EQ: "${{ github.event.inputs.asmr_eq || 'true' }}"
