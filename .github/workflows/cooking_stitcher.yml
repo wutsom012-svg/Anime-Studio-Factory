@@ -15,6 +15,10 @@ on:
         description: 'เปิด ASMR Crisp EQ (ดันเสียงหั่น ชับๆ & กระทะฉ่าให้คมชัด)'
         type: boolean
         default: true
+      cozy_bgm:
+        description: 'เติมเพลงบรรเลงน่ารักๆ คลอเบาๆ ใต้เสียงทำอาหาร (Auto-Ducking)'
+        type: boolean
+        default: true
       telegram_target:
         description: 'กลุ่ม Telegram ปลายทาง'
         type: choice
@@ -24,7 +28,7 @@ on:
           - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
           - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
       cleanup_after:
-        description: 'ลบไฟล์ช็อตดิบใน cooking_queue/ หลังส่ง Telegram สำเร็จ (ประหยัดพื้นที่ Repo)'
+        description: 'ลบไฟล์ช็อตดิบใน cooking_queue/ หลังส่ง Telegram สำเร็จ'
         type: boolean
         default: true
 
@@ -49,11 +53,12 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install requests
 
-      - name: Stitch Flow Clips + ASMR Audio Mastering
+      - name: Stitch Flow Clips + ASMR Audio Mastering + Cozy BGM
         env:
           JOB_ID: "${{ github.event.inputs.job_id || '' }}"
           MENU_TITLE: "${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}"
           ASMR_EQ: "${{ github.event.inputs.asmr_eq || 'true' }}"
+          COZY_BGM: "${{ github.event.inputs.cozy_bgm || 'true' }}"
         run: python scripts/stitch_cooking_asmr.py
 
       - name: Send Finished Cooking MP4 to Telegram
