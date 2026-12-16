@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+# Dharma Studio HyperFrames Cinema Engine (V6.0)
+import html as html_lib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import wave
+from pathlib import Path
+
+import numpy as np
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import dharma_hybrid_engine as core
+
+HF_W = 720
+HF_H = 1280
+HF_FPS = 30
+
+
+def synthesize_mode_ambient(dur_sec: float, mode_key: str, out_wav: Path):
+    sr = 24000
+    n = max(sr, int((dur_sec + 1.5) * sr))
+    t = np.linspace(0.0, n / float(sr), n, endpoint=False, dtype=np.float32)
+    rng = np.random.default_rng(2026)
+
+    white = rng.normal(0.0, 1.0, size=n).astype(np.float32)
+    k = np.ones(48, dtype=np.float32) / 48.0
+    air = np.convolve(white, k, mode="same")
+    air = air / (np.max(np.abs(air)) + 1e-6)
+
+    u = str(mode_key or "").upper()
+    if "EAVESDROP" in u:
+        drone = 0.018 * np.sin(2 * np.pi * 65.4 * t) + 0.012 * np.sin(2 * np.pi * 98.0 * t)
+        sway = 0.72 + 0.28 * np.sin(2 * np.pi * 0.08 * t)
+        sig = (0.045 * air * sway) + drone
+    elif "MONTAGE" in u:
+        pulse = 0.55 + 0.45 * np.sin(2 * np.pi * 0.85 * t)
+        pad = 0.025 * np.sin(2 * np.pi * 110.0 * t) + 0.018 * np.sin(2 * np.pi * 164.8 * t)
+        sig = (0.025 * air) + (pad * pulse)
+    elif "OFFICE" in u:
+        pad = (
+            0.020 * np.sin(2 * np.pi * 196.0 * t)
+            + 0.016 * np.sin(2 * np.pi * 246.9 * t)
+            + 0.014 * np.sin(2 * np.pi * 293.7 * t)
+        )
+        sway = 0.65 + 0.35 * np.sin(2 * np.pi * 0.16 * t)
+        sig = (0.022 * air) + (pad * sway)
+    elif "ESSAY" in u or "DIARY" in u:
+        pad = (
+            0.024 * np.sin(2 * np.pi * 130.8 * t)
+            + 0.018 * np.sin(2 * np.pi * 196.0 * t)
+            + 0.014 * np.sin(2 * np.pi * 246.9 * t)
+        )
+        sway = 0.60 + 0.40 * np.sin(2 * np.pi * 0.07 * t)
+        sig = (0.032 * air) + (pad * sway)
+    else:
+        core.synthesize_soft_dharma_bgm(dur_sec, out_wav)
+        return
+
+    fi_n = min(n // 4, int(1.5 * sr))
+    fo_n = min(n // 4, int(2.0 * sr))
+    env = np.ones(n, dtype=np.float32)
+    env[:fi_n] = np.linspace(0.0, 1.0, fi_n, dtype=np.float32)
+    env[-fo_n:] = np.linspace(1.0, 0.0, fo_n, dtype=np.float32)
+    sig = np.clip(sig * env, -0.95, 0.95)
+    pcm = (sig * 32767.0).astype(np.int16)
+
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+def build_jcut_master_audio(scene_wavs: list, scene_durs: list, mode_key: str, out_wav: Path, work_dir: Path, overlap: float = 0.22):
+    assert scene_wavs, "No scene wav files"
+    starts = []
+    cur = 0.0
+    for idx, dur in enumerate(scene_durs):
+        starts.append(cur)
+        step = max(0.8, dur - (overlap if idx < len(scene_durs) - 1 else 0.0))
+        cur += step
+    total_dur = starts[-1] + scene_durs[-1]
+
+    voice_track = work_dir / "master_voice_only.wav"
+    if len(scene_wavs) == 1:
+        shutil.copyfile(scene_wavs[0], voice_track)
+    else:
+        cmd = ["ffmpeg", "-y", "-v", "error"]
+        for w in scene_wavs:
+            cmd += ["-i", str(w)]
+        filters = []
+        labels = []
+        for idx, st in enumerate(starts):
+            ms = int(round(st * 1000.0))
+            filters.append(f"[{idx}:a]adelay={ms}|{ms},apad[a{idx}]")
+            labels.append(f"[a{idx}]")
+        fc = ";".join(filters) + f";{''.join(labels)}amix=inputs={len(scene_wavs)}:duration=longest:normalize=0[vout]"
+        cmd += ["-filter_complex", fc, "-map", "[vout]", "-t", f"{total_dur:.3f}", "-ar", "44100", "-ac", "2", str(voice_track)]
+        subprocess.run(cmd, check=True)
+
+    amb_wav = work_dir / "mode_ambient.wav"
+    synthesize_mode_ambient(total_dur, mode_key, amb_wav)
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-i", str(voice_track),
+            "-i", str(amb_wav),
+            "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.22[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-map", "[aout]",
+            "-t", f"{total_dur:.3f}",
+            "-ar", "44100", "-ac", "2",
+            str(out_wav),
+        ],
+        check=True,
+    )
+    return starts, total_dur
+
+
+def build_hyperframes_html(script: dict, timeline_scenes: list, total_dur: float, mode_key: str, has_local_fonts: bool) -> str:
+    title_safe = html_lib.escape(core.sanitize_display_text(script.get("title") or "ธรรมใกล้ใจ"))
+    is_montage = "MONTAGE" in str(mode_key or "").upper()
+
+    font_faces = ""
+    if has_local_fonts:
+        font_faces = (
+            "    @font-face { font-family: 'KanitLocal'; src: url('./assets/fonts/Kanit-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }\n"
+            "    @font-face { font-family: 'KanitLocal'; src: url('./assets/fonts/Kanit-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; }\n"
+            "    @font-face { font-family: 'KanitLocal'; src: url('./assets/fonts/Kanit-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; }\n"
+        )
+
+    payload_json = json.dumps(
+        {
+            "title": core.sanitize_display_text(script.get("title") or "ธรรมใกล้ใจ"),
+            "sutta_ref": core.sanitize_display_text(script.get("sutta_ref") or ""),
+            "mode": mode_key,
+            "is_montage": is_montage,
+            "total_dur": round(total_dur, 3),
+            "scenes": timeline_scenes,
+        },
+        ensure_ascii=False,
+    )
+
+    tpl = '''<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>__TITLE__</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <style>
+__FONT_FACES__
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; background: #07080c;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; font-family: 'KanitLocal', 'Kanit', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #stage {
+      position: relative; width: __W__px; height: __H__px;
+      overflow: hidden; background: #0a0c12; color: #fffbf4;
+    }
+    #shots-layer { position: absolute; inset: 0; z-index: 1; }
+    .clip { position: absolute; inset: 0; overflow: hidden; }
+    .scene-inner { position: absolute; inset: 0; opacity: 0; visibility: hidden; will-change: transform, opacity, clip-path, filter; }
+    .shot-img { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; will-change: transform, filter; }
+    #mood-grade {
+      position: absolute; inset: 0; z-index: 5; pointer-events: none;
+      mix-blend-mode: soft-light; opacity: 0.35;
+      background: radial-gradient(circle at 50% 35%, rgba(255, 214, 153, 0.28), rgba(14, 22, 38, 0.52));
+    }
+    #light-leak {
+      position: absolute; top: -180px; left: -240px; width: 560px; height: 760px;
+      z-index: 6; pointer-events: none; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 198, 120, 0.24) 0%, rgba(255, 160, 82, 0.08) 45%, rgba(0, 0, 0, 0) 75%);
+      mix-blend-mode: screen; opacity: 0.55;
+    }
+    #film-grain {
+      position: absolute; inset: -40px; z-index: 7; pointer-events: none; opacity: 0.055;
+      background-image:
+        radial-gradient(rgba(255,255,255,0.6) 1px, transparent 0),
+        radial-gradient(rgba(255,240,210,0.4) 1px, transparent 0);
+      background-size: 4px 4px, 7px 7px; background-position: 0 0, 2px 3px;
+    }
+    #scrim {
+      position: absolute; inset: 0; z-index: 8; pointer-events: none;
+      background:
+        linear-gradient(to bottom, rgba(8, 10, 16, 0.52) 0%, rgba(8, 10, 16, 0.0) 20%),
+        linear-gradient(to top, rgba(8, 10, 16, 0.86) 0%, rgba(8, 10, 16, 0.56) 24%, rgba(8, 10, 16, 0.0) 46%);
+    }
+    #top-progress-track {
+      position: absolute; top: 98px; left: 42px; right: 42px; height: 2px;
+      background: rgba(255, 250, 240, 0.16); z-index: 15; overflow: hidden; border-radius: 2px;
+    }
+    #top-progress-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #e8c27c, #fff5dc); transform-origin: left center; }
+    #brand-watermark {
+      position: absolute; top: 114px; left: 0; right: 0; text-align: center;
+      font-size: 15px; font-weight: 400; letter-spacing: 3.5px;
+      color: rgba(255, 248, 234, 0.62); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+      z-index: 15; opacity: 0; visibility: hidden;
+    }
+    #opening-title {
+      position: absolute; top: 168px; left: 48px; right: 48px;
+      text-align: center; z-index: 20; pointer-events: none;
+    }
+    .ot-eyebrow {
+      font-size: 15px; font-weight: 400; letter-spacing: 5px; color: #f4d69c;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65); margin-bottom: 12px; opacity: 0; visibility: hidden;
+    }
+    .ot-line {
+      width: 96px; height: 2px; margin: 0 auto;
+      background: linear-gradient(90deg, transparent, #e8c27c, transparent);
+      transform-origin: center; opacity: 0; visibility: hidden;
+    }
+    .ot-main {
+      margin: 16px 0; font-size: 36px; line-height: 1.28; font-weight: 700; color: #fffcf5;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.72), 0 1px 4px rgba(0, 0, 0, 0.9);
+      opacity: 0; visibility: hidden;
+    }
+    #cards-layer { position: absolute; top: 230px; left: 42px; width: 558px; z-index: 22; pointer-events: none; }
+    .glass-card {
+      position: absolute; top: 0; left: 0; width: 100%; padding: 24px 26px 22px;
+      border-radius: 22px; background: rgba(252, 247, 236, 0.84);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(206, 170, 106, 0.68);
+      box-shadow: 0 18px 42px rgba(8, 10, 16, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      opacity: 0; visibility: hidden;
+    }
+    .gc-head { font-size: 22px; font-weight: 700; color: #704216; padding-bottom: 12px; border-bottom: 1px solid rgba(206, 170, 106, 0.45); margin-bottom: 14px; }
+    .gc-item { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; opacity: 0; visibility: hidden; }
+    .gc-num { font-size: 18px; font-weight: 700; color: #b27a2a; min-width: 28px; padding-top: 2px; }
+    .gc-txt { font-size: 20px; line-height: 1.38; font-weight: 400; color: #26221e; }
+    .gc-ref { margin-top: 10px; font-size: 14px; color: #806c54; }
+    #sub-layer {
+      position: absolute; left: 42px; right: 116px; bottom: 296px; min-height: 120px;
+      display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+      text-align: center; z-index: 25; pointer-events: none;
+    }
+    .sub-block { position: absolute; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; opacity: 0; visibility: hidden; }
+    .sub-speaker { font-size: 17px; font-weight: 500; letter-spacing: 1.2px; color: #f8d692; margin-bottom: 6px; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85); }
+    .sub-text { font-size: 28px; line-height: 1.38; font-weight: 500; color: #fffbf4; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); word-break: keep-all; }
+  </style>
+</head>
+<body>
+  <div id="stage" data-composition-id="ep_stage" data-start="0" data-duration="__DUR__" data-width="__W__" data-height="__H__">
+    <div id="shots-layer"></div>
+    <div id="mood-grade"></div>
+    <div id="light-leak"></div>
+    <div id="film-grain"></div>
+    <div id="scrim"></div>
+    <div id="top-progress-track"><div id="top-progress-bar"></div></div>
+    <div id="brand-watermark">ธรรมใกล้ใจ</div>
+    <div id="opening-title">
+      <div class="ot-eyebrow">ธ ร ร ม ใ ก ล้ ใ จ</div>
+      <div class="ot-line ot-line-top"></div>
+      <div class="ot-main">__TITLE__</div>
+      <div class="ot-line ot-line-bot"></div>
+    </div>
+    <div id="cards-layer"></div>
+    <div id="sub-layer"></div>
+  </div>
+  <script>
+    const DATA = __PAYLOAD__;
+    const shotsLayer = document.getElementById("shots-layer");
+    const cardsLayer = document.getElementById("cards-layer");
+    const subLayer = document.getElementById("sub-layer");
+
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo("#top-progress-bar", { scaleX: 0 }, { scaleX: 1, duration: DATA.total_dur, ease: "none" }, 0);
+    tl.fromTo("#light-leak", { x: -40, y: -20, scale: 0.92, autoAlpha: 0.35 }, { x: 260, y: 180, scale: 1.18, autoAlpha: 0.58, duration: DATA.total_dur, ease: "sine.inOut" }, 0);
+
+    const grainSteps = Math.max(8, Math.floor(DATA.total_dur * 6));
+    for (let g = 0; g < grainSteps; g++) {
+      const gx = ((g * 17) % 24) - 12;
+      const gy = ((g * 29) % 24) - 12;
+      tl.set("#film-grain", { x: gx, y: gy }, g / 6);
+    }
+
+    tl.fromTo(".ot-eyebrow", { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.55, ease: "power3.out" }, 0.12);
+    tl.fromTo(".ot-line", { scaleX: 0, autoAlpha: 0 }, { scaleX: 1, autoAlpha: 0.9, duration: 0.65, ease: "power3.out" }, 0.22);
+    tl.fromTo(".ot-main", { y: 24, scale: 0.96, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.72, ease: "power3.out" }, 0.28);
+    tl.to(["#opening-title .ot-eyebrow", "#opening-title .ot-line", "#opening-title .ot-main"], {
+      y: -14, autoAlpha: 0, filter: "blur(6px)", duration: 0.65, ease: "power2.in", stagger: 0.04
+    }, 2.95);
+    tl.fromTo("#brand-watermark", { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power2.out" }, 3.55);
+
+    const MOOD_BG = {
+      sad: "radial-gradient(circle at 50% 35%, rgba(64, 112, 185, 0.28), rgba(10, 16, 32, 0.65))",
+      warm: "radial-gradient(circle at 50% 35%, rgba(255, 206, 134, 0.34), rgba(34, 22, 12, 0.38))",
+      calm: "radial-gradient(circle at 50% 35%, rgba(164, 194, 226, 0.20), rgba(12, 18, 30, 0.50))",
+      teach: "radial-gradient(circle at 50% 35%, rgba(252, 232, 192, 0.32), rgba(28, 22, 16, 0.36))",
+      shock: "radial-gradient(circle at 50% 35%, rgba(255, 178, 118, 0.28), rgba(20, 16, 36, 0.45))",
+      smug: "radial-gradient(circle at 50% 35%, rgba(255, 196, 126, 0.28), rgba(24, 16, 26, 0.45))"
+    };
+
+    let globalShotCounter = 0;
+
+    DATA.scenes.forEach((sc, scIdx) => {
+      const scStart = sc.start;
+      const scDur = sc.dur;
+      const shots = sc.shots && sc.shots.length ? sc.shots : [];
+      const nShots = Math.max(1, shots.length);
+      const shotDur = scDur / nShots;
+
+      tl.set("#mood-grade", { background: MOOD_BG[sc.mood] || MOOD_BG.calm }, scStart);
+
+      shots.forEach((shotSrc, shIdx) => {
+        const clip = document.createElement("div");
+        clip.className = "clip";
+        const inner = document.createElement("div");
+        inner.className = "scene-inner";
+        const img = document.createElement("img");
+        img.className = "shot-img";
+        img.src = shotSrc;
+        inner.appendChild(img);
+        clip.appendChild(inner);
+        shotsLayer.appendChild(clip);
+
+        const sStart = scStart + shIdx * shotDur;
+        const sEnd = sStart + shotDur;
+        const isFirstEver = (scIdx === 0 && shIdx === 0);
+        const moveType = (globalShotCounter++) % 4;
+        const transDur = DATA.is_montage ? 0.16 : 0.42;
+
+        if (DATA.is_montage) {
+          tl.fromTo(
+            img,
+            { scale: 1.09, x: (shIdx % 2 === 0 ? -8 : 8), y: 4, rotation: (shIdx % 2 === 0 ? -0.45 : 0.45) },
+            { scale: 1.02, x: 0, y: -4, rotation: 0, duration: shotDur + transDur, ease: "power2.out" },
+            sStart
+          );
+        } else if (moveType === 0) {
+          tl.fromTo(img, { scale: 1.02, x: 0, y: 0 }, { scale: 1.11, x: -6, y: -8, duration: shotDur + transDur, ease: "sine.inOut" }, sStart);
+        } else if (moveType === 1) {
+          tl.fromTo(img, { scale: 1.12, x: 8, y: -6 }, { scale: 1.02, x: -4, y: 4, duration: shotDur + transDur, ease: "sine.inOut" }, sStart);
+        } else if (moveType === 2) {
+          tl.fromTo(img, { scale: 1.08, x: -20, y: 0 }, { scale: 1.08, x: 20, y: -6, duration: shotDur + transDur, ease: "sine.inOut" }, sStart);
+        } else {
+          tl.fromTo(img, { scale: 1.08, x: 20, y: -8 }, { scale: 1.06, x: -18, y: 8, duration: shotDur + transDur, ease: "sine.inOut" }, sStart);
+        }
+
+        if (isFirstEver) {
+          tl.set(inner, { autoAlpha: 1 }, 0);
+        } else if (shIdx === 0 && !DATA.is_montage && (scIdx % 2 === 1)) {
+          tl.fromTo(
+            inner,
+            { autoAlpha: 1, clipPath: "inset(0% 0% 100% 0%)", filter: "blur(3px)" },
+            { autoAlpha: 1, clipPath: "inset(0% 0% 0% 0%)", filter: "blur(0px)", duration: 0.55, ease: "power3.out" },
+            Math.max(0, sStart - 0.12)
+          );
+        } else {
+          tl.fromTo(
+            inner,
+            { autoAlpha: 0, filter: DATA.is_montage ? "brightness(1.16)" : "blur(4px)" },
+            { autoAlpha: 1, filter: "blur(0px) brightness(1)", duration: transDur, ease: "power2.out" },
+            Math.max(0, sStart - (DATA.is_montage ? 0.04 : 0.18))
+          );
+        }
+
+        const isLastEver = (scIdx === DATA.scenes.length - 1 && shIdx === nShots - 1);
+        if (!isLastEver) {
+          tl.set(inner, { autoAlpha: 0 }, sEnd + (DATA.is_montage ? 0.12 : 0.45));
+        }
+      });
+
+      if (sc.bullet_card && sc.bullet_card.length) {
+        const card = document.createElement("div");
+        card.className = "glass-card";
+        const head = document.createElement("div");
+        head.className = "gc-head";
+        head.textContent = sc.caption_pop || "ข้อคิดฝากไว้ในคืนนี้";
+        card.appendChild(head);
+
+        const itemEls = [];
+        sc.bullet_card.slice(0, 4).forEach((btxt, bi) => {
+          const row = document.createElement("div");
+          row.className = "gc-item";
+          const num = document.createElement("div");
+          num.className = "gc-num";
+          num.textContent = String(bi + 1).padStart(2, "0");
+          const txt = document.createElement("div");
+          txt.className = "gc-txt";
+          txt.textContent = btxt;
+          row.appendChild(num);
+          row.appendChild(txt);
+          card.appendChild(row);
+          itemEls.push(row);
+        });
+
+        if (DATA.sutta_ref) {
+          const refEl = document.createElement("div");
+          refEl.className = "gc-ref";
+          refEl.textContent = "อ้างอิง: " + DATA.sutta_ref;
+          card.appendChild(refEl);
+        }
+
+        cardsLayer.appendChild(card);
+
+        tl.fromTo(card, { y: 22, scale: 0.96, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.48, ease: "power3.out" }, scStart + 0.15);
+        itemEls.forEach((el, bi) => {
+          const revealT = scStart + 0.35 + (bi / Math.max(1, itemEls.length)) * (scDur * 0.48);
+          tl.fromTo(el, { x: -16, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.38, ease: "back.out(1.4)" }, revealT);
+        });
+        tl.to(card, { y: -12, autoAlpha: 0, duration: 0.35, ease: "power2.in" }, Math.max(scStart + 0.8, scStart + scDur - 0.38));
+      }
+
+      const spkName = sc.speaker_name || "";
+      (sc.subtitles || []).forEach((sub) => {
+        const block = document.createElement("div");
+        block.className = "sub-block";
+        if (spkName) {
+          const spkEl = document.createElement("div");
+          spkEl.className = "sub-speaker";
+          spkEl.textContent = "— " + spkName + " —";
+          block.appendChild(spkEl);
+        }
+        const txtEl = document.createElement("div");
+        txtEl.className = "sub-text";
+        txtEl.textContent = sub.text;
+        block.appendChild(txtEl);
+        subLayer.appendChild(block);
+
+        const st = scStart + sub.s;
+        const et = scStart + sub.e;
+        const sd = Math.max(0.25, et - st);
+        const fadeIn = Math.min(0.22, sd * 0.25);
+        const fadeOut = Math.min(0.18, sd * 0.22);
+
+        tl.fromTo(block, { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: fadeIn, ease: "power2.out" }, st);
+        tl.to(block, { y: -6, autoAlpha: 0, duration: fadeOut, ease: "power2.in" }, Math.max(st + fadeIn, et - fadeOut));
+      });
+    });
+
+    tl.to({}, { duration: 0.01 }, DATA.total_dur);
+    window.__timelines["ep_stage"] = tl;
+    if (!window.__HYPERFRAMES__) {
+      tl.play();
+    }
+  </script>
+</body>
+</html>
+'''
+    return (
+        tpl.replace("__TITLE__", title_safe)
+        .replace("__FONT_FACES__", font_faces)
+        .replace("__W__", str(HF_W))
+        .replace("__H__", str(HF_H))
+        .replace("__DUR__", f"{total_dur:.3f}")
+        .replace("__PAYLOAD__", payload_json)
+    )
+
+
+def main():
+    project_dir = Path("_hf_project")
+    assets_dir = project_dir / "assets"
+    fonts_out = assets_dir / "fonts"
+    work_dir = Path("_hf_work")
+    for d in (project_dir, assets_dir, fonts_out, work_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    has_local_fonts = False
+    for fn in ("Kanit-Regular.ttf", "Kanit-Medium.ttf", "Kanit-Bold.ttf"):
+        src_f = Path("_fonts") / fn
+        if src_f.exists() and src_f.stat().st_size > 20000:
+            shutil.copyfile(src_f, fonts_out / fn)
+            has_local_fonts = True
+
+    print(f"🔑 [HyperFrames V6.0] Cloudflare Pool: {len(core.CF_POOL)} บัญชี | HF Fallback: {'พร้อม' if core.HF_TOKEN else 'ไม่มี'}", flush=True)
+
+    sm_key = core._parse_story_mode_key(core.STORY_MODE)
+    gas_data = None
+    src_upper = str(core.SCRIPT_SOURCE or "RANDOM").upper()
+    is_code_or_kw = (core.EP_QUERY.upper() in ("", "LATEST", "LAST", "NEXT", "AUTO")) or bool(re.match(r"^[A-Za-z0-9_-]{2,28}$", core.EP_QUERY))
+
+    if core.EP_QUERY and not is_code_or_kw:
+        print(f"✍️ ใช้ไอเดียที่พิมพ์เอง: {core.EP_QUERY}", flush=True)
+        script = core.resolve_script_by_source({}, direct_idea=core.EP_QUERY)
+    elif ("RANDOM" in src_upper) and ("JSON" not in src_upper):
+        script = core.resolve_script_by_source({})
+    elif is_code_or_kw and core.DHARMA_GAS_URL:
+        gas_data = core.fetch_idea_from_gas(core.EP_QUERY)
+        script = core.resolve_script_by_source(gas_data)
+    else:
+        script = core.resolve_script_by_source({})
+
+    resolved_mode = str(script.get("story_mode") or sm_key)
+    print(f"🎬 HyperFrames Cinema V6.0 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
+
+    scene_wavs = []
+    scene_durs = []
+    scene_meta_raw = []
+
+    for idx, sc in enumerate(script.get("scenes") or []):
+        sid = int(sc.get("id") or (idx + 1))
+        sc["id"] = sid
+        sc["bg_prompt"] = (
+            sc.get("bg_prompt")
+            or sc.get("video_prompt")
+            or sc.get("image_prompt")
+            or "cinematic warm Thailand atmosphere, 35mm film still, no text, vertical 9:16"
+        )
+        wav_path = work_dir / f"voice_{sid:02d}.wav"
+        core.synthesize_scene_voice(sc, wav_path)
+        dur, _, sub_timeline = core.analyze_audio_and_subtitles(wav_path, str(sc.get("text") or ""))
+        scene_wavs.append(wav_path)
+        scene_durs.append(dur)
+
+        shot_prompts = [str(sp).strip() for sp in (sc.get("shots") or []) if str(sp).strip()] or [sc["bg_prompt"]]
+        rel_shots = []
+        for shot_i, sp in enumerate(shot_prompts):
+            shot_name = f"bg_{sid:02d}_s{shot_i+1:02d}.png"
+            shot_path = assets_dir / shot_name
+            print(f"🎞️ [ซีน {sid} | ช็อต {shot_i+1}/{len(shot_prompts)}] เจนภาพต่อเนื่อง...", flush=True)
+            core.generate_hybrid_scene_image(sp, shot_path, seed=100 + sid * 13 + shot_i, mood=sc.get("mood", "calm"))
+            rel_shots.append(f"./assets/{shot_name}")
+
+        spk_key = str(sc.get("speaker") or "narrator").lower()
+        spk_name = ""
+        if spk_key in ("friend", "ton"):
+            spk_meta = core.CHAR_META.get(spk_key, core.CHAR_META["narrator"])
+            spk_name = core.sanitize_display_text(sc.get("speaker_name") or spk_meta["label"])[:14]
+
+        scene_meta_raw.append(
+            {
+                "id": sid,
+                "dur": round(dur, 3),
+                "mood": str(sc.get("mood") or "calm").lower(),
+                "speaker": spk_key,
+                "speaker_name": spk_name,
+                "caption_pop": core.sanitize_display_text(sc.get("caption_pop") or ""),
+                "bullet_card": [core.sanitize_display_text(b) for b in (sc.get("bullet_card") or []) if str(b).strip()],
+                "shots": rel_shots,
+                "subtitles": [{"s": round(s, 3), "e": round(e, 3), "text": txt} for (s, e, txt) in sub_timeline if txt.strip()],
+            }
+        )
+
+    master_wav = project_dir / "master_audio.wav"
+    starts, total_dur = build_jcut_master_audio(scene_wavs, scene_durs, resolved_mode, master_wav, work_dir, overlap=0.22)
+    for sc_m, st in zip(scene_meta_raw, starts):
+        sc_m["start"] = round(st, 3)
+
+    html_code = build_hyperframes_html(script, scene_meta_raw, total_dur, resolved_mode, has_local_fonts)
+    (project_dir / "index.html").write_text(html_code, encoding="utf-8")
+
+    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "hf")).lower() or "hf"
+    final_mp4 = f"dharma_hf_{safe_code}.mp4"
+    disc = f"\n⚠️ {script['disclaimer']}" if script.get("disclaimer") else ""
+    ref_line = f"\n📖 อ้างอิง: {script['sutta_ref']}" if script.get("sutta_ref") else ""
+    caption = (
+        f"🎬 [{script.get('episode_code', '')}] {script.get('title', 'ธรรมใกล้ใจ')}\n"
+        f"✨ Engine: HyperFrames + GSAP Cinema ({resolved_mode}){ref_line}{disc}\n\n"
+        f"{script.get('hashtags', '#ธรรมใกล้ใจ #หนังสั้น')}"
+    )
+
+    meta = {
+        "episode_code": script.get("episode_code", ""),
+        "title": script.get("title", ""),
+        "story_mode": resolved_mode,
+        "total_duration": round(total_dur, 3),
+        "fps": HF_FPS,
+        "width": HF_W,
+        "height": HF_H,
+        "audio_wav": str(master_wav),
+        "final_mp4": final_mp4,
+        "caption": caption,
+    }
+    (project_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if gas_data:
+        core.mark_done_in_gas(gas_data, script)
+
+    core.write_gh_env_multiline("DHARMA_MP4", final_mp4)
+    core.write_gh_env_multiline("DHARMA_CAPTION", caption)
+    print(f"✅ [HyperFrames Project Ready] _hf_project/index.html ({total_dur:.1f}s | {len(scene_meta_raw)} ซีน) -> {final_mp4}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

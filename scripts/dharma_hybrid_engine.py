@@ -1899,13 +1899,9 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
             ft = fi / float(FPS)
             prog = fi / max(1, total_frames - 1)
 
-            zoom = (1.03 + 0.11 * prog) if not show_puppet else (1.0 + 0.065 * prog)
-            zw, zh = int(W * zoom), int(H * zoom)
-            bg_z = bg_img.resize((zw, zh), Image.BILINEAR)
-            max_pan = max(0, (zw - W) // 2)
-            pan_x = int(max_pan * (0.5 + 0.5 * pan_dir * (prog * 2 - 1))) if not show_puppet else (zw - W) // 2
-            pan_x = max(0, min(zw - W, pan_x))
-            frame = bg_z.crop((pan_x, (zh - H) // 2, pan_x + W, (zh - H) // 2 + H)).copy()
+            bg_list = bg_img if isinstance(bg_img, list) else [bg_img]
+            is_montage = ("MONTAGE" in str(script.get("story_mode") or "").upper()) or (len(bg_list) >= 4)
+            frame = _compose_multishot_frame(bg_list, fi, total_frames, is_montage, sid).copy()
 
             frame = _apply_mood_grade_and_grain(frame, mood, fi)
 
