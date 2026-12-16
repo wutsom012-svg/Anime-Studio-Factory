@@ -50,6 +50,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
 DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
 SCRIPT_SOURCE = load_workflow_input("script_source", "SCRIPT_SOURCE", "AUTO_API")
+CHARACTER_STYLE = load_workflow_input("character_style", "CHARACTER_STYLE", "VECTOR_ANIMATED_25D")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "dharma_cinematic_realistic")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
@@ -1278,7 +1279,8 @@ def _resolve_custom_rig_file(speaker_key: str, mouth_state: int):
 
 def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: bool = False) -> Image.Image:
     meta = CHAR_META.get(speaker_key, CHAR_META["narrator"])
-    custom_rig = _resolve_custom_rig_file(speaker_key, mouth_state)
+    use_custom_png = ("CUSTOM" in str(CHARACTER_STYLE).upper()) or ("PNG" in str(CHARACTER_STYLE).upper())
+    custom_rig = _resolve_custom_rig_file(speaker_key, mouth_state) if use_custom_png else None
     if custom_rig is not None and custom_rig.exists():
         raw = _clean_rig_edges(Image.open(custom_rig).convert("RGBA"))
         bbox = raw.getbbox()
@@ -1286,7 +1288,7 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
             raw = raw.crop(bbox)
         raw.thumbnail((260, 312), Image.LANCZOS)
         return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
-    S = 2
+    S = 3
     cw, ch = 440 * S, 540 * S
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)

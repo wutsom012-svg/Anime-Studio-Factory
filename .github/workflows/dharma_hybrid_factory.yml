@@ -14,6 +14,13 @@ on:
         options:
           - 'AUTO_API (ค่าเริ่มต้น: ให้ API แต่งบทอัตโนมัติ)'
           - 'SHEET_JSON (ดึงก้อนโค้ด JSON จากชีตมาเรนเดอร์ทันที)'
+      character_style:
+        description: '🎭 แบบตัวละคร 2.5D (ค่าเริ่มต้น = สติกเกอร์วาดเองคมชัด ขยับปาก 3 ท่า | CUSTOM_PNG_RIG = ดึงภาพ PNG จากโฟลเดอร์)'
+        type: choice
+        default: 'VECTOR_ANIMATED_25D (ตัวสติกเกอร์วาดเอง คมชัด ขยับปาก 3 ท่า — ค่าเริ่มต้น)'
+        options:
+          - 'VECTOR_ANIMATED_25D (ตัวสติกเกอร์วาดเอง คมชัด ขยับปาก 3 ท่า — ค่าเริ่มต้น)'
+          - 'CUSTOM_PNG_RIG (ดึงภาพ PNG จาก assets/dharma_rigs/)'
       duration_mode:
         description: '⏱️ ความยาวคลิป (สั้น 1.5 นาที / กลาง 4 นาที / ซีรีส์ยาว 10-15 นาที)'
         type: choice
