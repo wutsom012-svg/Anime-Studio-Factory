@@ -513,7 +513,7 @@ def _tts_elevenlabs_chunk(text: str, speaker_key: str, out_wav: Path):
 
 
 def synthesize_scene_voice(scene: dict, out_wav: Path):
-    text = scene["text"]
+    text = str(scene.get("text") or scene.get("caption_pop") or "ธรรมใกล้ใจ")
     speaker_key = scene.get("speaker", "narrator")
     preset_key = scene.get("voice_preset") or (
         "friend_excited" if speaker_key == "friend" else
@@ -1008,7 +1008,7 @@ def ease_out_back(u: float) -> float:
 
 
 def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, puppet_cache: dict):
-    dur, mouth_states, sub_timeline = analyze_audio_and_subtitles(wav_path, scene["text"])
+    dur, mouth_states, sub_timeline = analyze_audio_and_subtitles(wav_path, str(scene.get("text") or ""))
     total_frames = len(mouth_states)
     spk = scene.get("speaker", "narrator")
     mood = scene.get("mood", "calm")
@@ -1076,9 +1076,9 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
 
 
 def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, work_dir: Path):
-    dur, _, sub_timeline = analyze_audio_and_subtitles(wav_path, scene["text"])
+    dur, _, sub_timeline = analyze_audio_and_subtitles(wav_path, str(scene.get("text") or ""))
     raw_hero = work_dir / f"hero_{scene['id']}.mp4"
-    has_paid_vid = generate_paid_hero_video(scene.get("video_prompt", scene["bg_prompt"]), raw_hero)
+    has_paid_vid = generate_paid_hero_video(scene.get("video_prompt") or scene.get("bg_prompt") or "cinematic emotional 2D anime scene, soft lighting, vertical 9:16", raw_hero)
     total_frames = int(math.ceil(dur * FPS))
     tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
 
@@ -1167,7 +1167,7 @@ def main():
     work_dir.mkdir(exist_ok=True)
 
     script = generate_script_from_direct_prompt(DIRECT_PROMPT) if DIRECT_PROMPT else PILOT_TON_SCRIPT
-    print(f"🪷 Dharma V2.1 | {script['title']} | Preset={PRESET} ({TTS_ENGINE} / {VIDEO_ENGINE})", flush=True)
+    print(f"🪷 Dharma V2.1 | {script.get('title', 'ธรรมใกล้ใจ')} | Preset={PRESET} ({TTS_ENGINE} / {VIDEO_ENGINE})", flush=True)
 
     fonts = {
         "brand": find_thai_font(22),
@@ -1181,16 +1181,18 @@ def main():
     scene_mp4s = []
     total_dur = 0.0
 
-    for sc in script["scenes"]:
-        sid = sc["id"]
+    for idx, sc in enumerate(script.get("scenes") or []):
+        sid = int(sc.get("id") or (idx + 1))
+        sc["id"] = sid
+        sc["bg_prompt"] = sc.get("bg_prompt") or sc.get("video_prompt") or sc.get("image_prompt") or "warm cozy Thai 2D anime illustration background, soft bokeh, no people, no text, vertical 9:16"
         wav_path = work_dir / f"voice_{sid:02d}.wav"
         bg_path = work_dir / f"bg_{sid:02d}.png"
         sc_mp4 = work_dir / f"scene_{sid:02d}.mp4"
 
         synthesize_scene_voice(sc, wav_path)
-        dur, _, _ = analyze_audio_and_subtitles(wav_path, sc["text"])
+        dur, _, _ = analyze_audio_and_subtitles(wav_path, str(sc.get("text") or ""))
         total_dur += dur
-        bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
+        bg_img = generate_free_background(sc.get("bg_prompt", ""), bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
 
         if sc.get("type") == "hero_video":
             render_hero_video_scene(sc, script, bg_img, wav_path, sc_mp4, fonts, work_dir)
@@ -1222,7 +1224,7 @@ def main():
     )
 
     caption = (
-        f"🪷 {script['title']}\n\n"
+        f"🪷 {script.get('title', 'ธรรมใกล้ใจ')}\n\n"
         f"📖 อ้างอิง: {script.get('sutta_ref', '')}\n"
         f"⚙️ โหมด: {PRESET}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
