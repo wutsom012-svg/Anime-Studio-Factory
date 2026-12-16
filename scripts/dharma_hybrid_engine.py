@@ -15,29 +15,39 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ==============================================================================
-# DHARMA HYBRID FACTORY V2.0 — "ธรรมใกล้ใจ"
-#   - Natural Spoken Thai Script + Real Audio Pauses ([pause])
-#   - TTS Engines:
-#       1) GEMINI_FREE_TTS: gemini-3.8-flash-tts (v1beta + SpeechMetadata + -14 LUFS)
-#       2) EDGE_WAVE: 5 Character Wave Presets + FFmpeg EQ/Compressor + -14 LUFS
-#       3) BOTNOI / ELEVENLABS (Paid API)
-#   - Fonts: Kanit / Sarabun / TLWG (100% Thai + Latin + Digits + Punctuation, ZERO □□□)
-#   - Backgrounds: FREE_POLLINATIONS_CLEAN (watermark-cropped + retry) or PROCEDURAL_CINEMATIC
-#                  (NEVER uses Gemini Image API)
-#   - 2.5D Characters: 2x Supersampled Anti-Aliased + Cel Shading + Blinking + Smooth Tilt + Mouth Flap
+# DHARMA HYBRID FACTORY V2.1 — "ธรรมใกล้ใจ"
+#   - 3-Field Ultra-Simple Workflow (Direct Prompt + 1-Click Preset + Telegram)
+#   - Audio-Valley + Thai-Syllable-Weighted Subtitle Sync (ซับเปลี่ยนตรงคำพูดเป๊ะ!)
+#   - Direct Prompt Injection straight to AI Writer
+#   - Gemini 3.8 Flash TTS + Edge Wave 5 Presets (-14 LUFS) + Paid TTS/Video
+#   - 2x SSAA 2.5D Pop-Out Puppets + Blinking + Audio-Reactive Mouth Flapping
 # ==============================================================================
 
 W, H = 720, 1280
 FPS = 30
 SR = 24000
 
-MODE = str(os.getenv("DHARMA_MODE", "PILOT_TON_GAMBLING") or "PILOT_TON_GAMBLING").strip().upper()
-CUSTOM_TOPIC = str(os.getenv("CUSTOM_TOPIC", "") or "").strip()
-TTS_ENGINE = str(os.getenv("TTS_ENGINE", "GEMINI_FREE_TTS") or "GEMINI_FREE_TTS").strip().upper()
-VIDEO_ENGINE = str(os.getenv("VIDEO_ENGINE", "OFF_25D_ONLY") or "OFF_25D_ONLY").strip().upper()
-IMAGE_ENGINE = str(os.getenv("IMAGE_ENGINE", "FREE_POLLINATIONS_CLEAN") or "FREE_POLLINATIONS_CLEAN").strip().upper()
+DIRECT_PROMPT = str(os.getenv("DIRECT_PROMPT", "") or "").strip()
+PRESET = str(os.getenv("PRESET", "⚡ ฟรีครบชุด (Gemini TTS + 2.5D)") or "").strip()
 
-# API Keys
+def resolve_preset(preset_str: str):
+    p = preset_str.upper()
+    if "EDGE" in p:
+        return "EDGE_WAVE", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
+    if "BOTNOI" in p and "KIE" in p:
+        return "BOTNOI", "KIE_VEO_LITE", "FREE_POLLINATIONS_CLEAN"
+    if "BOTNOI" in p:
+        return "BOTNOI", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
+    if "ELEVENLABS" in p and "FAL" in p:
+        return "ELEVENLABS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
+    if "KIE" in p:
+        return "GEMINI_FREE_TTS", "KIE_VEO_LITE", "FREE_POLLINATIONS_CLEAN"
+    if "FAL" in p:
+        return "GEMINI_FREE_TTS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
+    return "GEMINI_FREE_TTS", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
+
+TTS_ENGINE, VIDEO_ENGINE, IMAGE_ENGINE = resolve_preset(PRESET)
+
 DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_API_KEY", "") or "").strip()
 GEMINI_FREE_KEYS_RAW = str(os.getenv("GEMINI_FREE_KEYS", "") or "").strip()
 BOTNOI_TOKEN = str(os.getenv("BOTNOI_TOKEN", "") or "").strip()
@@ -45,9 +55,6 @@ ELEVENLABS_KEY = str(os.getenv("ELEVENLABS_API_KEY", "") or "").strip()
 FAL_KEY = str(os.getenv("FAL_KEY", "") or "").strip()
 KIE_API_KEY = str(os.getenv("KIE_API_KEY", "") or "").strip()
 
-# ==============================================================================
-# AUDIO PRESETS: 5 EDGE_WAVE PRESETS + GEMINI 3.8 FLASH TTS PRESETS (-14 LUFS)
-# ==============================================================================
 LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1:LRA=11"
 
 EDGE_WAVE_PRESETS = {
@@ -89,26 +96,11 @@ EDGE_WAVE_PRESETS = {
 }
 
 GEMINI_TTS_PRESETS = {
-    "friend_excited": {
-        "voice": "Puck",
-        "style": "curious, surprised, casual natural Thai friend chatting energetically",
-    },
-    "ton_smug": {
-        "voice": "Fenrir",
-        "style": "smug, boastful, slightly cocky and confident Thai young man flexing",
-    },
-    "narrator_warm": {
-        "voice": "Charon",
-        "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy",
-    },
-    "narrator_dramatic": {
-        "voice": "Enceladus",
-        "style": "soft, somber, reflective, slightly slower emotional Thai narration",
-    },
-    "narrator_female_calm": {
-        "voice": "Aoede",
-        "style": "gentle, warm, reassuring Thai narrator with natural pauses",
-    },
+    "friend_excited": {"voice": "Puck", "style": "curious, surprised, casual natural Thai friend chatting energetically"},
+    "ton_smug": {"voice": "Fenrir", "style": "smug, boastful, slightly cocky and confident Thai young man flexing"},
+    "narrator_warm": {"voice": "Charon", "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy"},
+    "narrator_dramatic": {"voice": "Enceladus", "style": "soft, somber, reflective, slightly slower emotional Thai narration"},
+    "narrator_female_calm": {"voice": "Aoede", "style": "gentle, warm, reassuring Thai narrator with natural pauses"},
 }
 
 BOTNOI_SPEAKERS = {
@@ -155,9 +147,8 @@ CHAR_META = {
     },
 }
 
-# บท Pilot ปรับเป็น "ภาษาพูดจริงๆ" พร้อมแท็กเว้นจังหวะหายใจ [pause]
 PILOT_TON_SCRIPT = {
-    "episode_code": "PILOT-V2",
+    "episode_code": "PILOT-V21",
     "title": "เฮ้ย! ไอ่ต้นถูกหวยมาเหรอวะ?",
     "sutta_ref": "สิงคาลกสูตร - ทีฆนิกาย เล่ม 11 (DN 31)",
     "hashtags": "#ธรรมใกล้ใจ #สิงคาลกสูตร #อบายมุข6 #เตือนสติ #ธรรมะใกล้ตัว",
@@ -166,6 +157,7 @@ PILOT_TON_SCRIPT = {
             "id": 1,
             "type": "puppet_25d",
             "speaker": "friend",
+            "speaker_name": "เพื่อนบ้าน",
             "voice_preset": "friend_excited",
             "side": "left",
             "mood": "shock",
@@ -177,6 +169,7 @@ PILOT_TON_SCRIPT = {
             "id": 2,
             "type": "puppet_25d",
             "speaker": "ton",
+            "speaker_name": "ไอ่ต้น",
             "voice_preset": "ton_smug",
             "side": "right",
             "mood": "smug",
@@ -188,6 +181,7 @@ PILOT_TON_SCRIPT = {
             "id": 3,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_warm",
             "side": "center",
             "mood": "calm",
@@ -199,6 +193,7 @@ PILOT_TON_SCRIPT = {
             "id": 4,
             "type": "hero_video",
             "speaker": "narrator",
+            "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_dramatic",
             "side": "none",
             "mood": "sad",
@@ -211,6 +206,7 @@ PILOT_TON_SCRIPT = {
             "id": 5,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_warm",
             "side": "left",
             "mood": "teach",
@@ -228,6 +224,7 @@ PILOT_TON_SCRIPT = {
             "id": 6,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_warm",
             "side": "center",
             "mood": "warm",
@@ -262,7 +259,6 @@ def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
 
 
 def sanitize_display_text(text: str) -> str:
-    """ล้างแท็ก [pause] และแปลงสัญลักษณ์พิเศษ เพื่อกันกล่อง □□□ 100%"""
     t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", text, flags=re.IGNORECASE)
     t = t.replace("•", "-").replace("—", "-").replace("–", "-").replace("…", "...")
     t = re.sub(r"\s+", " ", t).strip()
@@ -270,7 +266,6 @@ def sanitize_display_text(text: str) -> str:
 
 
 def find_thai_font(size: int):
-    """ใช้ฟอนต์ที่มีครบทั้งไทย อังกฤษ ตัวเลข และเครื่องหมาย (ไม่ใช้ NotoSansThai เดี่ยวๆ)"""
     candidates = [
         "_fonts/Kanit-Bold.ttf",
         "_fonts/Sarabun-Bold.ttf",
@@ -293,66 +288,82 @@ def find_thai_font(size: int):
 
 
 # ------------------------------------------------------------------------------
-# 1. AI SCRIPT GENERATOR — บทพูดธรรมชาติ + เว้นจังหวะ [pause] อัตโนมัติ
+# 1. DIRECT PROMPT AI SCRIPT WRITER (รับพรอมพ์ยิงตรงจากผู้ใช้!)
 # ------------------------------------------------------------------------------
-def generate_script_with_llm(topic: str) -> dict:
+def generate_script_from_direct_prompt(user_prompt: str) -> dict:
     keys = parse_api_keys(DHARMA_LLM_KEY) or parse_api_keys(GEMINI_FREE_KEYS_RAW)
     if not keys:
         print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
         return PILOT_TON_SCRIPT
 
-    prompt = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
-โจทย์: เขียนบทคลิปสั้น 9:16 ความยาว 45-55 วินาที (6 ซีน) จากหัวข้อ: "{topic}"
+    system_guide = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
+หน้าที่ของคุณคือทำตาม **คำสั่ง/พรอมพ์โดยตรงของผู้ใช้** ด้านล่างนี้ให้เป๊ะที่สุด แล้วแปลงเป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 5-6 ซีน (ความยาวรวม 45-60 วินาที)
 
-กฎเหล็กเรื่อง "บทพูดธรรมชาติและการเว้นจังหวะ" (สำคัญมาก):
-1. เขียนเป็น **ภาษาพูดคนไทยจริงๆ** ไม่ใช่ภาษาเขียนราชการหรือภาษาเทศน์แข็งๆ
-   - ตัวละคร friend (เพื่อนบ้าน): พูดจังหวะเร็ว ตื่นเต้น ขี้สงสัย ใช้คำอุทานธรรมชาติ เช่น "เฮ้ย...", "จริงดิ!", "เดี๋ยวนะ..."
-   - ตัวละคร ton (ตัวเอกสถานการณ์): พูดมีอินเนอร์ตามบทบาท (อวด/บ่น/เครียด) แบบคนคุยกันจริง
-   - ตัวละคร narrator (ธรรมใกล้ใจ): น้ำเสียงพี่ชาย/เพื่อนที่หวังดี อบอุ่น ตรงประเด็น ใช้ "เรา / นะครับ" ไม่สั่งสอน
-2. **บังคับใส่แท็ก [pause] ในช่อง "text"** เพื่อเว้นจังหวะหายใจ จังหวะหักมุม หรือจังหวะเน้นคำสำคัญ (ซีนละ 2-3 จุด เช่น "หลายคนเห็นแค่เปลือก... [pause] แต่ความจริงเบื้องหลังนั้น...")
-3. ใช้เครื่องหมายมาตรฐานเท่านั้น (- ... ? !) ห้ามใช้สัญลักษณ์แปลกๆ หรืออีโมจิในบทพูด
-4. โครงสร้าง 6 ซีน:
-   - ซีน 1: type="puppet_25d", speaker="friend", voice_preset="friend_excited", side="left", mood="shock"
-   - ซีน 2: type="puppet_25d", speaker="ton", voice_preset="ton_smug", side="right", mood="smug"
-   - ซีน 3: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="center", mood="calm"
-   - ซีน 4: type="hero_video", speaker="narrator", voice_preset="narrator_dramatic", side="none", mood="sad" (ใส่ video_prompt ภาษาอังกฤษแบบ cinematic)
-   - ซีน 5: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ อ้างอิงพระไตรปิฎกจริง ห้ามนำวินัยพระไปเหมารวมเป็นข้อห้ามฆราวาส)
-   - ซีน 6: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="center", mood="warm" (ข้อคิดคมๆ ปิดท้าย + ชวนติดตามธรรมใกล้ใจ)
+=== พรอมพ์จากผู้ใช้ (ทำตามคำสั่งนี้เป็นหลัก) ===
+{user_prompt}
+==========================================
+
+ข้อกำหนดด้านเทคนิคสำหรับระบบเรนเดอร์ (ต้องทำตามเพื่อให้เสียงและซับตรงกัน):
+1. เขียนบทพูดเป็น **ภาษาพูดคนไทยที่เป็นธรรมชาติจริงๆ** ตามอารมณ์และสไตล์ที่ผู้ใช้สั่ง
+2. **บังคับใส่ [pause] แบ่งวรรคคำพูดทุกๆ 1 ประโยคสั้นๆ** (ประมาณ 18-36 ตัวอักษรต่อช่วง) เพื่อให้ซับไตเติลเปลี่ยนตรงจังหวะเสียงพากย์เป๊ะ เช่น "เฮ้ย... จริงดิ! [pause] ทำงานมาทั้งปี เงินหายไปไหนหมดวะ [pause] ลองมาดูกันครับ"
+3. ใช้เครื่องหมายมาตรฐานเท่านั้น (- ... ? !) ห้ามใส่อีโมจิในช่อง text
+4. ตัวละครในระบบมี 3 ร่าง (ตั้งชื่อบนป้ายได้เองใน speaker_name):
+   - speaker="friend" (ร่างเพื่อน/คนถาม ฝั่งซ้าย, voice_preset="friend_excited", mood="shock" หรือ "calm")
+   - speaker="ton" (ร่างตัวเอกเหตุการณ์ ฝั่งขวา, voice_preset="ton_smug", mood="smug" หรือ "shock")
+   - speaker="narrator" (ร่างผู้เล่าเรื่อง ธรรมใกล้ใจ ใส่แว่นกลม, voice_preset="narrator_warm" หรือ "narrator_dramatic" หรือ "narrator_female_calm")
+5. ซีนพีคอารมณ์ 1 ซีนให้ตั้ง type="hero_video", side="none" พร้อม video_prompt ภาษาอังกฤษ
+6. ซีนอธิบายหลักธรรมให้ใส่ bullet_card 3-4 ข้อสั้นๆ พร้อม sutta_ref อ้างอิงพระไตรปิฎกจริง (ห้ามนำวินัยพระไปเหมารวมเป็นข้อห้ามฆราวาส)
 
 คืนค่าเป็น JSON เท่านั้น:
 {{
-  "episode_code": "DH-AUTO",
-  "title": "...",
+  "episode_code": "DH-PROMPT",
+  "title": "ชื่อตอนสั้นๆ น่าคลิก",
   "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
   "hashtags": "#ธรรมใกล้ใจ ...",
   "scenes": [
-    {{"id":1,"type":"puppet_25d","speaker":"friend","voice_preset":"friend_excited","side":"left","mood":"shock","text":"...","caption_pop":"...","bg_prompt":"...no people, no text, vertical 9:16"}}
+    {{
+      "id": 1,
+      "type": "puppet_25d",
+      "speaker": "friend",
+      "speaker_name": "ชื่อป้ายตัวละคร",
+      "voice_preset": "friend_excited",
+      "side": "left",
+      "mood": "shock",
+      "text": "บทพูดธรรมชาติ [pause] แบ่งวรรคชัดเจน",
+      "caption_pop": "หัวข้อสั้นๆ ด้านบนจอ",
+      "bg_prompt": "English 2D anime background prompt, no people, no text, vertical 9:16"
+    }}
   ]
 }}"""
 
-    for key in keys:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
-            r = requests.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
-                },
-                timeout=45,
-            )
-            if r.status_code == 200:
-                raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                raw = re.sub(r"^```(?:json)?\s*", "", raw)
-                raw = re.sub(r"\s*```$", "", raw)
-                return json.loads(raw)
-        except Exception as e:
-            print(f"⚠️ LLM key error: {e}", flush=True)
+    for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
+        for key in keys:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+                r = requests.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": system_guide}]}],
+                        "generationConfig": {"temperature": 0.78, "responseMimeType": "application/json"},
+                    },
+                    timeout=50,
+                )
+                if r.status_code == 200:
+                    raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    raw = re.sub(r"^```(?:json)?\s*", "", raw)
+                    raw = re.sub(r"\s*```$", "", raw)
+                    data = json.loads(raw)
+                    if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 2:
+                        print(f"🧠 AI เขียนบทจากพรอมพ์ตรงสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
+                        return data
+            except Exception as e:
+                print(f"⚠️ LLM ({mdl}) error: {str(e)[:120]}", flush=True)
+    print("⚠️ เรียก AI แต่งบทไม่ผ่าน -> สลับใช้ตอน Pilot แทน", flush=True)
     return PILOT_TON_SCRIPT
 
 
 # ------------------------------------------------------------------------------
-# 2. AUDIO ENGINE: [pause] SPLITTING + GEMINI 3.8 FLASH TTS + EDGE_WAVE + -14 LUFS
+# 2. AUDIO ENGINE + EXACT AUDIO-VALLEY SUBTITLE SYNC
 # ------------------------------------------------------------------------------
 def make_silence_wav(dur_sec: float, out_wav: Path):
     n = max(1, int(SR * dur_sec))
@@ -367,12 +378,7 @@ def make_silence_wav(dur_sec: float, out_wav: Path):
 def convert_master_wav(in_path: Path, out_wav: Path, extra_fx: str = None):
     af = extra_fx if extra_fx else LOUDNORM_FILTER
     subprocess.run(
-        [
-            "ffmpeg", "-y", "-v", "error", "-i", str(in_path),
-            "-af", af,
-            "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le",
-            str(out_wav),
-        ],
+        ["ffmpeg", "-y", "-v", "error", "-i", str(in_path), "-af", af, "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", str(out_wav)],
         check=True,
     )
 
@@ -393,7 +399,6 @@ def concat_wavs(wav_list, out_wav: Path):
 
 
 def split_by_pauses(text: str):
-    """แยกบทพูดด้วยแท็ก [pause] -> ลิสต์ (chunk_text, pause_after_sec)"""
     tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", text, flags=re.IGNORECASE)
     chunks = []
     for tok in tokens:
@@ -401,7 +406,7 @@ def split_by_pauses(text: str):
             continue
         m = re.match(r"^\[pause(?::([0-9.]+))?\]$", tok.strip(), flags=re.IGNORECASE)
         if m:
-            p_sec = float(m.group(1)) if m.group(1) else 0.36
+            p_sec = float(m.group(1)) if m.group(1) else 0.34
             if chunks:
                 chunks[-1] = (chunks[-1][0], max(chunks[-1][1], p_sec))
         else:
@@ -416,9 +421,7 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
     from google.genai import types
 
     cfg = GEMINI_TTS_PRESETS.get(preset_key, GEMINI_TTS_PRESETS["narrator_warm"])
-    models = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
-
-    for mdl in models:
+    for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
         for key in keys:
             try:
                 client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
@@ -428,10 +431,7 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
                         parts=[
                             types.Part(
                                 text=text,
-                                speech_metadata=types.SpeechMetadata(
-                                    speaker=preset_key,
-                                    style=cfg["style"],
-                                ),
+                                speech_metadata=types.SpeechMetadata(speaker=preset_key, style=cfg["style"]),
                             )
                         ]
                     ),
@@ -460,13 +460,7 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
 
 async def _edge_save_wave(text: str, cfg: dict, mp3_path: Path):
     import edge_tts
-    comm = edge_tts.Communicate(
-        text,
-        cfg["voice"],
-        rate=cfg["rate"],
-        pitch=cfg["pitch"],
-        volume=cfg["volume"],
-    )
+    comm = edge_tts.Communicate(text, cfg["voice"], rate=cfg["rate"], pitch=cfg["pitch"], volume=cfg["volume"])
     await comm.save(str(mp3_path))
 
 
@@ -533,7 +527,7 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
         print(f"🎙️ [Gemini 3.8 Flash TTS] {preset_key}: {natural_text[:36]}...", flush=True)
         if _tts_gemini_single_chunk(natural_text, preset_key, out_wav, gem_keys):
             return
-        print("⚠️ Gemini TTS ไม่ผ่าน -> สลับไปใช้ EDGE_WAVE อัตโนมัติ", flush=True)
+        print("⚠️ Gemini TTS ไม่ผ่าน -> สลับใช้ EDGE_WAVE อัตโนมัติ", flush=True)
 
     chunks = split_by_pauses(text)
     part_wavs = []
@@ -563,10 +557,11 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
     make_silence_wav(0.22, end_pad)
     part_wavs.append(end_pad)
     concat_wavs(part_wavs, out_wav)
-    print(f"🎙️ [{TTS_ENGINE}/{preset_key}] เสร็จแล้ว ({len(chunks)} ช่วงหยุดหายใจ)", flush=True)
+    print(f"🎙️ [{TTS_ENGINE}/{preset_key}] เสร็จแล้ว", flush=True)
 
 
-def analyze_mouth_envelope(wav_path: Path):
+def analyze_audio_and_subtitles(wav_path: Path, raw_text: str):
+    """วิเคราะห์คลื่นเสียง -> ได้ทั้งจังหวะปากมุบมิบ + ไทม์ไลน์ซับที่ล็อกตรงช่วงหยุดหายใจจริง"""
     with wave.open(str(wav_path), "rb") as wf:
         n_frames = wf.getnframes()
         rate = wf.getframerate()
@@ -581,8 +576,10 @@ def analyze_mouth_envelope(wav_path: Path):
         seg = samples[fi * spf : (fi + 1) * spf]
         rms_list.append(float(np.sqrt(np.mean(seg * seg))) if len(seg) else 0.0)
 
-    peak = max(0.05, float(np.percentile(rms_list, 95))) if rms_list else 0.1
-    states = []
+    arr = np.array(rms_list, dtype=np.float32)
+    peak = max(0.04, float(np.percentile(arr, 95))) if len(arr) else 0.1
+
+    mouth_states = []
     for fi, rms in enumerate(rms_list):
         norm = rms / peak
         if norm < 0.09:
@@ -591,12 +588,85 @@ def analyze_mouth_envelope(wav_path: Path):
             st = 1
         else:
             st = 2 if (fi // 2) % 2 == 0 else 1
-        states.append(st)
-    return dur, states
+        mouth_states.append(st)
+
+    # --- Audio-Valley Subtitle Sync ---
+    tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", raw_text, flags=re.IGNORECASE)
+    phrases = []
+    for tok in tokens:
+        if not tok or not tok.strip():
+            continue
+        m = re.match(r"^\[pause(?::([0-9.]+))?\]$", tok.strip(), flags=re.IGNORECASE)
+        if m:
+            if phrases:
+                phrases[-1]["pause_after"] += float(m.group(1)) if m.group(1) else 0.34
+        else:
+            clean = sanitize_display_text(tok)
+            if clean:
+                phrases.append({"text": clean, "pause_after": 0.0})
+
+    if not phrases:
+        return dur, mouth_states, [(0.0, dur, sanitize_display_text(raw_text))]
+
+    merged = []
+    for ph in phrases:
+        if merged and len(merged[-1]["text"]) < 18 and (len(merged[-1]["text"]) + 1 + len(ph["text"])) <= 40:
+            merged[-1]["text"] += " " + ph["text"]
+            merged[-1]["pause_after"] = ph["pause_after"]
+        else:
+            merged.append(dict(ph))
+
+    final_phrases = []
+    for ph in merged:
+        txt = ph["text"]
+        if len(txt) > 50 and " " in txt:
+            words = txt.split(" ")
+            mid = len(txt) // 2
+            best_i, best_diff, acc = 1, 10**9, 0
+            for wi in range(1, len(words)):
+                acc += len(words[wi - 1]) + (1 if wi > 1 else 0)
+                if abs(acc - mid) < best_diff:
+                    best_diff, best_i = abs(acc - mid), wi
+            final_phrases.append({"text": " ".join(words[:best_i]).strip(), "pause_after": 0.12})
+            final_phrases.append({"text": " ".join(words[best_i:]).strip(), "pause_after": ph["pause_after"]})
+        else:
+            final_phrases.append(ph)
+
+    active_idx = np.where(arr > peak * 0.08)[0]
+    if len(active_idx) >= 2:
+        t_start = max(0.0, (int(active_idx[0]) / float(FPS)) - 0.06)
+        t_end = min(dur, (int(active_idx[-1]) / float(FPS)) + 0.10)
+    else:
+        t_start, t_end = 0.0, dur
+    active_dur = max(0.5, t_end - t_start)
+
+    weights = []
+    for ph in final_phrases:
+        base_chars = sum(1 for ch in ph["text"] if not (0x0E31 <= ord(ch) <= 0x0E3A or 0x0E47 <= ord(ch) <= 0x0E4E) and ch.strip())
+        weights.append(max(4.0, float(base_chars)) + ph["pause_after"] * 9.0)
+    tot_w = sum(weights)
+
+    boundaries = [0.0]
+    cum_w = 0.0
+    for i in range(len(final_phrases) - 1):
+        cum_w += weights[i]
+        raw_t = t_start + active_dur * (cum_w / tot_w)
+        lo = max(int((boundaries[-1] + 0.35) * FPS), int((raw_t - 0.55) * FPS))
+        hi = min(total_vframes - 2, int((raw_t + 0.55) * FPS))
+        if hi > lo:
+            best_rel = int(np.argmin(arr[lo:hi]))
+            snapped_t = (lo + best_rel) / float(FPS)
+        else:
+            snapped_t = raw_t
+        boundaries.append(snapped_t)
+    boundaries.append(dur)
+
+    timeline = [(boundaries[i], boundaries[i + 1], final_phrases[i]["text"]) for i in range(len(final_phrases))]
+    return dur, mouth_states, timeline
 
 
 # ------------------------------------------------------------------------------
-# 3. BACKGROUNDS (NO GEMINI IMAGE API!) — Pollinations Clean Crop + Procedural Fallback
+# 3. BACKGROUNDS (NO GEMINI IMAGE API) + PAID HERO VIDEO
 # ------------------------------------------------------------------------------
 def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     y = np.linspace(0, 1, H, dtype=np.float32)[:, None]
@@ -620,11 +690,8 @@ def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     bokeh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     bd = ImageDraw.Draw(bokeh)
     for _ in range(18):
-        bx = rng.randint(40, W - 40)
-        by = rng.randint(120, H - 180)
-        br = rng.randint(24, 95)
-        alpha = rng.randint(18, 46)
-        bd.ellipse([bx - br, by - br, bx + br, by + br], fill=(255, 245, 220, alpha))
+        bx, by, br = rng.randint(40, W - 40), rng.randint(120, H - 180), rng.randint(24, 95)
+        bd.ellipse([bx - br, by - br, bx + br, by + br], fill=(255, 245, 220, rng.randint(18, 46)))
     bokeh = bokeh.filter(ImageFilter.GaussianBlur(radius=14))
     return Image.alpha_composite(bg, bokeh)
 
@@ -635,30 +702,23 @@ def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -
         urls = [
             f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
             f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
-            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 19}",
         ]
         for idx, url in enumerate(urls):
             try:
                 if idx > 0 or seed > 101:
-                    time.sleep(2.2)
-                r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=40)
+                    time.sleep(2.0)
+                r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=35)
                 if r.status_code == 200 and len(r.content) > 22000 and r.headers.get("content-type", "").startswith("image"):
                     out_png.write_bytes(r.content)
                     im = Image.open(out_png).convert("RGBA")
-                    # ครอปตัดขอบล่าง 10% อัตโนมัติ -> ลายน้ำ pollinations มุมขวาล่างหาย 100%
                     iw, ih = im.size
                     cropped = im.crop((0, 0, iw, int(ih * 0.90)))
                     scale = max(W / cropped.width, H / cropped.height)
                     nw, nh = int(cropped.width * scale), int(cropped.height * scale)
                     resized = cropped.resize((nw, nh), Image.LANCZOS)
-                    cx0, cy0 = (nw - W) // 2, (nh - H) // 2
-                    final_bg = resized.crop((cx0, cy0, cx0 + W, cy0 + H))
-                    print(f"🖼️ [Free BG Clean] ซีน seed={seed} โหลดสำเร็จ (ตัดขอบลายน้ำแล้ว)", flush=True)
-                    return final_bg
-            except Exception as e:
-                print(f"⚠️ Pollinations attempt {idx+1} failed: {str(e)[:80]}", flush=True)
-
-    print(f"🎨 [Procedural Cinematic BG] ใช้ฉากโบเก้โทน {mood}", flush=True)
+                    return resized.crop(((nw - W) // 2, (nh - H) // 2, (nw - W) // 2 + W, (nh - H) // 2 + H))
+            except Exception:
+                pass
     im = make_procedural_cinematic_bg(seed, mood)
     im.save(out_png)
     return im
@@ -667,7 +727,6 @@ def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -
 def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
     if VIDEO_ENGINE == "FAL_MINIMAX" and FAL_KEY:
         try:
-            print("🎬 [Paid Video: fal.ai MiniMax] Generating Hero Shot...", flush=True)
             sub = requests.post(
                 "https://queue.fal.run/fal-ai/minimax/video-01-live",
                 headers={"Authorization": f"Key {FAL_KEY}", "Content-Type": "application/json"},
@@ -689,11 +748,10 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
                 if st.get("status") in ("FAILED", "CANCELLED"):
                     break
         except Exception as e:
-            print(f"⚠️ fal.ai Hero Video failed: {e}", flush=True)
+            print(f"⚠️ fal.ai failed: {e}", flush=True)
 
     elif VIDEO_ENGINE == "KIE_VEO_LITE" and KIE_API_KEY:
         try:
-            print("🎬 [Paid Video: Kie.ai Veo] Generating Hero Shot...", flush=True)
             sub = requests.post(
                 "https://api.kie.ai/api/v1/veo/generate",
                 headers={"Authorization": f"Bearer {KIE_API_KEY}", "Content-Type": "application/json"},
@@ -716,12 +774,12 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
                     if d.get("successFlag") in (2, 3):
                         break
         except Exception as e:
-            print(f"⚠️ Kie.ai Hero Video failed: {e}", flush=True)
+            print(f"⚠️ Kie.ai failed: {e}", flush=True)
     return False
 
 
 # ------------------------------------------------------------------------------
-# 4. 2.5D SUPERSAMPLED POP-OUT CHARACTERS (คมเนียน 2x SSAA + กะพริบตา + ปากมุบมิบ)
+# 4. 2x SSAA 2.5D POP-OUT PUPPETS + SYNCED SUBTITLE UI
 # ------------------------------------------------------------------------------
 def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=(255, 255, 255)) -> Image.Image:
     pad = border_px + 28
@@ -744,7 +802,6 @@ def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=
     outline = Image.new("RGBA", rgba_img.size, (255, 255, 255, 250))
     outline.putalpha(dilated)
     canvas.alpha_composite(outline, (pad, pad))
-
     canvas.alpha_composite(rgba_img, (pad, pad))
     return canvas
 
@@ -761,9 +818,7 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
     cw, ch = 440 * S, 540 * S
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    cx = cw // 2
-    ink = (28, 25, 23, 255)
-    lw = 6 * S
+    cx, ink, lw = cw // 2, (28, 25, 23, 255), 6 * S
 
     d.ellipse([cx - 122*S, 68*S, cx + 122*S, 286*S], fill=(*meta["hair"], 255), outline=ink, width=lw)
     d.rounded_rectangle([cx - 128*S, 322*S, cx + 128*S, 520*S], radius=76*S, fill=(*meta["shirt"], 255), outline=ink, width=lw)
@@ -793,8 +848,8 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
 
     d.ellipse([cx - 102*S, 84*S, cx + 102*S, 298*S], fill=(*meta["skin"], 255), outline=ink, width=lw)
     d.arc([cx - 96*S, 92*S, cx + 96*S, 292*S], start=15, end=110, fill=(*meta["skin_shadow"], 130), width=14*S)
-
     d.pieslice([cx - 108*S, 62*S, cx + 108*S, 216*S], start=178, end=362, fill=(*meta["hair"], 255), outline=ink, width=lw)
+
     if speaker_key == "friend":
         d.polygon([(cx - 82*S, 128*S), (cx - 46*S, 158*S), (cx - 18*S, 122*S), (cx + 12*S, 154*S), (cx + 48*S, 118*S), (cx + 88*S, 140*S), (cx + 98*S, 108*S), (cx - 96*S, 108*S)], fill=(*meta["hair"], 255))
         d.polygon([(cx - 48*S, 76*S), (cx - 8*S, 36*S), (cx + 26*S, 76*S)], fill=(*meta["hair"], 255), outline=ink)
@@ -805,7 +860,6 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
         d.polygon([(cx - 96*S, 134*S), (cx - 26*S, 118*S), (cx - 6*S, 146*S), (cx + 20*S, 116*S), (cx + 96*S, 136*S), (cx + 96*S, 100*S), (cx - 96*S, 100*S)], fill=(*meta["hair"], 255))
 
     d.arc([cx - 72*S, 78*S, cx + 72*S, 142*S], start=205, end=330, fill=(*meta["hair_hi"], 190), width=10*S)
-
     d.ellipse([cx - 80*S, 206*S, cx - 44*S, 226*S], fill=(248, 113, 113, 85))
     d.ellipse([cx + 44*S, 206*S, cx + 80*S, 226*S], fill=(248, 113, 113, 85))
     d.arc([cx - 6*S, 186*S, cx + 8*S, 206*S], start=280, end=80, fill=(*meta["skin_shadow"], 255), width=4*S)
@@ -893,7 +947,14 @@ def wrap_thai_text(text: str, font, max_w: int, draw: ImageDraw.ImageDraw):
     return lines
 
 
-def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: float, dur: float, fonts: dict):
+def get_active_subtitle(timeline, frame_t: float) -> str:
+    for s_t, e_t, txt in timeline:
+        if s_t <= frame_t < e_t:
+            return txt
+    return timeline[-1][2] if timeline else ""
+
+
+def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: float, dur: float, sub_timeline, fonts: dict):
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
@@ -918,18 +979,17 @@ def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: floa
                 d.text((62, card_top + 36 + bi * 58), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
 
     spk = CHAR_META.get(scene.get("speaker", "narrator"), CHAR_META["narrator"])
-    clean_sub = sanitize_display_text(scene["text"])
-    lines = wrap_thai_text(clean_sub, fonts["sub"], W - 108, d)
-    chunks = [lines[i:i + 2] for i in range(0, len(lines), 2)] or [[""]]
-    c_idx = min(len(chunks) - 1, int((frame_t / max(0.1, dur)) * len(chunks)))
-    vis_lines = chunks[c_idx]
+    spk_label = sanitize_display_text(scene.get("speaker_name") or spk["label"])[:14]
+    active_txt = get_active_subtitle(sub_timeline, frame_t)
+    vis_lines = wrap_thai_text(active_txt, fonts["sub"], W - 108, d)[:2] or [""]
 
     sub_h = 44 + len(vis_lines) * 44
     sub_y1 = H - 96
     sub_y0 = sub_y1 - sub_h
-    d.rounded_rectangle([32, sub_y0, W - 32, sub_y1], radius=22, fill=(12, 16, 28, 218), outline=(*spk["accent"], 220), width=3)
-    d.rounded_rectangle([50, sub_y0 - 20, 214, sub_y0 + 16], radius=14, fill=(*spk["accent"], 255))
-    d.text((132, sub_y0 - 2), spk["label"], fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
+    d.rounded_rectangle([32, sub_y0, W - 32, sub_y1], radius=22, fill=(12, 16, 28, 220), outline=(*spk["accent"], 220), width=3)
+    tag_w = max(150, int(d.textlength(spk_label, font=fonts["tag"]) + 42))
+    d.rounded_rectangle([50, sub_y0 - 20, 50 + tag_w, sub_y0 + 16], radius=14, fill=(*spk["accent"], 255))
+    d.text((50 + tag_w // 2, sub_y0 - 2), spk_label, fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
 
     for li, ltxt in enumerate(vis_lines):
         d.text((W // 2, sub_y0 + 38 + li * 44), ltxt, fill=(255, 255, 255, 255), font=fonts["sub"], anchor="mm")
@@ -948,7 +1008,7 @@ def ease_out_back(u: float) -> float:
 
 
 def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, puppet_cache: dict):
-    dur, mouth_states = analyze_mouth_envelope(wav_path)
+    dur, mouth_states, sub_timeline = analyze_audio_and_subtitles(wav_path, scene["text"])
     total_frames = len(mouth_states)
     spk = scene.get("speaker", "narrator")
     mood = scene.get("mood", "calm")
@@ -969,7 +1029,6 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
         target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
 
     base_y = H - sp_h - (145 if scene.get("bullet_card") else 168)
-
     tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
     proc = subprocess.Popen(
         [
@@ -995,18 +1054,16 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
             ease = ease_out_back(u)
             px = int(start_x + (target_x - start_x) * ease)
             py_intro = int((1.0 - ease) * 85) if side == "center" else 0
-
             ms = mouth_states[fi]
             is_blink = (fi % 96) in (88, 89, 90, 91)
             sp = get_sp(ms, is_blink)
-
             tilt_deg = math.sin(ft * 6.5) * (2.2 if ms > 0 else 0.7)
             sp_rot = sp.rotate(tilt_deg, resample=Image.BICUBIC, expand=False)
             talk_bounce = -int(abs(math.sin(ft * 14.5)) * (11 if ms > 0 else 2))
             idle_sway = int(math.sin(ft * 2.8) * 5)
             composite_at(frame, sp_rot, px + idle_sway, base_y + py_intro + talk_bounce)
 
-        frame = draw_overlay_ui(frame, scene, script, ft, dur, fonts)
+        frame = draw_overlay_ui(frame, scene, script, ft, dur, sub_timeline, fonts)
         proc.stdin.write(frame.convert("RGB").tobytes())
 
     proc.stdin.close()
@@ -1019,7 +1076,7 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
 
 
 def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, work_dir: Path):
-    dur, _ = analyze_mouth_envelope(wav_path)
+    dur, _, sub_timeline = analyze_audio_and_subtitles(wav_path, scene["text"])
     raw_hero = work_dir / f"hero_{scene['id']}.mp4"
     has_paid_vid = generate_paid_hero_video(scene.get("video_prompt", scene["bg_prompt"]), raw_hero)
     total_frames = int(math.ceil(dur * FPS))
@@ -1050,7 +1107,7 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
             if len(raw_f) < frame_bytes:
                 break
             im = Image.frombytes("RGB", (W, H), raw_f).convert("RGBA")
-            im = draw_overlay_ui(im, scene, script, fi / float(FPS), dur, fonts)
+            im = draw_overlay_ui(im, scene, script, fi / float(FPS), dur, sub_timeline, fonts)
             enc.stdin.write(im.convert("RGB").tobytes())
         dec.stdout.close()
         dec.wait()
@@ -1069,7 +1126,7 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
                 dp[0] = (dp[0] - 4) % W
                 rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 100), width=2)
             frame = Image.alpha_composite(frame, rain_ov)
-            frame = draw_overlay_ui(frame, scene, script, fi / float(FPS), dur, fonts)
+            frame = draw_overlay_ui(frame, scene, script, fi / float(FPS), dur, sub_timeline, fonts)
             enc.stdin.write(frame.convert("RGB").tobytes())
 
     enc.stdin.close()
@@ -1109,8 +1166,8 @@ def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
 
-    script = generate_script_with_llm(CUSTOM_TOPIC) if (MODE == "AI_SCRIPT" and CUSTOM_TOPIC) else PILOT_TON_SCRIPT
-    print(f"🪷 Dharma Hybrid V2.0 | {script['title']} | TTS={TTS_ENGINE} | BG={IMAGE_ENGINE} | Video={VIDEO_ENGINE}", flush=True)
+    script = generate_script_from_direct_prompt(DIRECT_PROMPT) if DIRECT_PROMPT else PILOT_TON_SCRIPT
+    print(f"🪷 Dharma V2.1 | {script['title']} | Preset={PRESET} ({TTS_ENGINE} / {VIDEO_ENGINE})", flush=True)
 
     fonts = {
         "brand": find_thai_font(22),
@@ -1131,7 +1188,7 @@ def main():
         sc_mp4 = work_dir / f"scene_{sid:02d}.mp4"
 
         synthesize_scene_voice(sc, wav_path)
-        dur, _ = analyze_mouth_envelope(wav_path)
+        dur, _, _ = analyze_audio_and_subtitles(wav_path, sc["text"])
         total_dur += dur
         bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
 
@@ -1151,7 +1208,7 @@ def main():
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
-    final_mp4 = Path(f"dharma_{script.get('episode_code', 'v2').lower()}.mp4")
+    final_mp4 = Path(f"dharma_{script.get('episode_code', 'v21').lower()}.mp4")
     subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
@@ -1167,12 +1224,12 @@ def main():
     caption = (
         f"🪷 {script['title']}\n\n"
         f"📖 อ้างอิง: {script.get('sutta_ref', '')}\n"
-        f"🎙️ TTS: {TTS_ENGINE} (-14 LUFS) | 🖼️ BG: {IMAGE_ENGINE}\n\n"
+        f"⚙️ โหมด: {PRESET}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V2.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V2.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":

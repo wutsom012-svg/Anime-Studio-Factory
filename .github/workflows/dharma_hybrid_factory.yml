@@ -1,45 +1,25 @@
-name: Dharma Hybrid Factory V2.0 (2.5D คมเนียน + บทพูดเว้นจังหวะ + Gemini/Edge Wave TTS -> Telegram)
+name: 🪷 Dharma Studio V2.1 (พิมพ์พรอมพ์ -> เรนเดอร์ส่ง Telegram)
 
 on:
   workflow_dispatch:
     inputs:
-      dharma_mode:
-        description: 'เลือกตอนที่จะผลิต (PILOT_TON_GAMBLING = ตอนไอ่ต้นพูดธรรมชาติ / AI_SCRIPT = แต่งบทใหม่)'
-        type: choice
-        default: 'PILOT_TON_GAMBLING'
-        options:
-          - 'PILOT_TON_GAMBLING'
-          - 'AI_SCRIPT'
-      custom_topic:
-        description: 'หัวข้อใหม่ (ใช้เมื่อเลือก AI_SCRIPT เช่น เงินเดือนออกวันที่ 25 หมดวันที่ 5 - พยัคฆปัชชสูตร)'
+      prompt:
+        description: '✍️ พรอมพ์ยิงตรงให้ AI (เว้นว่าง = รันตอนตัวอย่างไอ่ต้น)'
         required: false
         default: ''
-      tts_engine:
-        description: 'ระบบเสียงพากย์ (-14 LUFS)'
+      preset:
+        description: '⚡ โหมดการผลิต (ตั้งค่าเริ่มต้นไว้ให้แล้ว)'
         type: choice
-        default: 'GEMINI_FREE_TTS'
+        default: '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)'
         options:
-          - 'GEMINI_FREE_TTS'
-          - 'EDGE_WAVE'
-          - 'BOTNOI'
-          - 'ELEVENLABS'
-      video_engine:
-        description: 'วิดีโอ Hero Shot เสียเงิน (1 ช็อตพีคต่อคลิป)'
-        type: choice
-        default: 'OFF_25D_ONLY'
-        options:
-          - 'OFF_25D_ONLY'
-          - 'FAL_MINIMAX'
-          - 'KIE_VEO_LITE'
-      image_engine:
-        description: 'ฉากหลังฟรี (ไม่ใช้ Gemini Image API)'
-        type: choice
-        default: 'FREE_POLLINATIONS_CLEAN'
-        options:
-          - 'FREE_POLLINATIONS_CLEAN'
-          - 'PROCEDURAL_CINEMATIC'
-      telegram_target:
-        description: 'กลุ่ม Telegram ปลายทาง'
+          - '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)'
+          - '🎙️ เสียงสำรองไม่จำกัด (Edge Wave + 2.5D)'
+          - '🎬 ไฮบริด (Gemini TTS + คลิปพีค Kie.ai)'
+          - '🎬 ไฮบริด (Gemini TTS + คลิปพีค fal.ai)'
+          - '💎 เสียเงินครบ (Botnoi + คลิปพีค Kie.ai)'
+          - '💎 เสียเงินครบ (ElevenLabs + คลิปพีค fal.ai)'
+      telegram:
+        description: '📲 ส่งเข้ากลุ่ม Telegram'
         type: choice
         default: 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
         options:
@@ -59,22 +39,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg, Full Thai+Latin Fonts (Zero □□□) & Python Deps
+      - name: Install FFmpeg, Kanit Font & Python Deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-tlwg-loma fonts-tlwg-garuda fonts-tlwg-waree
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-loma fonts-tlwg-garuda
           mkdir -p _fonts
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
-          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Bold.ttf" -o _fonts/Sarabun-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Hybrid V2.0 9:16 Video
+      - name: Generate Dharma Studio V2.1 Video
         env:
-          DHARMA_MODE: "${{ github.event.inputs.dharma_mode || 'PILOT_TON_GAMBLING' }}"
-          CUSTOM_TOPIC: "${{ github.event.inputs.custom_topic || '' }}"
-          TTS_ENGINE: "${{ github.event.inputs.tts_engine || 'GEMINI_FREE_TTS' }}"
-          VIDEO_ENGINE: "${{ github.event.inputs.video_engine || 'OFF_25D_ONLY' }}"
-          IMAGE_ENGINE: "${{ github.event.inputs.image_engine || 'FREE_POLLINATIONS_CLEAN' }}"
+          DIRECT_PROMPT: "${{ github.event.inputs.prompt || '' }}"
+          PRESET: "${{ github.event.inputs.preset || '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)' }}"
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
           BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
@@ -83,12 +59,12 @@ jobs:
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
         run: python scripts/dharma_hybrid_engine.py
 
-      - name: Send Dharma Hybrid V2.0 MP4 to Telegram
+      - name: Send MP4 to Telegram
         env:
           VIDEO_FILE: "${{ env.DHARMA_MP4 }}"
           CUSTOM_CAPTION: "${{ env.DHARMA_CAPTION }}"
           ASPECT_RATIO: "9:16"
-          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
           ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
