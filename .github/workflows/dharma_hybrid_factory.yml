@@ -1,14 +1,22 @@
-name: 🪷 Dharma Studio V3.1 (ดึงไอเดียจากชีต -> เรนเดอร์ส่ง Telegram)
+name: 🪷 Dharma Studio V3.2 (ไฮบริด CF FLUX + 2.5D -> Telegram)
 
 on:
   workflow_dispatch:
     inputs:
       ep_code:
-        description: 'ชื่อตอนในแท็บ คิวผลิตจริง (ใส่ LATEST = แถวล่าสุด | NEXT = คิวถัดไป | หรือรหัสเช่น EP-01)'
+        description: 'ชื่อตอนในแท็บ คิวผลิตจริง (LATEST = แถวล่าสุด | NEXT = คิวถัดไป | หรือรหัสเช่น EP-01)'
         required: true
         default: 'LATEST'
+      render_mode:
+        description: 'โหมดภาพไฮบริด (CF FLUX + 2.5D)'
+        type: choice
+        default: 'HYBRID_CF_IMAGE_25D (สลับตัวละคร 2.5D + ภาพเจน CF เต็มจอ)'
+        options:
+          - 'HYBRID_CF_IMAGE_25D (สลับตัวละคร 2.5D + ภาพเจน CF เต็มจอ)'
+          - 'FULL_CF_IMAGE_CINEMATIC (ภาพเจน CF FLUX เต็มจอทุกซีน)'
+          - 'PUPPET_25D_ALL_SCENES (ตัวละคร 2.5D ทุกซีน บนฉาก CF)'
       visual_style:
-        description: 'โหมดภาพ / สไตล์ฉาก'
+        description: 'สไตล์ภาพเจน CF FLUX'
         type: choice
         default: 'warm_anime_25d'
         options:
@@ -17,7 +25,7 @@ on:
           - 'cinematic_drama'
           - 'flat_vector_story'
       voice_tone:
-        description: 'โทนเสียงพากย์ (Gemini AI TTS / สำรอง / เสียเงิน)'
+        description: 'โทนเสียงพากย์'
         type: choice
         default: 'AUTO_BY_STYLE (สลับตามตัวละครอัตโนมัติ)'
         options:
@@ -29,7 +37,7 @@ on:
           - 'BOTNOI_PAID (เสียงไทย Botnoi)'
           - 'ELEVENLABS_PAID (เสียงสารคดี ElevenLabs)'
       hero_video:
-        description: 'ช็อตพีค Hero Video (เสียเงิน 1 ช็อต/คลิป)'
+        description: 'ช็อตพีค Hero Video เสียเงิน (1 ช็อต/คลิป)'
         type: choice
         default: 'OFF_25D_ONLY'
         options:
@@ -65,11 +73,15 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V3.1 Video (Pull from Sheet -> Render)
+      - name: Generate Dharma Studio V3.2 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           FAL_KEY: ${{ secrets.FAL_KEY }}

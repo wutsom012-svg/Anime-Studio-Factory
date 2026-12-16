@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import io
 import json
 import math
 import os
@@ -15,13 +16,17 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ==============================================================================
-# DHARMA STUDIO V3.1 — "ธรรมใกล้ใจ" (Pure GitHub Pull from Sheet -> Render -> Telegram)
-#   - Pulls idea/prompt from Google Sheet tab "คิวผลิตจริง" via DHARMA_GAS_URL
-#     Supports: LATEST (bottom-most idea), NEXT (first pending row), or exact code (EP-01)
+# DHARMA HYBRID STUDIO V3.2 — "ธรรมใกล้ใจ"
+#   - Image Engine: Cloudflare Workers AI FLUX (CF_ACCOUNTS rotation, 4 steps)
+#                   -> Fallback Hugging Face FLUX (HF_TOKEN)
+#                   -> Fallback Pollinations Clean Crop -> Procedural Bokeh
+#   - Render Modes:
+#       1) HYBRID_CF_IMAGE_25D     (สลับตัวละคร 2.5D ปากมุบมิบ + ภาพเจน CF FLUX เต็มจอ Ken Burns)
+#       2) FULL_CF_IMAGE_CINEMATIC (ภาพเจน CF FLUX เต็มจอทุกซีน + ซูม/แพน Ken Burns)
+#       3) PUPPET_25D_ALL_SCENES   (ตัวละคร 2.5D ปากมุบมิบทุกซีน บนฉาก CF FLUX)
+#   - Sheet Pull: ดึงไอเดียจาก Google Sheet ผ่าน DHARMA_GAS_URL (LATEST / NEXT / EP-01)
 #   - Script LLM: gemini-4-hydrogen -> fallback gemini-2.5-flash / gemini-flash-latest
-#   - Visual Modes: warm_anime_25d / minimal_watercolor / cinematic_drama / flat_vector_story
-#   - Voice Tones: AUTO_BY_STYLE / DOCUMENTARY_WARM / CALM_FEMALE / DRAMATIC_DEEP / EDGE_WAVE / BOTNOI / ELEVENLABS
-#   - Audio-Valley Subtitle Sync + 2x SSAA 2.5D Pop-Out Puppets + Mark Done back to Sheet
+#   - Audio: Gemini 3.8 Flash TTS / Edge Wave 5 Presets (-14 LUFS) + Audio-Valley Subtitle Sync
 # ==============================================================================
 
 W, H = 720, 1280
@@ -43,6 +48,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 
 
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
+RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "warm_anime_25d")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
 HERO_VIDEO = load_workflow_input("hero_video", "HERO_VIDEO", "OFF_25D_ONLY")
@@ -50,16 +56,20 @@ DHARMA_GAS_URL = str(os.getenv("DHARMA_GAS_URL", "") or "").strip()
 
 DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_API_KEY", "") or "").strip()
 GEMINI_FREE_KEYS_RAW = str(os.getenv("GEMINI_FREE_KEYS", "") or "").strip()
+CF_ACCOUNTS_RAW = str(os.getenv("CF_ACCOUNTS", "") or "").strip()
+CF_ACCOUNT_ID_SINGLE = str(os.getenv("CF_ACCOUNT_ID", "") or "").strip()
+CF_API_TOKEN_SINGLE = str(os.getenv("CF_API_TOKEN", "") or "").strip()
+HF_TOKEN = str(os.getenv("HF_TOKEN", "") or "").strip()
 BOTNOI_TOKEN = str(os.getenv("BOTNOI_TOKEN", "") or "").strip()
 ELEVENLABS_KEY = str(os.getenv("ELEVENLABS_API_KEY", "") or "").strip()
 FAL_KEY = str(os.getenv("FAL_KEY", "") or "").strip()
 KIE_API_KEY = str(os.getenv("KIE_API_KEY", "") or "").strip()
 
 STYLE_PROMPT_SUFFIX = {
-    "warm_anime_25d": "warm cozy 2D anime illustration background, soft golden bokeh lighting, clean studio ghibli vibe, no people, no text, vertical 9:16",
-    "minimal_watercolor": "flat 2D illustration with soft watercolor texture, warm beige and muted teal minimalist palette, gentle natural light, no people, no text, vertical 9:16",
-    "cinematic_drama": "moody cinematic 2D anime background art, dramatic rim lighting, deep shadows, atmospheric film grain, no people, no text, vertical 9:16",
-    "flat_vector_story": "clean modern flat vector editorial illustration background, soft cream and pastel tones, crisp geometric composition, no people, no text, vertical 9:16",
+    "warm_anime_25d": "warm cozy 2D Thai anime illustration, soft golden bokeh lighting, Studio Ghibli clean aesthetic, crisp details, no text, no watermark, vertical 9:16",
+    "minimal_watercolor": "flat 2D illustration with soft watercolor texture, warm beige and muted teal minimalist palette, gentle natural light, no text, no watermark, vertical 9:16",
+    "cinematic_drama": "cinematic 2D anime film still, dramatic rim lighting, atmospheric depth of field, rich color grading, no text, no watermark, vertical 9:16",
+    "flat_vector_story": "clean modern flat vector editorial illustration, soft cream and pastel tones, crisp composition, no text, no watermark, vertical 9:16",
 }
 
 
@@ -74,9 +84,18 @@ def resolve_tts_engine(tone_str: str):
     return "GEMINI_FREE_TTS"
 
 
+def resolve_render_mode(mode_str: str):
+    m = mode_str.upper()
+    if "FULL_CF" in m:
+        return "FULL_CF_IMAGE_CINEMATIC"
+    if "PUPPET_25D_ALL" in m:
+        return "PUPPET_25D_ALL_SCENES"
+    return "HYBRID_CF_IMAGE_25D"
+
+
 TTS_ENGINE = resolve_tts_engine(VOICE_TONE)
+ACTIVE_RENDER_MODE = resolve_render_mode(RENDER_MODE)
 VIDEO_ENGINE = HERO_VIDEO.upper()
-IMAGE_ENGINE = "FREE_POLLINATIONS_CLEAN"
 LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1:LRA=11"
 
 EDGE_WAVE_PRESETS = {
@@ -170,7 +189,7 @@ CHAR_META = {
 }
 
 PILOT_TON_SCRIPT = {
-    "episode_code": "PILOT-V31",
+    "episode_code": "PILOT-V32",
     "title": "เฮ้ย! ไอ่ต้นถูกหวยมาเหรอวะ?",
     "sutta_ref": "สิงคาลกสูตร - ทีฆนิกาย เล่ม 11 (DN 31)",
     "disclaimer": "",
@@ -187,7 +206,7 @@ PILOT_TON_SCRIPT = {
             "mood": "shock",
             "text": "เฮ้ย... ไอ่ต้น! [pause] มึงถูกหวยมาเหรอวะ? [pause] อาทิตย์ก่อนยังบ่นไม่มีตังค์อยู่เลย [pause] วันนี้ถอยรถใหม่ ใส่ทองเส้นเบ้อเร่อ!",
             "caption_pop": "ถูกหวย... หรืออะไรกันแน่?",
-            "bg_prompt": "warm cozy Thai suburban neighborhood street at golden hour sunset",
+            "bg_prompt": "warm cozy Thai suburban neighborhood street at golden hour sunset, shiny new car parked beside house, soft bokeh",
         },
         {
             "id": 2,
@@ -199,19 +218,19 @@ PILOT_TON_SCRIPT = {
             "mood": "smug",
             "text": "โธ่... ระดับกูไม่พึ่งดวงหรอกเพื่อน [pause] กดมือถือไม่กี่ที เงินก็เด้งเข้าบัญชีแล้ว [pause] ใครจะมัวมานั่งทำงานงกๆ เหมือนมึงล่ะ!",
             "caption_pop": "อวดรวย... แต่เบื้องหลังคือ?",
-            "bg_prompt": "trendy Thai cafe wooden table with iced coffee and car keys in soft warm sunlight bokeh",
+            "bg_prompt": "trendy Thai cafe wooden table with iced coffee, gold watch and car keys in soft warm sunlight bokeh",
         },
         {
             "id": 3,
-            "type": "puppet_25d",
+            "type": "story_image",
             "speaker": "narrator",
             "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_warm",
-            "side": "center",
+            "side": "none",
             "mood": "calm",
             "text": "หลายคนเห็นแค่เปลือก... ที่ดูเหมือนรวยเร็ว [pause] แต่เอาเข้าจริง เงินก้อนนั้นไม่ใช่โชคลาภหรอกครับ [pause] แต่มันคือเงินหมุน... จากการพนัน",
             "caption_pop": "เงินไว = กับดักที่แพงที่สุด",
-            "bg_prompt": "moody dark navy room interior with soft glowing red falling chart reflection on desk",
+            "bg_prompt": "cinematic illustration of glowing smartphone on a dark desk showing red downward graph and fading golden coins turning into smoke, moody lighting",
         },
         {
             "id": 4,
@@ -223,7 +242,7 @@ PILOT_TON_SCRIPT = {
             "mood": "sad",
             "text": "พอเริ่มเสียหนักเข้า... [pause] จากคนที่เคยอวดรวย ก็กลายเป็นคนนอนไม่หลับ [pause] เงินเก็บหายวับ หนี้ท่วมหัว [pause] แม้แต่คนใกล้ตัว... ก็เริ่มถอยห่าง",
             "caption_pop": "ตอนได้เงียบ... ตอนหมดตัวไม่เหลือใคร",
-            "bg_prompt": "stressed young man silhouette sitting alone in dark bedroom at night, cold blue phone light, heavy rain on window",
+            "bg_prompt": "stressed young Thai man sitting alone on bed in a dark bedroom at night, cold blue smartphone light on his face, heavy rain outside window, cinematic emotional scene",
             "video_prompt": "Slow cinematic camera push-in on a stressed young Thai man sitting alone in a dark bedroom at night, cold blue smartphone light on his face, rain pouring down the window behind him, atmospheric 2D cinematic anime style, vertical 9:16",
         },
         {
@@ -242,19 +261,19 @@ PILOT_TON_SCRIPT = {
                 "3. คำพูดขาดความน่าเชื่อถือ",
                 "4. มิตรสหายและคนรอบข้างถอยห่าง",
             ],
-            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with gentle morning sunlight beams",
+            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with gentle morning sunlight beams and soft cream tones",
         },
         {
             "id": 6,
-            "type": "puppet_25d",
+            "type": "story_image",
             "speaker": "narrator",
             "speaker_name": "ธรรมใกล้ใจ",
             "voice_preset": "narrator_warm",
-            "side": "center",
+            "side": "none",
             "mood": "warm",
             "text": "จำไว้นะครับ... [pause] เงินที่ได้มาง่ายเกินจริง มักแลกด้วยความสบายใจที่หายไปทั้งชีวิต [pause] วันนี้ถ้าเห็นใครอวดรวยแปลกๆ ลองตั้งสติดูให้ลึก [pause] แล้วฝากกดติดตาม ธรรมใกล้ใจ ไว้ด้วยนะครับ",
             "caption_pop": "เงินง่ายเกินจริง แลกด้วยความสบายใจทั้งชีวิต",
-            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with soft glowing lotus silhouette",
+            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with a peaceful glowing lotus pond in foreground, warm cream and gold atmosphere",
         },
     ],
 }
@@ -276,6 +295,63 @@ def parse_api_keys(*raw_list):
                 seen.add(k)
                 out.append(k)
     return out
+
+
+def parse_cf_accounts(cf_accounts_raw: str, single_id: str, single_token: str):
+    """แกะบัญชี Cloudflare Workers AI จาก CF_ACCOUNTS (รองรับทุกรูปแบบ) + CF_ACCOUNT_ID/CF_API_TOKEN"""
+    accounts, seen = [], set()
+
+    def add(acc_id, tok):
+        acc_id = str(acc_id or "").strip()
+        tok = str(tok or "").strip()
+        if len(acc_id) >= 16 and len(tok) >= 16 and (acc_id, tok) not in seen:
+            seen.add((acc_id, tok))
+            accounts.append((acc_id, tok))
+
+    raw = (cf_accounts_raw or "").strip()
+    if raw:
+        if raw.startswith("[") or raw.startswith("{"):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    parsed = [parsed]
+                if isinstance(parsed, list):
+                    for item in parsed:
+                        if isinstance(item, dict):
+                            add(
+                                item.get("account_id") or item.get("id") or item.get("CF_ACCOUNT_ID"),
+                                item.get("api_token") or item.get("token") or item.get("CF_API_TOKEN"),
+                            )
+                        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                            add(item[0], item[1])
+                        elif isinstance(item, str):
+                            parts = re.split(r"[:|,=]", item.strip(), maxsplit=1)
+                            if len(parts) == 2:
+                                add(parts[0], parts[1])
+            except Exception:
+                pass
+
+        if not accounts:
+            for chunk in re.split(r"[\r\n;]+", raw):
+                chunk = chunk.strip()
+                if not chunk or chunk.startswith("#"):
+                    continue
+                sub_items = chunk.split(",") if (":" in chunk or "|" in chunk) else [chunk]
+                for sub in sub_items:
+                    parts = re.split(r"[:|=]", sub.strip(), maxsplit=1)
+                    if len(parts) == 2:
+                        add(parts[0], parts[1])
+                    else:
+                        parts_c = [x.strip() for x in chunk.split(",")]
+                        if len(parts_c) == 2:
+                            add(parts_c[0], parts_c[1])
+
+    add(single_id, single_token)
+    return accounts
+
+
+CF_POOL = parse_cf_accounts(CF_ACCOUNTS_RAW, CF_ACCOUNT_ID_SINGLE, CF_API_TOKEN_SINGLE)
+_CF_ROTATE_IDX = 0
 
 
 def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
@@ -319,7 +395,7 @@ def find_thai_font(size: int):
 
 
 # ------------------------------------------------------------------------------
-# 1. PULL IDEA FROM SHEET VIA GAS WEB APP (Zero Keys in Sheet)
+# 1. PULL IDEA FROM SHEET VIA GAS WEB APP
 # ------------------------------------------------------------------------------
 def fetch_idea_from_gas(query: str):
     if not DHARMA_GAS_URL:
@@ -371,44 +447,46 @@ def build_prompt_from_sheet_idea(gas_data: dict) -> str:
     d_ref = gas_data.get("dharma_ref") or {}
     auto_fmt = gas_data.get("auto_format", "drama_duo")
     prev_summary = gas_data.get("prev_summary", "(เริ่มตอนใหม่)")
+    custom_img_note = ep.get("image_prompt") or ""
     style_hint = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
 
     if auto_fmt == "solo_mindful":
         scene_plan = """- ซีน 1 (Hook สงบ 0-5 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="center", mood="calm"
-- ซีน 2 (ปัญหาใจ 5-13 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="calm"
+- ซีน 2 (ปัญหาใจ 5-13 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพเล่าเรื่องเต็มจอ)
 - ซีน 3 (แก่นฝึกสติ 13-22 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="teach"
 - ซีน 4 (ภาพบรรยากาศสงบ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="none", mood="warm"
 - ซีน 5 (ขั้นตอนลองทำ 1 นาที 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3 ข้อสั้นๆ)
-- ซีน 6 (ปิดท้ายอบอุ่น + CTA 43-52 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+- ซีน 6 (ปิดท้ายอบอุ่น + CTA 43-52 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" """
     elif auto_fmt == "qa_insight":
         scene_plan = """- ซีน 1 (คำถามคาใจ 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="คนขี้สงสัย", voice_preset="friend_excited", side="left", mood="shock"
 - ซีน 2 (ความเข้าใจผิดที่พบบ่อย 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="มุมมองทั่วไป", voice_preset="ton_smug", side="right", mood="smug"
-- ซีน 3 (ไขคำตอบด้วยปัญญา 13-22 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="calm"
+- ซีน 3 (ไขคำตอบด้วยภาพเปรียบเทียบ 13-22 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพประกอบสื่อความหมายเต็มจอ)
 - ซีน 4 (ฉากภาพจำ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="calm"
 - ซีน 5 (สรุปพระสูตร/หลักฐาน 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ)
-- ซีน 6 (ลองทำ + CTA 43-54 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+- ซีน 6 (ลองทำ + CTA 43-54 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" """
     else:
         scene_plan = """- ซีน 1 (Hook ละคร 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="เพื่อน", voice_preset="friend_excited", side="left", mood="shock"
 - ซีน 2 (โต้ตอบขยายปม 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="ตัวเอก", voice_preset="ton_smug", side="right", mood="smug"
-- ซีน 3 (เบรกอารมณ์มองให้ลึก 13-21 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="calm"
+- ซีน 3 (เบรกอารมณ์ด้วยภาพเล่าเรื่อง 13-21 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพประกอบเล่าเหตุการณ์เต็มจอ)
 - ซีน 4 (ฉากพีคอารมณ์ 21-29 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="sad"
 - ซีน 5 (แก่นธรรมจากพระสูตร 29-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อ ไม่เกินบรรทัดละ 32 ตัวอักษร)
-- ซีน 6 (ลองทำวันนี้ 1 อย่าง + CTA 43-55 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+- ซีน 6 (ลองทำวันนี้ 1 อย่าง + CTA 43-55 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" (ภาพปิดท้ายอบอุ่นเต็มจอ) """
 
     ref_line = (
         f"{d_ref.get('source', '')} | ขอบเขต: {d_ref.get('scope', '')}"
         if d_ref
         else (ep.get("ref_code") or "เลือกพระสูตรที่ตรงกับเรื่องจริงจากพระไตรปิฎก")
     )
+    img_dir_line = f"\n- แนวทาง/พรอมพ์ภาพที่ผู้ใช้กำหนดเอง (นำมาใช้เป็นแกนหลักของ bg_prompt): {custom_img_note}" if custom_img_note else ""
 
     return f"""คุณคือหัวหน้านักเขียนบทละครธรรมะสั้นประจำช่อง "ธรรมใกล้ใจ" (สโลแกน: ธรรมะใกล้ตัว ความสุขใกล้ใจ)
-ภารกิจ: แปลงไอเดีย/เนื้อหาที่ผู้ใช้ป้อนใน Google Sheet ด้านล่าง เป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 6 ซีน (45-55 วินาที) ภาษาพูดคนไทยจริง ไม่เทศน์ ไม่ขู่ และแม่นยำตามพระไตรปิฎก
+ภารกิจ: แปลงไอเดีย/เนื้อหาที่ผู้ใช้ป้อนใน Google Sheet ด้านล่าง เป็นสคริปต์วิดีโอไฮบริด 9:16 จำนวน 6 ซีน (45-55 วินาที) ผสมระหว่างตัวละคร 2.5D ปากมุบมิบ กับภาพประกอบ FLUX AI เต็มจอ ภาษาพูดคนไทยจริง ไม่เทศน์ ไม่ขู่ และแม่นยำตามพระไตรปิฎก
 
 === 1. ไอเดียและข้อมูลจาก Google Sheet ===
 - รหัสตอน: {ep.get('code', 'EP-01')} | แนวการเล่า: {ep.get('style') or auto_fmt}
 - ไอเดีย / เนื้อหา / พร้อมท์หลัก: {ep.get('idea') or ep.get('title')}
-- พระสูตรอ้างอิงที่กำหนด: {ref_line}
-- ความต่อเนื่องจากตอนก่อนหน้า (เชื่อมเบาๆ ได้ถ้าเรื่องต่อเนื่องกัน): {prev_summary}
+- พระสูตรอ้างอิงที่กำหนด: {ref_line}{img_dir_line}
+- ความต่อเนื่องจากตอนก่อนหน้า: {prev_summary}
 
 === 2. กฎเหล็กความถูกต้องทางพระไตรปิฎก ===
 1. ห้ามแต่งพุทธพจน์ขึ้นเอง ระบุชื่อพระสูตรและเล่ม/รหัสจริง
@@ -418,14 +496,17 @@ def build_prompt_from_sheet_idea(gas_data: dict) -> str:
 5. หากเกี่ยวกับวิทยาศาสตร์ ให้เทียบเป็นแนวคิดประกอบ ห้ามอ้างว่าพิสูจน์ธรรมะ 100%
 6. ใช้ภาษาเป็นกันเอง ใช้ "เรา" แทน "ท่านต้อง" ไม่ขู่ให้กลัวกรรม
 
-=== 3. โครงสร้าง 6 ซีน ===
+=== 3. โครงสร้าง 6 ซีน (ไฮบริด 2.5D + ภาพเจน FLUX เต็มจอ) ===
 {scene_plan}
 
-=== 4. กฎเทคนิคสำหรับ TTS, ซับไตเติล และสไตล์ภาพ ===
+=== 4. กฎเทคนิคสำหรับ TTS, ซับไตเติล และภาพ FLUX ===
 - เขียนภาษาพูดคนไทยจริง ลื่นหู อ่านออกเสียงเป็นธรรมชาติ
 - บังคับใส่แท็ก [pause] คั่นทุกๆ 1 วรรคสั้น (18-36 ตัวอักษร) เพื่อให้ซับไตเติลเปลี่ยนตรงคำพูดเป๊ะ
 - ห้ามใส่อีโมจิหรือสัญลักษณ์แปลกๆ ในช่อง text (ใช้ได้แค่ ... ? ! -)
-- ทุกซีนต้องมีคีย์ "bg_prompt" เป็นภาษาอังกฤษ (ห้ามขาด!) โดยใช้โทนภาพ: "{style_hint}"
+- ทุกซีนต้องมีคีย์ "bg_prompt" เป็นภาษาอังกฤษที่เห็นภาพชัดเจน (สำหรับ Cloudflare FLUX):
+  * ซีน type="puppet_25d": เขียนฉากหลังสวยๆ ที่เข้ากับบท (ระบุ "no people" เพื่อไม่ให้แย่งซีนตัวละคร 2.5D)
+  * ซีน type="story_image" หรือ "hero_video": เขียนภาพเล่าเรื่องมีตัวละคร/วัตถุชัดเต็มจอได้เลย (เล่าเรื่องผ่านภาพ)
+  * โทนภาพรวม: "{style_hint}"
 - ซีน 4 ต้องมี "video_prompt" ภาษาอังกฤษแนว Cinematic 9:16
 
 คืนค่าเป็น JSON เท่านั้น:
@@ -448,7 +529,7 @@ def build_prompt_from_sheet_idea(gas_data: dict) -> str:
       "text": "บทพูดธรรมชาติ [pause] แบ่งวรรคชัดเจน",
       "caption_pop": "หัวข้อบนจอสั้นๆ ไม่เกิน 28 ตัวอักษร",
       "bullet_card": [],
-      "bg_prompt": "English background scene matching the requested style, no people, no text, vertical 9:16",
+      "bg_prompt": "Vivid English FLUX prompt matching the scene, no text, vertical 9:16",
       "video_prompt": ""
     }}
   ]
@@ -801,8 +882,20 @@ def analyze_audio_and_subtitles(wav_path: Path, raw_text: str):
 
 
 # ------------------------------------------------------------------------------
-# 3. BACKGROUNDS (NO GEMINI IMAGE API) + PAID HERO VIDEO
+# 3. HYBRID IMAGE ENGINE: Cloudflare FLUX (4 steps, Multi-Account Rotation)
+#    -> Hugging Face FLUX (HF_TOKEN) -> Pollinations Clean -> Procedural Bokeh
 # ------------------------------------------------------------------------------
+def fit_cover_9_16(im: Image.Image, crop_bottom_ratio: float = 0.0) -> Image.Image:
+    im = im.convert("RGBA")
+    if crop_bottom_ratio > 0:
+        im = im.crop((0, 0, im.width, int(im.height * (1.0 - crop_bottom_ratio))))
+    scale = max(W / float(im.width), H / float(im.height))
+    nw, nh = max(W, int(round(im.width * scale))), max(H, int(round(im.height * scale)))
+    resized = im.resize((nw, nh), Image.LANCZOS)
+    cx0, cy0 = (nw - W) // 2, (nh - H) // 2
+    return resized.crop((cx0, cy0, cx0 + W, cy0 + H))
+
+
 def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     y = np.linspace(0, 1, H, dtype=np.float32)[:, None]
     x = np.linspace(-1, 1, W, dtype=np.float32)[None, :]
@@ -831,33 +924,110 @@ def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     return Image.alpha_composite(bg, bokeh)
 
 
-def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
+def _try_cloudflare_flux(prompt: str, out_png: Path):
+    global _CF_ROTATE_IDX
+    if not CF_POOL:
+        return None
+    n = len(CF_POOL)
+    for attempt in range(n):
+        idx = (_CF_ROTATE_IDX + attempt) % n
+        acc_id, token = CF_POOL[idx]
+        url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        try:
+            r = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"prompt": prompt, "steps": 4},
+                timeout=55,
+            )
+            if r.status_code == 200:
+                ctype = r.headers.get("content-type", "")
+                img_bytes = None
+                if "application/json" in ctype:
+                    js = r.json()
+                    b64 = (js.get("result") or {}).get("image")
+                    if b64:
+                        img_bytes = base64.b64decode(b64)
+                elif ctype.startswith("image/") or len(r.content) > 15000:
+                    img_bytes = r.content
+
+                if img_bytes and len(img_bytes) > 8000:
+                    _CF_ROTATE_IDX = (idx + 1) % n
+                    im = Image.open(io.BytesIO(img_bytes))
+                    fitted = fit_cover_9_16(im)
+                    fitted.save(out_png)
+                    print(f"🎨 [Cloudflare FLUX Acc#{idx+1}/{n}] เจนภาพสำเร็จ! ({im.width}x{im.height} -> 720x1280)", flush=True)
+                    return fitted
+            else:
+                print(f"⚠️ CF Acc#{idx+1} HTTP {r.status_code}: {r.text[:100]}", flush=True)
+        except Exception as e:
+            print(f"⚠️ CF Acc#{idx+1} error: {str(e)[:90]}", flush=True)
+    return None
+
+
+def _try_hf_flux(prompt: str, out_png: Path):
+    if not HF_TOKEN:
+        return None
+    endpoints = [
+        "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+        "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
+    ]
+    for url in endpoints:
+        try:
+            r = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {HF_TOKEN}", "Content-Type": "application/json"},
+                json={"inputs": prompt, "parameters": {"num_inference_steps": 4}},
+                timeout=60,
+            )
+            if r.status_code == 200 and len(r.content) > 12000 and r.headers.get("content-type", "").startswith("image"):
+                im = Image.open(io.BytesIO(r.content))
+                fitted = fit_cover_9_16(im)
+                fitted.save(out_png)
+                print(f"🤗 [Hugging Face FLUX Fallback] เจนภาพสำเร็จ!", flush=True)
+                return fitted
+        except Exception as e:
+            print(f"⚠️ HF FLUX fallback error: {str(e)[:90]}", flush=True)
+    return None
+
+
+def generate_hybrid_scene_image(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
     style_suffix = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
-    full_bg_prompt = prompt if ("9:16" in prompt and "no text" in prompt) else f"{prompt}, {style_suffix}"
-    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN" and full_bg_prompt:
-        q = requests.utils.quote(full_bg_prompt)
-        urls = [
-            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
-            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
-        ]
-        for idx, url in enumerate(urls):
-            try:
-                if idx > 0 or seed > 101:
-                    time.sleep(2.0)
-                r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=35)
-                if r.status_code == 200 and len(r.content) > 22000 and r.headers.get("content-type", "").startswith("image"):
-                    out_png.write_bytes(r.content)
-                    im = Image.open(out_png).convert("RGBA")
-                    iw, ih = im.size
-                    cropped = im.crop((0, 0, iw, int(ih * 0.90)))
-                    scale = max(W / cropped.width, H / cropped.height)
-                    nw, nh = int(cropped.width * scale), int(cropped.height * scale)
-                    resized = cropped.resize((nw, nh), Image.LANCZOS)
-                    return resized.crop(((nw - W) // 2, (nh - H) // 2, (nw - W) // 2 + W, (nh - H) // 2 + H))
-            except Exception:
-                pass
+    full_prompt = prompt if ("no text" in prompt.lower() and "9:16" in prompt) else f"{prompt}, {style_suffix}"
+
+    # 1) Cloudflare Workers AI FLUX (4 steps, วนบัญชี, ไร้ลายน้ำ 100%)
+    cf_im = _try_cloudflare_flux(full_prompt, out_png)
+    if cf_im is not None:
+        return cf_im
+
+    # 2) Hugging Face FLUX (HF_TOKEN)
+    hf_im = _try_hf_flux(full_prompt, out_png)
+    if hf_im is not None:
+        return hf_im
+
+    # 3) Pollinations Clean Crop
+    q = requests.utils.quote(full_prompt)
+    for idx, url in enumerate([
+        f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
+        f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
+    ]):
+        try:
+            if idx > 0 or seed > 101:
+                time.sleep(2.0)
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=35)
+            if r.status_code == 200 and len(r.content) > 22000 and r.headers.get("content-type", "").startswith("image"):
+                im = Image.open(io.BytesIO(r.content))
+                fitted = fit_cover_9_16(im, crop_bottom_ratio=0.10)
+                fitted.save(out_png)
+                print(f"🖼️ [Pollinations Clean Fallback] seed={seed} สำเร็จ", flush=True)
+                return fitted
+        except Exception:
+            pass
+
+    # 4) Procedural Cinematic Bokeh
     im = make_procedural_cinematic_bg(seed, mood)
     im.save(out_png)
+    print(f"🌅 [Procedural Bokeh Fallback] โทน {mood}", flush=True)
     return im
 
 
@@ -916,7 +1086,7 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
 
 
 # ------------------------------------------------------------------------------
-# 4. 2x SSAA 2.5D POP-OUT PUPPETS + SYNCED SUBTITLE UI
+# 4. 2x SSAA 2.5D POP-OUT PUPPETS + FULL-IMAGE KEN BURNS + SYNCED SUBTITLE UI
 # ------------------------------------------------------------------------------
 def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=(255, 255, 255)) -> Image.Image:
     pad = border_px + 28
@@ -1144,81 +1314,27 @@ def ease_out_back(u: float) -> float:
     return 1.0 + c3 * ((u - 1.0) ** 3) + c1 * ((u - 1.0) ** 2)
 
 
-def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, puppet_cache: dict):
+def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, puppet_cache: dict, work_dir: Path):
     dur, mouth_states, sub_timeline = analyze_audio_and_subtitles(wav_path, str(scene.get("text") or ""))
     total_frames = len(mouth_states)
-    spk = scene.get("speaker", "narrator")
+    sc_type = str(scene.get("type") or "puppet_25d").lower()
     mood = scene.get("mood", "calm")
-    side = scene.get("side", "center")
+    sid = int(scene.get("id") or 1)
 
-    def get_sp(ms, blk):
-        ck = (spk, mood, ms, blk)
-        if ck not in puppet_cache:
-            puppet_cache[ck] = build_puppet_frame(spk, mood, ms, blink=blk)
-        return puppet_cache[ck]
+    if ACTIVE_RENDER_MODE == "FULL_CF_IMAGE_CINEMATIC":
+        show_puppet = False
+    elif ACTIVE_RENDER_MODE == "PUPPET_25D_ALL_SCENES":
+        show_puppet = (sc_type != "hero_video")
+    else:  # HYBRID_CF_IMAGE_25D
+        show_puppet = (sc_type == "puppet_25d") and (scene.get("side") != "none")
 
-    sp_w, sp_h = get_sp(0, False).size
-    if side == "left":
-        target_x, start_x = -18, -sp_w
-    elif side == "right":
-        target_x, start_x = W - sp_w + 18, W + 40
-    else:
-        target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
+    raw_hero = work_dir / f"hero_{sid}.mp4"
+    has_paid_vid = False
+    if sc_type == "hero_video" and VIDEO_ENGINE in ("FAL_MINIMAX", "KIE_VEO_LITE"):
+        v_prompt = scene.get("video_prompt") or scene.get("bg_prompt") or "cinematic emotional 2D anime scene, vertical 9:16"
+        has_paid_vid = generate_paid_hero_video(v_prompt, raw_hero)
 
-    base_y = H - sp_h - (145 if scene.get("bullet_card") else 168)
     tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
-    proc = subprocess.Popen(
-        [
-            "ffmpeg", "-y", "-v", "error",
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
-            str(tmp_vid),
-        ],
-        stdin=subprocess.PIPE,
-    )
-
-    for fi in range(total_frames):
-        ft = fi / float(FPS)
-        prog = fi / max(1, total_frames - 1)
-        zoom = 1.0 + 0.065 * prog
-        zw, zh = int(W * zoom), int(H * zoom)
-        bg_z = bg_img.resize((zw, zh), Image.BILINEAR)
-        frame = bg_z.crop(((zw - W) // 2, (zh - H) // 2, (zw - W) // 2 + W, (zh - H) // 2 + H)).copy()
-
-        if side != "none":
-            u = min(1.0, ft / 0.45)
-            ease = ease_out_back(u)
-            px = int(start_x + (target_x - start_x) * ease)
-            py_intro = int((1.0 - ease) * 85) if side == "center" else 0
-            ms = mouth_states[fi]
-            is_blink = (fi % 96) in (88, 89, 90, 91)
-            sp = get_sp(ms, is_blink)
-            tilt_deg = math.sin(ft * 6.5) * (2.2 if ms > 0 else 0.7)
-            sp_rot = sp.rotate(tilt_deg, resample=Image.BICUBIC, expand=False)
-            talk_bounce = -int(abs(math.sin(ft * 14.5)) * (11 if ms > 0 else 2))
-            idle_sway = int(math.sin(ft * 2.8) * 5)
-            composite_at(frame, sp_rot, px + idle_sway, base_y + py_intro + talk_bounce)
-
-        frame = draw_overlay_ui(frame, scene, script, ft, dur, sub_timeline, fonts)
-        proc.stdin.write(frame.convert("RGB").tobytes())
-
-    proc.stdin.close()
-    proc.wait()
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_vid), "-i", str(wav_path), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out_mp4)],
-        check=True,
-    )
-    tmp_vid.unlink(missing_ok=True)
-
-
-def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, work_dir: Path):
-    dur, _, sub_timeline = analyze_audio_and_subtitles(wav_path, str(scene.get("text") or ""))
-    raw_hero = work_dir / f"hero_{scene['id']}.mp4"
-    v_prompt = scene.get("video_prompt") or scene.get("bg_prompt") or "cinematic emotional 2D anime scene, soft lighting, vertical 9:16"
-    has_paid_vid = generate_paid_hero_video(v_prompt, raw_hero)
-    total_frames = int(math.ceil(dur * FPS))
-    tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
-
     enc = subprocess.Popen(
         [
             "ffmpeg", "-y", "-v", "error",
@@ -1249,21 +1365,67 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
         dec.stdout.close()
         dec.wait()
     else:
-        drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 46)] for _ in range(60)]
+        spk = scene.get("speaker", "narrator")
+        side = scene.get("side", "center")
+        if side == "none":
+            side = "center"
+
+        def get_sp(ms, blk):
+            ck = (spk, mood, ms, blk)
+            if ck not in puppet_cache:
+                puppet_cache[ck] = build_puppet_frame(spk, mood, ms, blink=blk)
+            return puppet_cache[ck]
+
+        if show_puppet:
+            sp_w, sp_h = get_sp(0, False).size
+            if side == "left":
+                target_x, start_x = -18, -sp_w
+            elif side == "right":
+                target_x, start_x = W - sp_w + 18, W + 40
+            else:
+                target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
+            base_y = H - sp_h - (145 if scene.get("bullet_card") else 168)
+
+        use_rain = (not show_puppet) and (mood == "sad" or sc_type == "hero_video")
+        drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 46)] for _ in range(55)] if use_rain else []
+        pan_dir = 1 if (sid % 2 == 0) else -1
+
         for fi in range(total_frames):
+            ft = fi / float(FPS)
             prog = fi / max(1, total_frames - 1)
-            zoom = 1.02 + 0.12 * prog
+
+            zoom = (1.03 + 0.11 * prog) if not show_puppet else (1.0 + 0.065 * prog)
             zw, zh = int(W * zoom), int(H * zoom)
             bg_z = bg_img.resize((zw, zh), Image.BILINEAR)
-            frame = bg_z.crop(((zw - W) // 2, (zh - H) // 2, (zw - W) // 2 + W, (zh - H) // 2 + H)).copy()
-            rain_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            rd = ImageDraw.Draw(rain_ov)
-            for dp in drops:
-                dp[1] = (dp[1] + 28) % H
-                dp[0] = (dp[0] - 4) % W
-                rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 100), width=2)
-            frame = Image.alpha_composite(frame, rain_ov)
-            frame = draw_overlay_ui(frame, scene, script, fi / float(FPS), dur, sub_timeline, fonts)
+            max_pan = max(0, (zw - W) // 2)
+            pan_x = int(max_pan * (0.5 + 0.5 * pan_dir * (prog * 2 - 1))) if not show_puppet else (zw - W) // 2
+            pan_x = max(0, min(zw - W, pan_x))
+            frame = bg_z.crop((pan_x, (zh - H) // 2, pan_x + W, (zh - H) // 2 + H)).copy()
+
+            if use_rain:
+                rain_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                rd = ImageDraw.Draw(rain_ov)
+                for dp in drops:
+                    dp[1] = (dp[1] + 28) % H
+                    dp[0] = (dp[0] - 4) % W
+                    rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 95), width=2)
+                frame = Image.alpha_composite(frame, rain_ov)
+
+            if show_puppet:
+                u = min(1.0, ft / 0.45)
+                ease = ease_out_back(u)
+                px = int(start_x + (target_x - start_x) * ease)
+                py_intro = int((1.0 - ease) * 85) if side == "center" else 0
+                ms = mouth_states[fi]
+                is_blink = (fi % 96) in (88, 89, 90, 91)
+                sp = get_sp(ms, is_blink)
+                tilt_deg = math.sin(ft * 6.5) * (2.2 if ms > 0 else 0.7)
+                sp_rot = sp.rotate(tilt_deg, resample=Image.BICUBIC, expand=False)
+                talk_bounce = -int(abs(math.sin(ft * 14.5)) * (11 if ms > 0 else 2))
+                idle_sway = int(math.sin(ft * 2.8) * 5)
+                composite_at(frame, sp_rot, px + idle_sway, base_y + py_intro + talk_bounce)
+
+            frame = draw_overlay_ui(frame, scene, script, ft, dur, sub_timeline, fonts)
             enc.stdin.write(frame.convert("RGB").tobytes())
 
     enc.stdin.close()
@@ -1303,6 +1465,8 @@ def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
 
+    print(f"🔑 Cloudflare Pool: {len(CF_POOL)} บัญชี | HF Fallback: {'พร้อม' if HF_TOKEN else 'ไม่มี'}", flush=True)
+
     gas_data = None
     is_code_or_kw = (EP_QUERY.upper() in ("", "LATEST", "LAST", "NEXT", "AUTO")) or bool(re.match(r"^[A-Za-z0-9_-]{2,28}$", EP_QUERY))
 
@@ -1316,8 +1480,8 @@ def main():
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma Studio V3.1 | {script.get('title', 'ธรรมใกล้ใจ')} | "
-        f"Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE}) | Hero={VIDEO_ENGINE}",
+        f"🪷 Dharma V3.2 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
 
@@ -1349,12 +1513,9 @@ def main():
         synthesize_scene_voice(sc, wav_path)
         dur, _, _ = analyze_audio_and_subtitles(wav_path, str(sc.get("text") or ""))
         total_dur += dur
-        bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
+        bg_img = generate_hybrid_scene_image(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
 
-        if sc.get("type") == "hero_video":
-            render_hero_video_scene(sc, script, bg_img, wav_path, sc_mp4, fonts, work_dir)
-        else:
-            render_puppet_scene(sc, script, bg_img, wav_path, sc_mp4, fonts, puppet_cache)
+        render_scene_hybrid(sc, script, bg_img, wav_path, sc_mp4, fonts, puppet_cache, work_dir)
         scene_mp4s.append(sc_mp4)
 
     concat_txt = work_dir / "concat.txt"
@@ -1367,7 +1528,7 @@ def main():
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
-    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v31")).lower() or "v31"
+    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v32")).lower() or "v32"
     final_mp4 = Path(f"dharma_{safe_code}.mp4")
     subprocess.run(
         [
@@ -1388,12 +1549,12 @@ def main():
     caption = (
         f"🪷 [{script.get('episode_code', '')}] {script.get('title', 'ธรรมใกล้ใจ')}\n\n"
         f"📖 อ้างอิง: {script.get('sutta_ref', '')}{disc}\n"
-        f"🎨 สไตล์: {VISUAL_STYLE} | 🎙️ เสียง: {VOICE_TONE}\n\n"
+        f"🎬 โหมด: {ACTIVE_RENDER_MODE} | 🎨 {VISUAL_STYLE}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.2: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
