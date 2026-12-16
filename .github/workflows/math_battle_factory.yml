@@ -1,0 +1,60 @@
+name: Math Battle Factory (Global IG/FB Reels -> Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      matchup:
+        description: 'เลือกคู่ดวลคณิตศาสตร์ (RANDOM = สุ่มคู่)'
+        type: choice
+        default: 'RANDOM'
+        options:
+          - 'RANDOM'
+          - '2N_VS_PRIME2'
+          - 'X2_VS_PLUS25'
+          - 'FIB_VS_SQUARES'
+          - '3N_VS_N3'
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง'
+        type: choice
+        default: 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+        options:
+          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
+          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
+
+jobs:
+  render-math-battle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg, Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install pillow numpy requests
+
+      - name: Generate 60fps 9:16 Math Battle MP4 + Marimba Audio
+        env:
+          MATCHUP: "${{ github.event.inputs.matchup || 'RANDOM' }}"
+        run: python scripts/generate_math_battle.py
+
+      - name: Send Math Battle MP4 to Telegram
+        env:
+          VIDEO_FILE: "${{ env.BATTLE_MP4 }}"
+          CUSTOM_CAPTION: "${{ env.BATTLE_CAPTION }}"
+          ASPECT_RATIO: "9:16"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}"
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/send_to_telegram.py
