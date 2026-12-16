@@ -544,11 +544,10 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     n = len(keys)
     model_chain = [
-        ("gemini-4-hydrogen", 90),
-        ("gemini-4-carbon", 55),
-        ("gemini-3.8-flash", 45),
-        ("gemini-2.5-flash", 45),
-        ("gemini-flash-latest", 45),
+        ("gemini-4-hydrogen", 300),
+        ("gemini-3.8-flash", 120),
+        ("gemini-2.5-flash", 120),
+        ("gemini-flash-latest", 120),
     ]
     for mdl, req_timeout in model_chain:
         s503_count = 0
@@ -556,6 +555,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
             ki = (_LLM_KEY_IDX + attempt) % n
             key = keys[ki]
             try:
+                print(f"⏳ กำลังให้ {mdl} (Key#{ki+1}/{n}) คิดบท... (รอสูงสุด {req_timeout} วิ)", flush=True)
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
                 r = requests.post(
                     url,
