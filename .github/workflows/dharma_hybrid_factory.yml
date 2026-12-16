@@ -1,25 +1,43 @@
-name: 🪷 Dharma Studio V3.0 (รับ JSON ตรงจาก Google Sheet -> เรนเดอร์ส่ง Telegram)
+name: 🪷 Dharma Studio V3.1 (ดึงไอเดียจากชีต -> เรนเดอร์ส่ง Telegram)
 
 on:
   workflow_dispatch:
     inputs:
-      prompt:
-        description: '✍️ JSON บทละครจากชีต (หรือพิมพ์พรอมพ์เอง / เว้นว่าง = Pilot)'
-        required: false
-        default: ''
-      preset:
-        description: '⚡ โหมดการผลิต'
+      ep_code:
+        description: 'ชื่อตอนในแท็บ คิวผลิตจริง (ใส่ LATEST = แถวล่าสุด | NEXT = คิวถัดไป | หรือรหัสเช่น EP-01)'
+        required: true
+        default: 'LATEST'
+      visual_style:
+        description: 'โหมดภาพ / สไตล์ฉาก'
         type: choice
-        default: '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)'
+        default: 'warm_anime_25d'
         options:
-          - '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)'
-          - '🎙️ เสียงสำรองไม่จำกัด (Edge Wave + 2.5D)'
-          - '🎬 ไฮบริด (Gemini TTS + คลิปพีค Kie.ai)'
-          - '🎬 ไฮบริด (Gemini TTS + คลิปพีค fal.ai)'
-          - '💎 เสียเงินครบ (Botnoi + คลิปพีค Kie.ai)'
-          - '💎 เสียเงินครบ (ElevenLabs + คลิปพีค fal.ai)'
-      telegram:
-        description: '📲 ส่งเข้ากลุ่ม Telegram'
+          - 'warm_anime_25d'
+          - 'minimal_watercolor'
+          - 'cinematic_drama'
+          - 'flat_vector_story'
+      voice_tone:
+        description: 'โทนเสียงพากย์ (Gemini AI TTS / สำรอง / เสียเงิน)'
+        type: choice
+        default: 'AUTO_BY_STYLE (สลับตามตัวละครอัตโนมัติ)'
+        options:
+          - 'AUTO_BY_STYLE (สลับตามตัวละครอัตโนมัติ)'
+          - 'DOCUMENTARY_WARM (สารคดีอบอุ่นชาย)'
+          - 'CALM_FEMALE (นุ่มนวลหญิง/สมาธิ)'
+          - 'DRAMATIC_DEEP (ทุ้มลึกดราม่า)'
+          - 'EDGE_WAVE_BACKUP (เสียงสำรองไม่จำกัด)'
+          - 'BOTNOI_PAID (เสียงไทย Botnoi)'
+          - 'ELEVENLABS_PAID (เสียงสารคดี ElevenLabs)'
+      hero_video:
+        description: 'ช็อตพีค Hero Video (เสียเงิน 1 ช็อต/คลิป)'
+        type: choice
+        default: 'OFF_25D_ONLY'
+        options:
+          - 'OFF_25D_ONLY'
+          - 'KIE_VEO_LITE'
+          - 'FAL_MINIMAX'
+      telegram_target:
+        description: 'กลุ่ม Telegram ปลายทาง'
         type: choice
         default: 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
         options:
@@ -47,9 +65,9 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V3.0 Video
+      - name: Generate Dharma Studio V3.1 Video (Pull from Sheet -> Render)
         env:
-          PRESET: "${{ github.event.inputs.preset || '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)' }}"
+          DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
           BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
@@ -63,7 +81,7 @@ jobs:
           VIDEO_FILE: "${{ env.DHARMA_MP4 }}"
           CUSTOM_CAPTION: "${{ env.DHARMA_CAPTION }}"
           ASPECT_RATIO: "9:16"
-          TELEGRAM_TARGET: "${{ github.event.inputs.telegram || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
           ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}

@@ -15,13 +15,13 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ==============================================================================
-# DHARMA HYBRID FACTORY V3.0 — "ธรรมใกล้ใจ" (Sheet-Driven Direct JSON Render)
-#   - Reads compact JSON pushed directly from Google Sheet GAS V3 (skips LLM!)
-#   - Safe input loading via GITHUB_EVENT_PATH (handles quotes/Thai/JSON cleanly)
-#   - Full KeyError guards on every scene field
-#   - Audio-Valley Subtitle Sync + Gemini 3.8 Flash TTS / Edge Wave 5 Presets (-14 LUFS)
-#   - Optional Paid TTS (Botnoi / ElevenLabs) & Paid Hero Video (Kie.ai / fal.ai)
-#   - 2x SSAA 2.5D Pop-Out Puppets + Blinking + Audio-Reactive Mouth Flapping
+# DHARMA STUDIO V3.1 — "ธรรมใกล้ใจ" (Pure GitHub Pull from Sheet -> Render -> Telegram)
+#   - Pulls idea/prompt from Google Sheet tab "คิวผลิตจริง" via DHARMA_GAS_URL
+#     Supports: LATEST (bottom-most idea), NEXT (first pending row), or exact code (EP-01)
+#   - Script LLM: gemini-4-hydrogen -> fallback gemini-2.5-flash / gemini-flash-latest
+#   - Visual Modes: warm_anime_25d / minimal_watercolor / cinematic_drama / flat_vector_story
+#   - Voice Tones: AUTO_BY_STYLE / DOCUMENTARY_WARM / CALM_FEMALE / DRAMATIC_DEEP / EDGE_WAVE / BOTNOI / ELEVENLABS
+#   - Audio-Valley Subtitle Sync + 2x SSAA 2.5D Pop-Out Puppets + Mark Done back to Sheet
 # ==============================================================================
 
 W, H = 720, 1280
@@ -30,7 +30,6 @@ SR = 24000
 
 
 def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
-    """อ่านค่า input จาก GITHUB_EVENT_PATH โดยตรง กันปัญหาฟันหนู JSON พัง 100%"""
     ev_path = os.getenv("GITHUB_EVENT_PATH", "")
     if ev_path and Path(ev_path).exists():
         try:
@@ -38,35 +37,16 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
             val = (ev.get("inputs") or {}).get(name)
             if val is not None and str(val).strip() != "":
                 return str(val).strip()
-        except Exception as e:
-            print(f"⚠️ Could not read {name} from GITHUB_EVENT_PATH: {e}", flush=True)
+        except Exception:
+            pass
     return str(os.getenv(env_fallback, default) or default).strip()
 
 
-DIRECT_PROMPT = load_workflow_input("prompt", "DIRECT_PROMPT", "")
-PRESET = load_workflow_input("preset", "PRESET", "⚡ ฟรีครบชุด (Gemini TTS + 2.5D)")
-
-
-def resolve_preset(preset_str: str):
-    p = preset_str.upper()
-    if "EDGE" in p:
-        return "EDGE_WAVE", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
-    if "BOTNOI" in p and "KIE" in p:
-        return "BOTNOI", "KIE_VEO_LITE", "FREE_POLLINATIONS_CLEAN"
-    if "BOTNOI" in p:
-        return "BOTNOI", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
-    if "ELEVENLABS" in p and "FAL" in p:
-        return "ELEVENLABS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
-    if "ELEVENLABS" in p:
-        return "ELEVENLABS", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
-    if "KIE" in p:
-        return "GEMINI_FREE_TTS", "KIE_VEO_LITE", "FREE_POLLINATIONS_CLEAN"
-    if "FAL" in p:
-        return "GEMINI_FREE_TTS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
-    return "GEMINI_FREE_TTS", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
-
-
-TTS_ENGINE, VIDEO_ENGINE, IMAGE_ENGINE = resolve_preset(PRESET)
+EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
+VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "warm_anime_25d")
+VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
+HERO_VIDEO = load_workflow_input("hero_video", "HERO_VIDEO", "OFF_25D_ONLY")
+DHARMA_GAS_URL = str(os.getenv("DHARMA_GAS_URL", "") or "").strip()
 
 DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_API_KEY", "") or "").strip()
 GEMINI_FREE_KEYS_RAW = str(os.getenv("GEMINI_FREE_KEYS", "") or "").strip()
@@ -75,6 +55,28 @@ ELEVENLABS_KEY = str(os.getenv("ELEVENLABS_API_KEY", "") or "").strip()
 FAL_KEY = str(os.getenv("FAL_KEY", "") or "").strip()
 KIE_API_KEY = str(os.getenv("KIE_API_KEY", "") or "").strip()
 
+STYLE_PROMPT_SUFFIX = {
+    "warm_anime_25d": "warm cozy 2D anime illustration background, soft golden bokeh lighting, clean studio ghibli vibe, no people, no text, vertical 9:16",
+    "minimal_watercolor": "flat 2D illustration with soft watercolor texture, warm beige and muted teal minimalist palette, gentle natural light, no people, no text, vertical 9:16",
+    "cinematic_drama": "moody cinematic 2D anime background art, dramatic rim lighting, deep shadows, atmospheric film grain, no people, no text, vertical 9:16",
+    "flat_vector_story": "clean modern flat vector editorial illustration background, soft cream and pastel tones, crisp geometric composition, no people, no text, vertical 9:16",
+}
+
+
+def resolve_tts_engine(tone_str: str):
+    t = tone_str.upper()
+    if "EDGE" in t:
+        return "EDGE_WAVE"
+    if "BOTNOI" in t:
+        return "BOTNOI"
+    if "ELEVENLABS" in t:
+        return "ELEVENLABS"
+    return "GEMINI_FREE_TTS"
+
+
+TTS_ENGINE = resolve_tts_engine(VOICE_TONE)
+VIDEO_ENGINE = HERO_VIDEO.upper()
+IMAGE_ENGINE = "FREE_POLLINATIONS_CLEAN"
 LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1:LRA=11"
 
 EDGE_WAVE_PRESETS = {
@@ -168,10 +170,11 @@ CHAR_META = {
 }
 
 PILOT_TON_SCRIPT = {
-    "episode_code": "PILOT-V3",
+    "episode_code": "PILOT-V31",
     "title": "เฮ้ย! ไอ่ต้นถูกหวยมาเหรอวะ?",
     "sutta_ref": "สิงคาลกสูตร - ทีฆนิกาย เล่ม 11 (DN 31)",
     "disclaimer": "",
+    "continuity_summary": "ไอ่ต้นอวดรวยจากเงินพนันจนสุดท้ายหมดตัว",
     "hashtags": "#ธรรมใกล้ใจ #สิงคาลกสูตร #อบายมุข6 #เตือนสติ #ธรรมะใกล้ตัว",
     "scenes": [
         {
@@ -184,7 +187,7 @@ PILOT_TON_SCRIPT = {
             "mood": "shock",
             "text": "เฮ้ย... ไอ่ต้น! [pause] มึงถูกหวยมาเหรอวะ? [pause] อาทิตย์ก่อนยังบ่นไม่มีตังค์อยู่เลย [pause] วันนี้ถอยรถใหม่ ใส่ทองเส้นเบ้อเร่อ!",
             "caption_pop": "ถูกหวย... หรืออะไรกันแน่?",
-            "bg_prompt": "warm cozy Thai suburban neighborhood street at golden hour sunset, clean 2D anime background art, soft bokeh, no people, no text, vertical 9:16",
+            "bg_prompt": "warm cozy Thai suburban neighborhood street at golden hour sunset",
         },
         {
             "id": 2,
@@ -196,7 +199,7 @@ PILOT_TON_SCRIPT = {
             "mood": "smug",
             "text": "โธ่... ระดับกูไม่พึ่งดวงหรอกเพื่อน [pause] กดมือถือไม่กี่ที เงินก็เด้งเข้าบัญชีแล้ว [pause] ใครจะมัวมานั่งทำงานงกๆ เหมือนมึงล่ะ!",
             "caption_pop": "อวดรวย... แต่เบื้องหลังคือ?",
-            "bg_prompt": "trendy Thai cafe wooden table with iced coffee and car keys in soft warm sunlight bokeh, clean 2D anime illustration background, no people, no text, vertical 9:16",
+            "bg_prompt": "trendy Thai cafe wooden table with iced coffee and car keys in soft warm sunlight bokeh",
         },
         {
             "id": 3,
@@ -208,7 +211,7 @@ PILOT_TON_SCRIPT = {
             "mood": "calm",
             "text": "หลายคนเห็นแค่เปลือก... ที่ดูเหมือนรวยเร็ว [pause] แต่เอาเข้าจริง เงินก้อนนั้นไม่ใช่โชคลาภหรอกครับ [pause] แต่มันคือเงินหมุน... จากการพนัน",
             "caption_pop": "เงินไว = กับดักที่แพงที่สุด",
-            "bg_prompt": "moody dark navy room interior with soft glowing red falling chart reflection on desk, atmospheric 2D anime background art, no people, no text, vertical 9:16",
+            "bg_prompt": "moody dark navy room interior with soft glowing red falling chart reflection on desk",
         },
         {
             "id": 4,
@@ -220,7 +223,7 @@ PILOT_TON_SCRIPT = {
             "mood": "sad",
             "text": "พอเริ่มเสียหนักเข้า... [pause] จากคนที่เคยอวดรวย ก็กลายเป็นคนนอนไม่หลับ [pause] เงินเก็บหายวับ หนี้ท่วมหัว [pause] แม้แต่คนใกล้ตัว... ก็เริ่มถอยห่าง",
             "caption_pop": "ตอนได้เงียบ... ตอนหมดตัวไม่เหลือใคร",
-            "bg_prompt": "cinematic anime scene, stressed young man silhouette sitting alone in dark bedroom at night, cold blue phone light, heavy rain on window, moody lighting, no text, vertical 9:16",
+            "bg_prompt": "stressed young man silhouette sitting alone in dark bedroom at night, cold blue phone light, heavy rain on window",
             "video_prompt": "Slow cinematic camera push-in on a stressed young Thai man sitting alone in a dark bedroom at night, cold blue smartphone light on his face, rain pouring down the window behind him, atmospheric 2D cinematic anime style, vertical 9:16",
         },
         {
@@ -239,7 +242,7 @@ PILOT_TON_SCRIPT = {
                 "3. คำพูดขาดความน่าเชื่อถือ",
                 "4. มิตรสหายและคนรอบข้างถอยห่าง",
             ],
-            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with gentle morning sunlight beams and soft cream tones, 2D anime background art, no people, no text, vertical 9:16",
+            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with gentle morning sunlight beams",
         },
         {
             "id": 6,
@@ -251,7 +254,7 @@ PILOT_TON_SCRIPT = {
             "mood": "warm",
             "text": "จำไว้นะครับ... [pause] เงินที่ได้มาง่ายเกินจริง มักแลกด้วยความสบายใจที่หายไปทั้งชีวิต [pause] วันนี้ถ้าเห็นใครอวดรวยแปลกๆ ลองตั้งสติดูให้ลึก [pause] แล้วฝากกดติดตาม ธรรมใกล้ใจ ไว้ด้วยนะครับ",
             "caption_pop": "เงินง่ายเกินจริง แลกด้วยความสบายใจทั้งชีวิต",
-            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with soft glowing lotus silhouette, warm cream and gold 2D watercolor illustration, no people, no text, vertical 9:16",
+            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with soft glowing lotus silhouette",
         },
     ],
 }
@@ -316,70 +319,156 @@ def find_thai_font(size: int):
 
 
 # ------------------------------------------------------------------------------
-# 1. SCRIPT RESOLVER: Direct Sheet JSON (Fast-Path) OR Manual Prompt -> LLM
+# 1. PULL IDEA FROM SHEET VIA GAS WEB APP (Zero Keys in Sheet)
 # ------------------------------------------------------------------------------
-def try_parse_direct_json(raw_input: str):
-    if not raw_input:
+def fetch_idea_from_gas(query: str):
+    if not DHARMA_GAS_URL:
         return None
-    cleaned = re.sub(r"^```(?:json)?\s*", "", raw_input.strip())
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    if cleaned.startswith("{") and '"scenes"' in cleaned:
-        try:
-            data = json.loads(cleaned)
-            if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 1:
-                print(
-                    f"📄 รับ JSON บทละครจาก Google Sheet ตรงๆ: [{data.get('episode_code', '')}] "
-                    f"{data.get('title', '')} ({len(data['scenes'])} ซีน) — ข้ามขั้นเรียก AI ซ้ำ!",
-                    flush=True,
-                )
-                return data
-        except Exception as e:
-            print(f"⚠️ Input looks like JSON but failed parse ({e}) -> fallback LLM", flush=True)
-    return None
+    q_up = query.upper()
+    if q_up in ("LATEST", "LAST"):
+        params = {"action": "latest"}
+    elif q_up in ("", "NEXT", "AUTO"):
+        params = {"action": "next"}
+    else:
+        params = {"action": "get", "code": query}
+
+    print(f"📡 ดึงไอเดียจาก Google Sheet ผ่าน GAS ({params})...", flush=True)
+    r = requests.get(DHARMA_GAS_URL, params=params, timeout=30)
+    r.raise_for_status()
+    data = r.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"GAS error: {data.get('error', 'unknown')}")
+    ep = data.get("episode", {})
+    print(f"✅ ดึงไอเดียสำเร็จ: [{ep.get('code')}] {str(ep.get('idea') or ep.get('title'))[:45]}... (โหมด: {data.get('auto_format')})", flush=True)
+    return data
 
 
-def call_llm_for_script(user_prompt: str) -> dict:
+def mark_done_in_gas(gas_data: dict, script: dict):
+    if not DHARMA_GAS_URL or not gas_data:
+        return
+    try:
+        ep = gas_data.get("episode", {})
+        payload = {
+            "action": "mark_done",
+            "row_index": gas_data.get("row_index"),
+            "code": ep.get("code") or script.get("episode_code", ""),
+            "title": script.get("title", ""),
+            "continuity_summary": script.get("continuity_summary", ""),
+        }
+        r = requests.post(
+            DHARMA_GAS_URL,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "text/plain;charset=utf-8"},
+            timeout=30,
+        )
+        print(f"📝 อัปเดตสถานะ 'ผลิตแล้ว' กลับลง Google Sheet เรียบร้อย (HTTP {r.status_code})", flush=True)
+    except Exception as e:
+        print(f"⚠️ อัปเดตสถานะกลับชีตไม่สำเร็จ (คลิปยังส่ง Telegram ปกติ): {e}", flush=True)
+
+
+def build_prompt_from_sheet_idea(gas_data: dict) -> str:
+    ep = gas_data.get("episode", {})
+    d_ref = gas_data.get("dharma_ref") or {}
+    auto_fmt = gas_data.get("auto_format", "drama_duo")
+    prev_summary = gas_data.get("prev_summary", "(เริ่มตอนใหม่)")
+    style_hint = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
+
+    if auto_fmt == "solo_mindful":
+        scene_plan = """- ซีน 1 (Hook สงบ 0-5 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="center", mood="calm"
+- ซีน 2 (ปัญหาใจ 5-13 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="calm"
+- ซีน 3 (แก่นฝึกสติ 13-22 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="teach"
+- ซีน 4 (ภาพบรรยากาศสงบ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="none", mood="warm"
+- ซีน 5 (ขั้นตอนลองทำ 1 นาที 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3 ข้อสั้นๆ)
+- ซีน 6 (ปิดท้ายอบอุ่น + CTA 43-52 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+    elif auto_fmt == "qa_insight":
+        scene_plan = """- ซีน 1 (คำถามคาใจ 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="คนขี้สงสัย", voice_preset="friend_excited", side="left", mood="shock"
+- ซีน 2 (ความเข้าใจผิดที่พบบ่อย 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="มุมมองทั่วไป", voice_preset="ton_smug", side="right", mood="smug"
+- ซีน 3 (ไขคำตอบด้วยปัญญา 13-22 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="calm"
+- ซีน 4 (ฉากภาพจำ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="calm"
+- ซีน 5 (สรุปพระสูตร/หลักฐาน 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ)
+- ซีน 6 (ลองทำ + CTA 43-54 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+    else:
+        scene_plan = """- ซีน 1 (Hook ละคร 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="เพื่อน", voice_preset="friend_excited", side="left", mood="shock"
+- ซีน 2 (โต้ตอบขยายปม 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="ตัวเอก", voice_preset="ton_smug", side="right", mood="smug"
+- ซีน 3 (เบรกอารมณ์มองให้ลึก 13-21 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="calm"
+- ซีน 4 (ฉากพีคอารมณ์ 21-29 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="sad"
+- ซีน 5 (แก่นธรรมจากพระสูตร 29-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อ ไม่เกินบรรทัดละ 32 ตัวอักษร)
+- ซีน 6 (ลองทำวันนี้ 1 อย่าง + CTA 43-55 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="warm" """
+
+    ref_line = (
+        f"{d_ref.get('source', '')} | ขอบเขต: {d_ref.get('scope', '')}"
+        if d_ref
+        else (ep.get("ref_code") or "เลือกพระสูตรที่ตรงกับเรื่องจริงจากพระไตรปิฎก")
+    )
+
+    return f"""คุณคือหัวหน้านักเขียนบทละครธรรมะสั้นประจำช่อง "ธรรมใกล้ใจ" (สโลแกน: ธรรมะใกล้ตัว ความสุขใกล้ใจ)
+ภารกิจ: แปลงไอเดีย/เนื้อหาที่ผู้ใช้ป้อนใน Google Sheet ด้านล่าง เป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 6 ซีน (45-55 วินาที) ภาษาพูดคนไทยจริง ไม่เทศน์ ไม่ขู่ และแม่นยำตามพระไตรปิฎก
+
+=== 1. ไอเดียและข้อมูลจาก Google Sheet ===
+- รหัสตอน: {ep.get('code', 'EP-01')} | แนวการเล่า: {ep.get('style') or auto_fmt}
+- ไอเดีย / เนื้อหา / พร้อมท์หลัก: {ep.get('idea') or ep.get('title')}
+- พระสูตรอ้างอิงที่กำหนด: {ref_line}
+- ความต่อเนื่องจากตอนก่อนหน้า (เชื่อมเบาๆ ได้ถ้าเรื่องต่อเนื่องกัน): {prev_summary}
+
+=== 2. กฎเหล็กความถูกต้องทางพระไตรปิฎก ===
+1. ห้ามแต่งพุทธพจน์ขึ้นเอง ระบุชื่อพระสูตรและเล่ม/รหัสจริง
+2. หากอ้างพระวินัย (เล่ม 1-8) ห้ามตีความเป็นข้อห้ามของฆราวาส ต้องระบุว่าเป็นข้อบัญญัติสำหรับภิกษุ
+3. หากเป็นนิทานชาดก ให้ระบุว่าเป็นเรื่องเล่าในอดีตชาติของพระโพธิสัตว์
+4. หากเกี่ยวกับการเงิน/หนี้สิน ให้เน้นสติและความสุข และใส่ disclaimer ว่า "ไม่ใช่คำแนะนำทางการเงิน"
+5. หากเกี่ยวกับวิทยาศาสตร์ ให้เทียบเป็นแนวคิดประกอบ ห้ามอ้างว่าพิสูจน์ธรรมะ 100%
+6. ใช้ภาษาเป็นกันเอง ใช้ "เรา" แทน "ท่านต้อง" ไม่ขู่ให้กลัวกรรม
+
+=== 3. โครงสร้าง 6 ซีน ===
+{scene_plan}
+
+=== 4. กฎเทคนิคสำหรับ TTS, ซับไตเติล และสไตล์ภาพ ===
+- เขียนภาษาพูดคนไทยจริง ลื่นหู อ่านออกเสียงเป็นธรรมชาติ
+- บังคับใส่แท็ก [pause] คั่นทุกๆ 1 วรรคสั้น (18-36 ตัวอักษร) เพื่อให้ซับไตเติลเปลี่ยนตรงคำพูดเป๊ะ
+- ห้ามใส่อีโมจิหรือสัญลักษณ์แปลกๆ ในช่อง text (ใช้ได้แค่ ... ? ! -)
+- ทุกซีนต้องมีคีย์ "bg_prompt" เป็นภาษาอังกฤษ (ห้ามขาด!) โดยใช้โทนภาพ: "{style_hint}"
+- ซีน 4 ต้องมี "video_prompt" ภาษาอังกฤษแนว Cinematic 9:16
+
+คืนค่าเป็น JSON เท่านั้น:
+{{
+  "episode_code": "{ep.get('code', 'EP-01')}",
+  "title": "ชื่อตอนสั้นๆ น่าคลิก",
+  "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
+  "disclaimer": "",
+  "continuity_summary": "สรุป 1 ประโยคสั้นๆ สำหรับบันทึกเชื่อมตอนถัดไป",
+  "hashtags": "#ธรรมใกล้ใจ ...",
+  "scenes": [
+    {{
+      "id": 1,
+      "type": "puppet_25d",
+      "speaker": "friend",
+      "speaker_name": "ชื่อป้ายตัวละคร",
+      "voice_preset": "friend_excited",
+      "side": "left",
+      "mood": "shock",
+      "text": "บทพูดธรรมชาติ [pause] แบ่งวรรคชัดเจน",
+      "caption_pop": "หัวข้อบนจอสั้นๆ ไม่เกิน 28 ตัวอักษร",
+      "bullet_card": [],
+      "bg_prompt": "English background scene matching the requested style, no people, no text, vertical 9:16",
+      "video_prompt": ""
+    }}
+  ]
+}}"""
+
+
+def call_llm_for_script(full_prompt: str) -> dict:
     keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
     if not keys:
         print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
         return PILOT_TON_SCRIPT
 
-    direct_guide = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
-หน้าที่ของคุณคือทำตามคำสั่ง/พรอมพ์โดยตรงของผู้ใช้ด้านล่างนี้ แล้วแปลงเป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 5-6 ซีน (45-55 วินาที)
-
-=== พรอมพ์จากผู้ใช้ ===
-{user_prompt}
-=====================
-
-กฎสำคัญ:
-1. เขียนเป็นภาษาพูดคนไทยที่เป็นธรรมชาติจริงๆ ไม่เทศน์ ไม่ขู่
-2. บังคับใส่ [pause] คั่นทุกๆ 1 วรรคสั้น (18-36 ตัวอักษร) เพื่อให้ซับไตเติลเปลี่ยนตรงคำพูดเป๊ะ
-3. ห้ามใส่อีโมจิหรือสัญลักษณ์แปลกๆ ในช่อง text
-4. speaker มี 3 ร่าง: "friend" (ซ้าย), "ton" (ขวา), "narrator" (กลาง/ซ้าย ใส่แว่น) ตั้งชื่อบนป้ายเองได้ใน speaker_name
-5. ซีนพีค 1 ซีนตั้ง type="hero_video", side="none" พร้อม video_prompt ภาษาอังกฤษ
-6. ซีนหลักธรรมใส่ bullet_card 3-4 ข้อ + sutta_ref อ้างอิงพระไตรปิฎกจริง (ห้ามนำวินัยพระเป็นข้อห้ามฆราวาส)
-7. ทุกซีนต้องมีคีย์ "bg_prompt" ภาษาอังกฤษ (ห้ามขาด!) ลงท้ายด้วย "no people, no text, vertical 9:16"
-
-คืนค่าเป็น JSON เท่านั้น:
-{{
-  "episode_code": "DH-PROMPT",
-  "title": "...",
-  "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
-  "disclaimer": "",
-  "hashtags": "#ธรรมใกล้ใจ ...",
-  "scenes": [
-    {{"id":1,"type":"puppet_25d","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"left","mood":"shock","text":"... [pause] ...","caption_pop":"...","bullet_card":[],"bg_prompt":"... no people, no text, vertical 9:16","video_prompt":""}}
-  ]
-}}"""
-
-    for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
+    for mdl in ("gemini-4-hydrogen", "gemini-2.5-flash", "gemini-flash-latest"):
         for key in keys:
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
                 r = requests.post(
                     url,
                     json={
-                        "contents": [{"parts": [{"text": direct_guide}]}],
+                        "contents": [{"parts": [{"text": full_prompt}]}],
                         "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
                     },
                     timeout=55,
@@ -390,10 +479,10 @@ def call_llm_for_script(user_prompt: str) -> dict:
                     raw = re.sub(r"\s*```$", "", raw)
                     data = json.loads(raw)
                     if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 2:
-                        print(f"🧠 AI เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
+                        print(f"🧠 [{mdl}] เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
                         return data
             except Exception as e:
-                print(f"⚠️ LLM ({mdl}) error: {str(e)[:120]}", flush=True)
+                print(f"⚠️ LLM ({mdl}) retry: {str(e)[:120]}", flush=True)
     print("⚠️ เรียก AI แต่งบทไม่ผ่าน -> สลับใช้ตอน Pilot แทน", flush=True)
     return PILOT_TON_SCRIPT
 
@@ -548,14 +637,26 @@ def _tts_elevenlabs_chunk(text: str, speaker_key: str, out_wav: Path):
     mp3_path.unlink(missing_ok=True)
 
 
-def synthesize_scene_voice(scene: dict, out_wav: Path):
-    text = str(scene.get("text") or scene.get("caption_pop") or "ธรรมใกล้ใจ")
+def resolve_scene_voice_preset(scene: dict) -> str:
+    vt = VOICE_TONE.upper()
+    if "DOCUMENTARY_WARM" in vt:
+        return "narrator_warm"
+    if "CALM_FEMALE" in vt:
+        return "narrator_female_calm"
+    if "DRAMATIC_DEEP" in vt:
+        return "narrator_dramatic"
     speaker_key = scene.get("speaker", "narrator")
-    preset_key = scene.get("voice_preset") or (
+    return scene.get("voice_preset") or (
         "friend_excited" if speaker_key == "friend" else
         "ton_smug" if speaker_key == "ton" else
         ("narrator_dramatic" if scene.get("mood") == "sad" else "narrator_warm")
     )
+
+
+def synthesize_scene_voice(scene: dict, out_wav: Path):
+    text = str(scene.get("text") or scene.get("caption_pop") or "ธรรมใกล้ใจ")
+    speaker_key = scene.get("speaker", "narrator")
+    preset_key = resolve_scene_voice_preset(scene)
     gem_keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
 
     if TTS_ENGINE == "GEMINI_FREE_TTS" and gem_keys:
@@ -731,8 +832,10 @@ def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
 
 
 def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
-    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN" and prompt:
-        q = requests.utils.quote(prompt)
+    style_suffix = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
+    full_bg_prompt = prompt if ("9:16" in prompt and "no text" in prompt) else f"{prompt}, {style_suffix}"
+    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN" and full_bg_prompt:
+        q = requests.utils.quote(full_bg_prompt)
         urls = [
             f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
             f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
@@ -1200,15 +1303,23 @@ def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
 
-    direct_json = try_parse_direct_json(DIRECT_PROMPT)
-    if direct_json:
-        script = direct_json
-    elif DIRECT_PROMPT:
-        script = call_llm_for_script(DIRECT_PROMPT)
+    gas_data = None
+    is_code_or_kw = (EP_QUERY.upper() in ("", "LATEST", "LAST", "NEXT", "AUTO")) or bool(re.match(r"^[A-Za-z0-9_-]{2,28}$", EP_QUERY))
+
+    if is_code_or_kw and DHARMA_GAS_URL:
+        gas_data = fetch_idea_from_gas(EP_QUERY)
+        script = call_llm_for_script(build_prompt_from_sheet_idea(gas_data))
+    elif EP_QUERY and not is_code_or_kw:
+        fake_gas = {"auto_format": "drama_duo", "episode": {"code": "DIRECT", "idea": EP_QUERY, "style": "ละครเพื่อนคุย"}}
+        script = call_llm_for_script(build_prompt_from_sheet_idea(fake_gas))
     else:
         script = PILOT_TON_SCRIPT
 
-    print(f"🪷 Dharma Studio V3.0 | {script.get('title', 'ธรรมใกล้ใจ')} | Preset={PRESET} ({TTS_ENGINE}/{VIDEO_ENGINE})", flush=True)
+    print(
+        f"🪷 Dharma Studio V3.1 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE}) | Hero={VIDEO_ENGINE}",
+        flush=True,
+    )
 
     fonts = {
         "brand": find_thai_font(22),
@@ -1229,7 +1340,7 @@ def main():
             sc.get("bg_prompt")
             or sc.get("video_prompt")
             or sc.get("image_prompt")
-            or "warm cozy Thai 2D anime illustration background, soft bokeh, no people, no text, vertical 9:16"
+            or "warm cozy Thai neighborhood scene"
         )
         wav_path = work_dir / f"voice_{sid:02d}.wav"
         bg_path = work_dir / f"bg_{sid:02d}.png"
@@ -1256,7 +1367,7 @@ def main():
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
-    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v3")).lower() or "v3"
+    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v31")).lower() or "v31"
     final_mp4 = Path(f"dharma_{safe_code}.mp4")
     subprocess.run(
         [
@@ -1270,16 +1381,19 @@ def main():
         check=True,
     )
 
+    if gas_data:
+        mark_done_in_gas(gas_data, script)
+
     disc = f"\n⚠️ {script['disclaimer']}" if script.get("disclaimer") else ""
     caption = (
         f"🪷 [{script.get('episode_code', '')}] {script.get('title', 'ธรรมใกล้ใจ')}\n\n"
         f"📖 อ้างอิง: {script.get('sutta_ref', '')}{disc}\n"
-        f"⚙️ โหมด: {PRESET}\n\n"
+        f"🎨 สไตล์: {VISUAL_STYLE} | 🎙️ เสียง: {VOICE_TONE}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
