@@ -1,10 +1,10 @@
-name: Dharma Hybrid Factory (2.5D ปากมุบมิบ + Paid TTS & Hero Video -> Telegram)
+name: Dharma Hybrid Factory V2.0 (2.5D คมเนียน + บทพูดเว้นจังหวะ + Gemini/Edge Wave TTS -> Telegram)
 
 on:
   workflow_dispatch:
     inputs:
       dharma_mode:
-        description: 'เลือกตอนที่จะผลิต (PILOT_TON_GAMBLING = ตอนไอ่ต้นถูกหวย / AI_SCRIPT = แต่งบทใหม่จากหัวข้อ)'
+        description: 'เลือกตอนที่จะผลิต (PILOT_TON_GAMBLING = ตอนไอ่ต้นพูดธรรมชาติ / AI_SCRIPT = แต่งบทใหม่)'
         type: choice
         default: 'PILOT_TON_GAMBLING'
         options:
@@ -15,15 +15,16 @@ on:
         required: false
         default: ''
       tts_engine:
-        description: 'ระบบเสียงพากย์ (EDGE_DEMO = ทดสอบฟรี / BOTNOI = เสียงไทยเสียเงิน / ELEVENLABS = สารคดีเสียเงิน)'
+        description: 'ระบบเสียงพากย์ (-14 LUFS)'
         type: choice
-        default: 'EDGE_DEMO'
+        default: 'GEMINI_FREE_TTS'
         options:
-          - 'EDGE_DEMO'
+          - 'GEMINI_FREE_TTS'
+          - 'EDGE_WAVE'
           - 'BOTNOI'
           - 'ELEVENLABS'
       video_engine:
-        description: 'ระบบวิดีโอ Hero Shot เสียเงิน (1 ช็อตพีคต่อคลิป)'
+        description: 'วิดีโอ Hero Shot เสียเงิน (1 ช็อตพีคต่อคลิป)'
         type: choice
         default: 'OFF_25D_ONLY'
         options:
@@ -31,12 +32,12 @@ on:
           - 'FAL_MINIMAX'
           - 'KIE_VEO_LITE'
       image_engine:
-        description: 'ระบบฉากพื้นหลัง (Hybrid ตัวฟรี)'
+        description: 'ฉากหลังฟรี (ไม่ใช้ Gemini Image API)'
         type: choice
-        default: 'FREE_POLLINATIONS'
+        default: 'FREE_POLLINATIONS_CLEAN'
         options:
-          - 'FREE_POLLINATIONS'
-          - 'GRADIENT_ONLY'
+          - 'FREE_POLLINATIONS_CLEAN'
+          - 'PROCEDURAL_CINEMATIC'
       telegram_target:
         description: 'กลุ่ม Telegram ปลายทาง'
         type: choice
@@ -58,19 +59,23 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg, Thai Fonts & Python Deps
+      - name: Install FFmpeg, Full Thai+Latin Fonts (Zero □□□) & Python Deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-tlwg-garuda fonts-tlwg-loma
-          pip install pillow numpy requests edge-tts
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-loma fonts-tlwg-garuda fonts-tlwg-waree
+          mkdir -p _fonts
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Bold.ttf" -o _fonts/Sarabun-Bold.ttf || true
+          pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Hybrid 9:16 Video
+      - name: Generate Dharma Hybrid V2.0 9:16 Video
         env:
           DHARMA_MODE: "${{ github.event.inputs.dharma_mode || 'PILOT_TON_GAMBLING' }}"
           CUSTOM_TOPIC: "${{ github.event.inputs.custom_topic || '' }}"
-          TTS_ENGINE: "${{ github.event.inputs.tts_engine || 'EDGE_DEMO' }}"
+          TTS_ENGINE: "${{ github.event.inputs.tts_engine || 'GEMINI_FREE_TTS' }}"
           VIDEO_ENGINE: "${{ github.event.inputs.video_engine || 'OFF_25D_ONLY' }}"
-          IMAGE_ENGINE: "${{ github.event.inputs.image_engine || 'FREE_POLLINATIONS' }}"
+          IMAGE_ENGINE: "${{ github.event.inputs.image_engine || 'FREE_POLLINATIONS_CLEAN' }}"
+          GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
           BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -78,7 +83,7 @@ jobs:
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
         run: python scripts/dharma_hybrid_engine.py
 
-      - name: Send Dharma Hybrid MP4 to Telegram
+      - name: Send Dharma Hybrid V2.0 MP4 to Telegram
         env:
           VIDEO_FILE: "${{ env.DHARMA_MP4 }}"
           CUSTOM_CAPTION: "${{ env.DHARMA_CAPTION }}"

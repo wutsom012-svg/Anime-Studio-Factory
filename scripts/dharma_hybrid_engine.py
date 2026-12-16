@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import math
 import os
@@ -14,12 +15,16 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ==============================================================================
-# DHARMA HYBRID FACTORY V1.0 — "ธรรมใกล้ใจ"
-#   Layer 1 (Free): 9:16 Stylized Backgrounds + Ken Burns Parallax
-#   Layer 2 (Code): 2.5D Die-Cut Pop-Out Puppets (White Outline + Shadow)
-#                   Slide Left/Right/Center + Audio-Reactive Mouth Flapping
-#   Layer 3 (Paid): 1 Cinematic Hero Video Shot (fal.ai / Kie.ai)
-#   Voice   (Paid): Botnoi Voice API / ElevenLabs API (+ Edge-TTS Demo fallback)
+# DHARMA HYBRID FACTORY V2.0 — "ธรรมใกล้ใจ"
+#   - Natural Spoken Thai Script + Real Audio Pauses ([pause])
+#   - TTS Engines:
+#       1) GEMINI_FREE_TTS: gemini-3.8-flash-tts (v1beta + SpeechMetadata + -14 LUFS)
+#       2) EDGE_WAVE: 5 Character Wave Presets + FFmpeg EQ/Compressor + -14 LUFS
+#       3) BOTNOI / ELEVENLABS (Paid API)
+#   - Fonts: Kanit / Sarabun / TLWG (100% Thai + Latin + Digits + Punctuation, ZERO □□□)
+#   - Backgrounds: FREE_POLLINATIONS_CLEAN (watermark-cropped + retry) or PROCEDURAL_CINEMATIC
+#                  (NEVER uses Gemini Image API)
+#   - 2.5D Characters: 2x Supersampled Anti-Aliased + Cel Shading + Blinking + Smooth Tilt + Mouth Flap
 # ==============================================================================
 
 W, H = 720, 1280
@@ -28,32 +33,93 @@ SR = 24000
 
 MODE = str(os.getenv("DHARMA_MODE", "PILOT_TON_GAMBLING") or "PILOT_TON_GAMBLING").strip().upper()
 CUSTOM_TOPIC = str(os.getenv("CUSTOM_TOPIC", "") or "").strip()
-TTS_ENGINE = str(os.getenv("TTS_ENGINE", "EDGE_DEMO") or "EDGE_DEMO").strip().upper()
+TTS_ENGINE = str(os.getenv("TTS_ENGINE", "GEMINI_FREE_TTS") or "GEMINI_FREE_TTS").strip().upper()
 VIDEO_ENGINE = str(os.getenv("VIDEO_ENGINE", "OFF_25D_ONLY") or "OFF_25D_ONLY").strip().upper()
-IMAGE_ENGINE = str(os.getenv("IMAGE_ENGINE", "FREE_POLLINATIONS") or "FREE_POLLINATIONS").strip().upper()
+IMAGE_ENGINE = str(os.getenv("IMAGE_ENGINE", "FREE_POLLINATIONS_CLEAN") or "FREE_POLLINATIONS_CLEAN").strip().upper()
 
-# Dedicated Paid Secrets (แยกจากคีย์ฟรีเดิม 100%)
+# API Keys
 DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_API_KEY", "") or "").strip()
+GEMINI_FREE_KEYS_RAW = str(os.getenv("GEMINI_FREE_KEYS", "") or "").strip()
 BOTNOI_TOKEN = str(os.getenv("BOTNOI_TOKEN", "") or "").strip()
 ELEVENLABS_KEY = str(os.getenv("ELEVENLABS_API_KEY", "") or "").strip()
 FAL_KEY = str(os.getenv("FAL_KEY", "") or "").strip()
 KIE_API_KEY = str(os.getenv("KIE_API_KEY", "") or "").strip()
 
-# Speaker ID mapping (ปรับเปลี่ยน ID นักพากย์ได้ตามชอบ)
+# ==============================================================================
+# AUDIO PRESETS: 5 EDGE_WAVE PRESETS + GEMINI 3.8 FLASH TTS PRESETS (-14 LUFS)
+# ==============================================================================
+LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1:LRA=11"
+
+EDGE_WAVE_PRESETS = {
+    "friend_excited": {
+        "voice": "th-TH-PremwadeeNeural",
+        "rate": "+11%",
+        "pitch": "+7Hz",
+        "volume": "+5%",
+        "ffmpeg_fx": f"highpass=f=100,equalizer=f=3000:width_type=o:width=1.5:g=2.5,acompressor=threshold=-18dB:ratio=3,{LOUDNORM_FILTER}",
+    },
+    "ton_smug": {
+        "voice": "th-TH-NiwatNeural",
+        "rate": "+9%",
+        "pitch": "+4Hz",
+        "volume": "+7%",
+        "ffmpeg_fx": f"highpass=f=90,equalizer=f=220:width_type=o:width=1.2:g=2,equalizer=f=3500:width_type=o:width=1.5:g=3,acompressor=threshold=-16dB:ratio=4,{LOUDNORM_FILTER}",
+    },
+    "narrator_warm": {
+        "voice": "th-TH-NiwatNeural",
+        "rate": "-4%",
+        "pitch": "-8Hz",
+        "volume": "+0%",
+        "ffmpeg_fx": f"highpass=f=75,equalizer=f=160:width_type=o:width=1.5:g=3.5,equalizer=f=4500:width_type=o:width=2:g=-1.5,acompressor=threshold=-20dB:ratio=2.5,{LOUDNORM_FILTER}",
+    },
+    "narrator_dramatic": {
+        "voice": "th-TH-NiwatNeural",
+        "rate": "-9%",
+        "pitch": "-13Hz",
+        "volume": "+0%",
+        "ffmpeg_fx": f"highpass=f=70,equalizer=f=140:width_type=o:width=1.5:g=4,aecho=0.8:0.88:32:0.16,{LOUDNORM_FILTER}",
+    },
+    "narrator_female_calm": {
+        "voice": "th-TH-AcharaNeural",
+        "rate": "-5%",
+        "pitch": "-4Hz",
+        "volume": "+0%",
+        "ffmpeg_fx": f"highpass=f=90,equalizer=f=200:width_type=o:width=1.5:g=2.5,acompressor=threshold=-20dB:ratio=2.5,{LOUDNORM_FILTER}",
+    },
+}
+
+GEMINI_TTS_PRESETS = {
+    "friend_excited": {
+        "voice": "Puck",
+        "style": "curious, surprised, casual natural Thai friend chatting energetically",
+    },
+    "ton_smug": {
+        "voice": "Fenrir",
+        "style": "smug, boastful, slightly cocky and confident Thai young man flexing",
+    },
+    "narrator_warm": {
+        "voice": "Charon",
+        "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy",
+    },
+    "narrator_dramatic": {
+        "voice": "Enceladus",
+        "style": "soft, somber, reflective, slightly slower emotional Thai narration",
+    },
+    "narrator_female_calm": {
+        "voice": "Aoede",
+        "style": "gentle, warm, reassuring Thai narrator with natural pauses",
+    },
+}
+
 BOTNOI_SPEAKERS = {
-    "friend": os.getenv("BOTNOI_VOICE_FRIEND", "1"),     # เพื่อนขี้สงสัย
-    "ton": os.getenv("BOTNOI_VOICE_TON", "8"),           # ไอ่ต้นอวดรวย
-    "narrator": os.getenv("BOTNOI_VOICE_NARRATOR", "2"), # ผู้เล่าเรื่องธรรมใกล้ใจ
+    "friend": os.getenv("BOTNOI_VOICE_FRIEND", "1"),
+    "ton": os.getenv("BOTNOI_VOICE_TON", "8"),
+    "narrator": os.getenv("BOTNOI_VOICE_NARRATOR", "2"),
 }
 ELEVENLABS_VOICES = {
     "friend": os.getenv("EL_VOICE_FRIEND", "TX3LPaxmHKxFdv7VOQHJ"),
     "ton": os.getenv("EL_VOICE_TON", "pNInz6obpgDQGcFmaJgB"),
     "narrator": os.getenv("EL_VOICE_NARRATOR", "EXAVITQu4vr4xnSDxMaL"),
-}
-EDGE_DEMO_VOICES = {
-    "friend": "th-TH-PremwadeeNeural",
-    "ton": "th-TH-NiwatNeural",
-    "narrator": "th-TH-NiwatNeural",
 }
 
 CHAR_META = {
@@ -61,97 +127,113 @@ CHAR_META = {
         "label": "เพื่อนบ้าน",
         "accent": (56, 189, 248),
         "shirt": (37, 99, 235),
-        "skin": (253, 217, 181),
+        "shirt_dark": (29, 78, 216),
+        "skin": (253, 219, 188),
+        "skin_shadow": (235, 188, 152),
         "hair": (30, 41, 59),
+        "hair_hi": (71, 85, 105),
     },
     "ton": {
         "label": "ไอ่ต้น",
         "accent": (251, 191, 36),
-        "shirt": (217, 119, 6),
-        "skin": (245, 200, 160),
+        "shirt": (180, 83, 9),
+        "shirt_dark": (146, 64, 14),
+        "skin": (244, 198, 162),
+        "skin_shadow": (222, 168, 130),
         "hair": (24, 24, 27),
+        "hair_hi": (63, 63, 70),
     },
     "narrator": {
         "label": "ธรรมใกล้ใจ",
         "accent": (52, 211, 153),
         "shirt": (15, 118, 110),
-        "skin": (252, 224, 196),
+        "shirt_dark": (17, 94, 89),
+        "skin": (252, 224, 198),
+        "skin_shadow": (232, 194, 162),
         "hair": (41, 37, 36),
+        "hair_hi": (87, 83, 78),
     },
 }
 
+# บท Pilot ปรับเป็น "ภาษาพูดจริงๆ" พร้อมแท็กเว้นจังหวะหายใจ [pause]
 PILOT_TON_SCRIPT = {
-    "episode_code": "PILOT-01",
+    "episode_code": "PILOT-V2",
     "title": "เฮ้ย! ไอ่ต้นถูกหวยมาเหรอวะ?",
-    "sutta_ref": "สิงคาลกสูตร • ทีฆนิกาย ปาฏิกวรรค เล่ม 11 (DN 31)",
+    "sutta_ref": "สิงคาลกสูตร - ทีฆนิกาย เล่ม 11 (DN 31)",
     "hashtags": "#ธรรมใกล้ใจ #สิงคาลกสูตร #อบายมุข6 #เตือนสติ #ธรรมะใกล้ตัว",
     "scenes": [
         {
             "id": 1,
             "type": "puppet_25d",
             "speaker": "friend",
+            "voice_preset": "friend_excited",
             "side": "left",
             "mood": "shock",
-            "text": "เฮ้ย! ไอ่ต้นมันถูกหวยมาเหรอวะ วันก่อนยังบ่นไม่มีตังค์ วันนี้ถอยรถใหม่ ใส่ทองเส้นเบ้อเร่อเลย!",
+            "text": "เฮ้ย... ไอ่ต้น! [pause] มึงถูกหวยมาเหรอวะ? [pause] อาทิตย์ก่อนยังบ่นไม่มีตังค์อยู่เลย [pause] วันนี้ถอยรถใหม่ ใส่ทองเส้นเบ้อเร่อ!",
             "caption_pop": "ถูกหวย... หรืออะไรกันแน่?",
-            "bg_prompt": "warm cozy Thai suburban village street afternoon golden hour, 2D anime illustration background, soft bokeh depth of field, no people, no text, 9:16 vertical",
+            "bg_prompt": "warm cozy Thai suburban neighborhood street at golden hour sunset, clean 2D anime background art, soft bokeh, no people, no text, vertical 9:16",
         },
         {
             "id": 2,
             "type": "puppet_25d",
             "speaker": "ton",
+            "voice_preset": "ton_smug",
             "side": "right",
             "mood": "smug",
-            "text": "ระดับนี้ไม่พึ่งดวงหรอกเพื่อน กดมือถือไม่กี่นาทีเงินก็เด้งเข้าบัญชีแล้ว ใครจะมัวทำงานงกๆ ล่ะ!",
+            "text": "โธ่... ระดับกูไม่พึ่งดวงหรอกเพื่อน [pause] กดมือถือไม่กี่ที เงินก็เด้งเข้าบัญชีแล้ว [pause] ใครจะมัวมานั่งทำงานงกๆ เหมือนมึงล่ะ!",
             "caption_pop": "อวดรวย... แต่เบื้องหลังคือ?",
-            "bg_prompt": "modern Thai cafe wooden table with iced coffee and luxury car keys blurred background, warm sunset light, 2D illustration, no people, no text, 9:16 vertical",
+            "bg_prompt": "trendy Thai cafe wooden table with iced coffee and car keys in soft warm sunlight bokeh, clean 2D anime illustration background, no people, no text, vertical 9:16",
         },
         {
             "id": 3,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "voice_preset": "narrator_warm",
             "side": "center",
             "mood": "calm",
-            "text": "หลายคนเห็นแค่เปลือกที่ดูรวยเร็ว แต่ความจริงเบื้องหลังเงินก้อนนั้น ไม่ใช่โชคลาภครับ แต่มันคือเงินหมุนจากการพนัน",
+            "text": "หลายคนเห็นแค่เปลือก... ที่ดูเหมือนรวยเร็ว [pause] แต่เอาเข้าจริง เงินก้อนนั้นไม่ใช่โชคลาภหรอกครับ [pause] แต่มันคือเงินหมุน... จากการพนัน",
             "caption_pop": "เงินไว = กับดักที่แพงที่สุด",
-            "bg_prompt": "dramatic dark moody navy room with glowing red falling graph lines and faint phone screen light, stylized 2D illustration, no people, no text, 9:16 vertical",
+            "bg_prompt": "moody dark navy room interior with soft glowing red falling chart reflection on desk, atmospheric 2D anime background art, no people, no text, vertical 9:16",
         },
         {
             "id": 4,
             "type": "hero_video",
             "speaker": "narrator",
+            "voice_preset": "narrator_dramatic",
             "side": "none",
             "mood": "sad",
-            "text": "พอเสียหนักเข้า จากคนเคยอวดรวย ก็กลายเป็นคนนอนไม่หลับ เงินเก็บหายวับ หนี้ท่วมหัว ญาติพี่น้องเริ่มถอยห่าง",
+            "text": "พอเริ่มเสียหนักเข้า... [pause] จากคนที่เคยอวดรวย ก็กลายเป็นคนนอนไม่หลับ [pause] เงินเก็บหายวับ หนี้ท่วมหัว [pause] แม้แต่คนใกล้ตัว... ก็เริ่มถอยห่าง",
             "caption_pop": "ตอนได้เงียบ... ตอนหมดตัวไม่เหลือใคร",
-            "bg_prompt": "cinematic anime scene, stressed young Thai man sitting alone in dark bedroom at night, cold blue smartphone screen lighting his worried face, rain pouring on window, unpaid bills on desk, 9:16 vertical",
-            "video_prompt": "Slow cinematic camera push-in on a stressed young Thai man sitting alone in a dark bedroom at night, cold blue smartphone light illuminating his worried face, heavy rain streaming down the window behind him, atmospheric moody anime cinematography, vertical 9:16",
+            "bg_prompt": "cinematic anime scene, stressed young man silhouette sitting alone in dark bedroom at night, cold blue phone light, heavy rain on window, moody lighting, no text, vertical 9:16",
+            "video_prompt": "Slow cinematic camera push-in on a stressed young Thai man sitting alone in a dark bedroom at night, cold blue smartphone light on his face, rain pouring down the window behind him, atmospheric 2D cinematic anime style, vertical 9:16",
         },
         {
             "id": 5,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "voice_preset": "narrator_warm",
             "side": "left",
             "mood": "teach",
-            "text": "พระพุทธเจ้าตรัสเตือนเรื่องโทษของการพนันไว้ในสิงคาลกสูตรชัดเจนเลยครับ ชนะก็ก่อเวร แพ้ก็เสียดาย ทรัพย์สินเสื่อมลง แถมพูดอะไรใครก็ไม่เชื่อถือ",
+            "text": "พระพุทธเจ้าตรัสเตือนโทษของการพนันไว้ใน สิงคาลกสูตร ชัดเจนเลยครับ [pause] ชนะ... ก็ก่อเวร แพ้... ก็เสียดาย [pause] ทรัพย์สินเสื่อมหาย แถมพูดอะไรใครก็ไม่เชื่อถือ",
             "caption_pop": "โทษของการพนัน (สิงคาลกสูตร)",
             "bullet_card": [
-                "1. ชนะย่อมก่อเวร • แพ้ย่อมเสียดาย",
+                "1. ชนะย่อมก่อเวร - แพ้ย่อมเสียดาย",
                 "2. ทรัพย์สินเสื่อมหายเห็นทันตา",
                 "3. คำพูดขาดความน่าเชื่อถือ",
                 "4. มิตรสหายและคนรอบข้างถอยห่าง",
             ],
-            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with soft morning sunbeams and lotus shadow, calm cream and teal palette, 2D illustration background, no people, no text, 9:16 vertical",
+            "bg_prompt": "peaceful warm minimalist wooden Thai temple study room with gentle morning sunlight beams and soft cream tones, 2D anime background art, no people, no text, vertical 9:16",
         },
         {
             "id": 6,
             "type": "puppet_25d",
             "speaker": "narrator",
+            "voice_preset": "narrator_warm",
             "side": "center",
             "mood": "warm",
-            "text": "เงินที่ได้มาง่ายเกินจริง มักแลกด้วยความสบายใจที่หายไปทั้งชีวิต วันนี้ถ้าเห็นใครอวดรวยแปลกๆ ลองตั้งสติดูให้ลึกนะครับ ฝากกดติดตามธรรมใกล้ใจไว้ด้วยนะ",
+            "text": "จำไว้นะครับ... [pause] เงินที่ได้มาง่ายเกินจริง มักแลกด้วยความสบายใจที่หายไปทั้งชีวิต [pause] วันนี้ถ้าเห็นใครอวดรวยแปลกๆ ลองตั้งสติดูให้ลึก [pause] แล้วฝากกดติดตาม ธรรมใกล้ใจ ไว้ด้วยนะครับ",
             "caption_pop": "เงินง่ายเกินจริง แลกด้วยความสบายใจทั้งชีวิต",
-            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with soft glowing lotus silhouette, warm cream and gold watercolor illustration, no people, no text, 9:16 vertical",
+            "bg_prompt": "serene golden sunrise over misty northern Thailand mountains with soft glowing lotus silhouette, warm cream and gold 2D watercolor illustration, no people, no text, vertical 9:16",
         },
     ],
 }
@@ -164,8 +246,11 @@ def write_gh_env_multiline(k: str, v: str):
             f.write(f"{k}<<__GH_EOF__\n{v}\n__GH_EOF__\n")
 
 
+def parse_api_keys(raw: str):
+    return [k.strip() for k in re.split(r"[\s,;]+", raw or "") if len(k.strip()) > 12]
+
+
 def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
-    """Safe RGBA compositing that supports negative/off-screen coordinates cleanly."""
     bw, bh = base.size
     fw, fh = fg.size
     x0, y0 = max(0, x), max(0, y)
@@ -176,155 +261,312 @@ def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
     base.alpha_composite(crop_fg, (x0, y0))
 
 
+def sanitize_display_text(text: str) -> str:
+    """ล้างแท็ก [pause] และแปลงสัญลักษณ์พิเศษ เพื่อกันกล่อง □□□ 100%"""
+    t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", text, flags=re.IGNORECASE)
+    t = t.replace("•", "-").replace("—", "-").replace("–", "-").replace("…", "...")
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
 def find_thai_font(size: int):
+    """ใช้ฟอนต์ที่มีครบทั้งไทย อังกฤษ ตัวเลข และเครื่องหมาย (ไม่ใช้ NotoSansThai เดี่ยวๆ)"""
     candidates = [
-        "/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf",
-        "/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf",
+        "_fonts/Kanit-Bold.ttf",
+        "_fonts/Sarabun-Bold.ttf",
+        "_fonts/Prompt-Bold.ttf",
         "/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf",
+        "/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf",
+        "/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf",
         "/usr/share/fonts/truetype/tlwg/Kinnari-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     ]
     for p in candidates:
-        if Path(p).exists():
-            return ImageFont.truetype(p, size)
+        if Path(p).exists() and Path(p).stat().st_size > 20000:
+            try:
+                f = ImageFont.truetype(p, size)
+                if f.getbbox("ก1?!") is not None:
+                    return f
+            except Exception:
+                continue
     return ImageFont.load_default()
 
 
 # ------------------------------------------------------------------------------
-# 1. PAID LLM SCRIPT GENERATOR (สำหรับโหมด AI_SCRIPT)
+# 1. AI SCRIPT GENERATOR — บทพูดธรรมชาติ + เว้นจังหวะ [pause] อัตโนมัติ
 # ------------------------------------------------------------------------------
-def generate_script_with_paid_llm(topic: str) -> dict:
-    if not DHARMA_LLM_KEY:
-        print("⚠️ ยังไม่ได้ใส่ DHARMA_LLM_API_KEY -> ใช้สคริปต์ Pilot แทน", flush=True)
+def generate_script_with_llm(topic: str) -> dict:
+    keys = parse_api_keys(DHARMA_LLM_KEY) or parse_api_keys(GEMINI_FREE_KEYS_RAW)
+    if not keys:
+        print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
         return PILOT_TON_SCRIPT
 
-    prompt = f"""You are the head scriptwriter for the Thai Dharma channel "ธรรมใกล้ใจ".
-Create a 6-scene vertical 9:16 short script (~45-55 sec) in relatable Thai storytelling style (ละครสั้นสะท้อนสังคม ภาษาเพื่อนคุย ไม่เทศน์).
-Topic: {topic}
-Rules:
-- Scenes 1-2: Punchy hook dialogue between "friend" (side: left, mood: shock) and "ton" (side: right, mood: smug).
-- Scene 3: "narrator" (side: center, mood: calm) reveals the hidden reality/root cause.
-- Scene 4: type MUST be "hero_video" (cinematic emotional peak, speaker: "narrator", side: "none") with a rich English "video_prompt".
-- Scene 5: "narrator" (side: left, mood: teach) explains the exact Buddhist teaching from Tipitaka with accurate "sutta_ref" and 3-4 concise Thai items in "bullet_card". Never apply monastic Vinaya rules as lay prohibitions.
-- Scene 6: "narrator" (side: center, mood: warm) warm closing insight + gentle CTA to follow "ธรรมใกล้ใจ".
-Return ONLY valid JSON:
+    prompt = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
+โจทย์: เขียนบทคลิปสั้น 9:16 ความยาว 45-55 วินาที (6 ซีน) จากหัวข้อ: "{topic}"
+
+กฎเหล็กเรื่อง "บทพูดธรรมชาติและการเว้นจังหวะ" (สำคัญมาก):
+1. เขียนเป็น **ภาษาพูดคนไทยจริงๆ** ไม่ใช่ภาษาเขียนราชการหรือภาษาเทศน์แข็งๆ
+   - ตัวละคร friend (เพื่อนบ้าน): พูดจังหวะเร็ว ตื่นเต้น ขี้สงสัย ใช้คำอุทานธรรมชาติ เช่น "เฮ้ย...", "จริงดิ!", "เดี๋ยวนะ..."
+   - ตัวละคร ton (ตัวเอกสถานการณ์): พูดมีอินเนอร์ตามบทบาท (อวด/บ่น/เครียด) แบบคนคุยกันจริง
+   - ตัวละคร narrator (ธรรมใกล้ใจ): น้ำเสียงพี่ชาย/เพื่อนที่หวังดี อบอุ่น ตรงประเด็น ใช้ "เรา / นะครับ" ไม่สั่งสอน
+2. **บังคับใส่แท็ก [pause] ในช่อง "text"** เพื่อเว้นจังหวะหายใจ จังหวะหักมุม หรือจังหวะเน้นคำสำคัญ (ซีนละ 2-3 จุด เช่น "หลายคนเห็นแค่เปลือก... [pause] แต่ความจริงเบื้องหลังนั้น...")
+3. ใช้เครื่องหมายมาตรฐานเท่านั้น (- ... ? !) ห้ามใช้สัญลักษณ์แปลกๆ หรืออีโมจิในบทพูด
+4. โครงสร้าง 6 ซีน:
+   - ซีน 1: type="puppet_25d", speaker="friend", voice_preset="friend_excited", side="left", mood="shock"
+   - ซีน 2: type="puppet_25d", speaker="ton", voice_preset="ton_smug", side="right", mood="smug"
+   - ซีน 3: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="center", mood="calm"
+   - ซีน 4: type="hero_video", speaker="narrator", voice_preset="narrator_dramatic", side="none", mood="sad" (ใส่ video_prompt ภาษาอังกฤษแบบ cinematic)
+   - ซีน 5: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ อ้างอิงพระไตรปิฎกจริง ห้ามนำวินัยพระไปเหมารวมเป็นข้อห้ามฆราวาส)
+   - ซีน 6: type="puppet_25d", speaker="narrator", voice_preset="narrator_warm", side="center", mood="warm" (ข้อคิดคมๆ ปิดท้าย + ชวนติดตามธรรมใกล้ใจ)
+
+คืนค่าเป็น JSON เท่านั้น:
 {{
   "episode_code": "DH-AUTO",
   "title": "...",
-  "sutta_ref": "ชื่อพระสูตร • เล่ม/รหัส",
+  "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
   "hashtags": "#ธรรมใกล้ใจ ...",
   "scenes": [
-    {{"id":1,"type":"puppet_25d","speaker":"friend","side":"left","mood":"shock","text":"...","caption_pop":"...","bg_prompt":"..."}},
-    ...
+    {{"id":1,"type":"puppet_25d","speaker":"friend","voice_preset":"friend_excited","side":"left","mood":"shock","text":"...","caption_pop":"...","bg_prompt":"...no people, no text, vertical 9:16"}}
   ]
 }}"""
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={DHARMA_LLM_KEY}"
-    r = requests.post(
-        url,
-        json={
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"},
-        },
-        timeout=45,
-    )
-    r.raise_for_status()
-    raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-    raw = re.sub(r"^```(?:json)?\s*", "", raw)
-    raw = re.sub(r"\s*```$", "", raw)
-    return json.loads(raw)
+    for key in keys:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+            r = requests.post(
+                url,
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
+                },
+                timeout=45,
+            )
+            if r.status_code == 200:
+                raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                raw = re.sub(r"^```(?:json)?\s*", "", raw)
+                raw = re.sub(r"\s*```$", "", raw)
+                return json.loads(raw)
+        except Exception as e:
+            print(f"⚠️ LLM key error: {e}", flush=True)
+    return PILOT_TON_SCRIPT
 
 
 # ------------------------------------------------------------------------------
-# 2. PAID TTS ENGINE (Botnoi Voice / ElevenLabs) + Edge-TTS Demo Fallback
+# 2. AUDIO ENGINE: [pause] SPLITTING + GEMINI 3.8 FLASH TTS + EDGE_WAVE + -14 LUFS
 # ------------------------------------------------------------------------------
-def convert_to_mono_wav(in_path: Path, out_wav: Path):
+def make_silence_wav(dur_sec: float, out_wav: Path):
+    n = max(1, int(SR * dur_sec))
+    pcm = np.zeros(n, dtype=np.int16)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SR)
+        wf.writeframes(pcm.tobytes())
+
+
+def convert_master_wav(in_path: Path, out_wav: Path, extra_fx: str = None):
+    af = extra_fx if extra_fx else LOUDNORM_FILTER
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(in_path), "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", str(out_wav)],
+        [
+            "ffmpeg", "-y", "-v", "error", "-i", str(in_path),
+            "-af", af,
+            "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
         check=True,
     )
 
 
-def tts_botnoi(text: str, speaker_key: str, out_wav: Path):
+def concat_wavs(wav_list, out_wav: Path):
+    if len(wav_list) == 1:
+        Path(wav_list[0]).replace(out_wav)
+        return
+    lst = out_wav.with_suffix(".concat.txt")
+    lst.write_text("\n".join(f"file '{Path(p).resolve()}'" for p in wav_list), encoding="utf-8")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", str(out_wav)],
+        check=True,
+    )
+    lst.unlink(missing_ok=True)
+    for p in wav_list:
+        Path(p).unlink(missing_ok=True)
+
+
+def split_by_pauses(text: str):
+    """แยกบทพูดด้วยแท็ก [pause] -> ลิสต์ (chunk_text, pause_after_sec)"""
+    tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", text, flags=re.IGNORECASE)
+    chunks = []
+    for tok in tokens:
+        if not tok or not tok.strip():
+            continue
+        m = re.match(r"^\[pause(?::([0-9.]+))?\]$", tok.strip(), flags=re.IGNORECASE)
+        if m:
+            p_sec = float(m.group(1)) if m.group(1) else 0.36
+            if chunks:
+                chunks[-1] = (chunks[-1][0], max(chunks[-1][1], p_sec))
+        else:
+            clean = tok.replace("...", " ").strip()
+            if clean:
+                chunks.append((clean, 0.0))
+    return chunks or [(sanitize_display_text(text), 0.0)]
+
+
+def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: list) -> bool:
+    from google import genai
+    from google.genai import types
+
+    cfg = GEMINI_TTS_PRESETS.get(preset_key, GEMINI_TTS_PRESETS["narrator_warm"])
+    models = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+
+    for mdl in models:
+        for key in keys:
+            try:
+                client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+                resp = client.models.generate_content(
+                    model=mdl,
+                    contents=types.Content(
+                        parts=[
+                            types.Part(
+                                text=text,
+                                speech_metadata=types.SpeechMetadata(
+                                    speaker=preset_key,
+                                    style=cfg["style"],
+                                ),
+                            )
+                        ]
+                    ),
+                    config=types.GenerateContentConfig(
+                        response_modalities=["AUDIO"],
+                        speech_config=types.SpeechConfig(
+                            voice_config=types.VoiceConfig(
+                                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=cfg["voice"])
+                            )
+                        ),
+                    ),
+                )
+                for part in resp.candidates[0].content.parts:
+                    if part.inline_data and part.inline_data.data:
+                        raw = part.inline_data.data
+                        audio_bytes = base64.b64decode(raw) if isinstance(raw, str) else raw
+                        raw_wav = out_wav.with_suffix(".gemraw.wav")
+                        raw_wav.write_bytes(audio_bytes)
+                        convert_master_wav(raw_wav, out_wav, LOUDNORM_FILTER)
+                        raw_wav.unlink(missing_ok=True)
+                        return True
+            except Exception as e:
+                print(f"⚠️ Gemini TTS ({mdl}) retry: {str(e)[:120]}", flush=True)
+    return False
+
+
+async def _edge_save_wave(text: str, cfg: dict, mp3_path: Path):
+    import edge_tts
+    comm = edge_tts.Communicate(
+        text,
+        cfg["voice"],
+        rate=cfg["rate"],
+        pitch=cfg["pitch"],
+        volume=cfg["volume"],
+    )
+    await comm.save(str(mp3_path))
+
+
+def _tts_edge_wave_chunk(text: str, preset_key: str, out_wav: Path):
+    cfg = EDGE_WAVE_PRESETS.get(preset_key, EDGE_WAVE_PRESETS["narrator_warm"])
+    mp3_path = out_wav.with_suffix(".mp3")
+    asyncio.run(_edge_save_wave(text, cfg, mp3_path))
+    convert_master_wav(mp3_path, out_wav, cfg["ffmpeg_fx"])
+    mp3_path.unlink(missing_ok=True)
+
+
+def _tts_botnoi_chunk(text: str, speaker_key: str, out_wav: Path):
     assert BOTNOI_TOKEN, "Missing BOTNOI_TOKEN"
     spk_id = BOTNOI_SPEAKERS.get(speaker_key, "2")
-    url = "https://api-voice.botnoi.ai/openapi/v1/generate_audio"
-    headers = {"Botnoi-Token": BOTNOI_TOKEN, "Content-Type": "application/json"}
-    payload = {
-        "text": text,
-        "speaker": str(spk_id),
-        "volume": 1,
-        "speed": 1.05,
-        "type_media": "mp3",
-        "save_file": "true",
-        "language": "th",
-    }
-    r = requests.post(url, headers=headers, json=payload, timeout=45)
+    r = requests.post(
+        "https://api-voice.botnoi.ai/openapi/v1/generate_audio",
+        headers={"Botnoi-Token": BOTNOI_TOKEN, "Content-Type": "application/json"},
+        json={"text": text, "speaker": str(spk_id), "volume": 1, "speed": 1.03, "type_media": "mp3", "save_file": "true", "language": "th"},
+        timeout=45,
+    )
     r.raise_for_status()
     data = r.json()
     audio_url = data.get("audio_url") or data.get("data", {}).get("audio_url")
     if not audio_url:
-        raise RuntimeError(f"Botnoi returned no audio_url: {str(data)[:200]}")
+        raise RuntimeError(f"Botnoi no audio_url: {str(data)[:160]}")
     mp3_path = out_wav.with_suffix(".mp3")
-    ar = requests.get(audio_url, timeout=45)
-    ar.raise_for_status()
-    mp3_path.write_bytes(ar.content)
-    convert_to_mono_wav(mp3_path, out_wav)
+    mp3_path.write_bytes(requests.get(audio_url, timeout=45).content)
+    convert_master_wav(mp3_path, out_wav, LOUDNORM_FILTER)
     mp3_path.unlink(missing_ok=True)
 
 
-def tts_elevenlabs(text: str, speaker_key: str, out_wav: Path):
+def _tts_elevenlabs_chunk(text: str, speaker_key: str, out_wav: Path):
     assert ELEVENLABS_KEY, "Missing ELEVENLABS_API_KEY"
     vid = ELEVENLABS_VOICES.get(speaker_key, ELEVENLABS_VOICES["narrator"])
-    url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
-    headers = {"xi-api-key": ELEVENLABS_KEY, "Content-Type": "application/json", "Accept": "audio/mpeg"}
-    payload = {
-        "text": text,
-        "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"),
-        "voice_settings": {"stability": 0.48, "similarity_boost": 0.78, "style": 0.35},
-    }
-    r = requests.post(url, headers=headers, json=payload, timeout=60)
+    r = requests.post(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{vid}",
+        headers={"xi-api-key": ELEVENLABS_KEY, "Content-Type": "application/json", "Accept": "audio/mpeg"},
+        json={
+            "text": text,
+            "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"),
+            "voice_settings": {"stability": 0.48, "similarity_boost": 0.78, "style": 0.35},
+        },
+        timeout=60,
+    )
     r.raise_for_status()
     mp3_path = out_wav.with_suffix(".mp3")
     mp3_path.write_bytes(r.content)
-    convert_to_mono_wav(mp3_path, out_wav)
+    convert_master_wav(mp3_path, out_wav, LOUDNORM_FILTER)
     mp3_path.unlink(missing_ok=True)
 
 
-async def _edge_save(text: str, voice: str, rate: str, mp3_path: Path):
-    import edge_tts
-    comm = edge_tts.Communicate(text, voice, rate=rate)
-    await comm.save(str(mp3_path))
+def synthesize_scene_voice(scene: dict, out_wav: Path):
+    text = scene["text"]
+    speaker_key = scene.get("speaker", "narrator")
+    preset_key = scene.get("voice_preset") or (
+        "friend_excited" if speaker_key == "friend" else
+        "ton_smug" if speaker_key == "ton" else
+        ("narrator_dramatic" if scene.get("mood") == "sad" else "narrator_warm")
+    )
+    gem_keys = parse_api_keys(GEMINI_FREE_KEYS_RAW) or parse_api_keys(DHARMA_LLM_KEY)
 
-
-def tts_edge_demo(text: str, speaker_key: str, out_wav: Path):
-    voice = EDGE_DEMO_VOICES.get(speaker_key, "th-TH-NiwatNeural")
-    rate = "+6%" if speaker_key in ("friend", "ton") else "+2%"
-    mp3_path = out_wav.with_suffix(".mp3")
-    asyncio.run(_edge_save(text, voice, rate, mp3_path))
-    convert_to_mono_wav(mp3_path, out_wav)
-    mp3_path.unlink(missing_ok=True)
-
-
-def synthesize_scene_voice(text: str, speaker_key: str, out_wav: Path):
-    try:
-        if TTS_ENGINE == "BOTNOI" and BOTNOI_TOKEN:
-            print(f"🎙️ [Botnoi Paid] {speaker_key}: {text[:32]}...", flush=True)
-            tts_botnoi(text, speaker_key, out_wav)
+    if TTS_ENGINE == "GEMINI_FREE_TTS" and gem_keys:
+        natural_text = re.sub(r"\[pause(?::[0-9.]+)?\]", "... ", text, flags=re.IGNORECASE)
+        print(f"🎙️ [Gemini 3.8 Flash TTS] {preset_key}: {natural_text[:36]}...", flush=True)
+        if _tts_gemini_single_chunk(natural_text, preset_key, out_wav, gem_keys):
             return
-        if TTS_ENGINE == "ELEVENLABS" and ELEVENLABS_KEY:
-            print(f"🎙️ [ElevenLabs Paid] {speaker_key}: {text[:32]}...", flush=True)
-            tts_elevenlabs(text, speaker_key, out_wav)
-            return
-    except Exception as e:
-        print(f"⚠️ Paid TTS ({TTS_ENGINE}) failed: {e} -> fallback Edge-TTS Demo", flush=True)
-    print(f"🎙️ [Edge-TTS Demo] {speaker_key}: {text[:32]}...", flush=True)
-    tts_edge_demo(text, speaker_key, out_wav)
+        print("⚠️ Gemini TTS ไม่ผ่าน -> สลับไปใช้ EDGE_WAVE อัตโนมัติ", flush=True)
+
+    chunks = split_by_pauses(text)
+    part_wavs = []
+    for ci, (chunk_txt, pause_sec) in enumerate(chunks):
+        c_wav = out_wav.with_name(f"{out_wav.stem}_p{ci}.wav")
+        used_paid = False
+        try:
+            if TTS_ENGINE == "BOTNOI" and BOTNOI_TOKEN:
+                _tts_botnoi_chunk(chunk_txt, speaker_key, c_wav)
+                used_paid = True
+            elif TTS_ENGINE == "ELEVENLABS" and ELEVENLABS_KEY:
+                _tts_elevenlabs_chunk(chunk_txt, speaker_key, c_wav)
+                used_paid = True
+        except Exception as e:
+            print(f"⚠️ Paid TTS ({TTS_ENGINE}) failed: {e} -> fallback EDGE_WAVE", flush=True)
+
+        if not used_paid:
+            _tts_edge_wave_chunk(chunk_txt, preset_key, c_wav)
+        part_wavs.append(c_wav)
+
+        if pause_sec > 0.05:
+            s_wav = out_wav.with_name(f"{out_wav.stem}_s{ci}.wav")
+            make_silence_wav(pause_sec, s_wav)
+            part_wavs.append(s_wav)
+
+    end_pad = out_wav.with_name(f"{out_wav.stem}_endpad.wav")
+    make_silence_wav(0.22, end_pad)
+    part_wavs.append(end_pad)
+    concat_wavs(part_wavs, out_wav)
+    print(f"🎙️ [{TTS_ENGINE}/{preset_key}] เสร็จแล้ว ({len(chunks)} ช่วงหยุดหายใจ)", flush=True)
 
 
 def analyze_mouth_envelope(wav_path: Path):
-    """วิเคราะห์คลื่นเสียงจริง -> คืนค่า (ความยาววินาที, ลิสต์สถานะปากต่อเฟรม 0=หุบ 1=มุบ 2=มิบ)"""
     with wave.open(str(wav_path), "rb") as wf:
         n_frames = wf.getnframes()
         rate = wf.getframerate()
@@ -343,9 +585,9 @@ def analyze_mouth_envelope(wav_path: Path):
     states = []
     for fi, rms in enumerate(rms_list):
         norm = rms / peak
-        if norm < 0.10:
+        if norm < 0.09:
             st = 0
-        elif norm < 0.36:
+        elif norm < 0.34:
             st = 1
         else:
             st = 2 if (fi // 2) % 2 == 0 else 1
@@ -354,35 +596,72 @@ def analyze_mouth_envelope(wav_path: Path):
 
 
 # ------------------------------------------------------------------------------
-# 3. HYBRID VISUALS: FREE BG + 2.5D POP-OUT PUPPET + PAID HERO VIDEO
+# 3. BACKGROUNDS (NO GEMINI IMAGE API!) — Pollinations Clean Crop + Procedural Fallback
 # ------------------------------------------------------------------------------
-def generate_free_background(prompt: str, out_png: Path, seed: int) -> Image.Image:
-    if IMAGE_ENGINE == "FREE_POLLINATIONS":
-        try:
-            q = requests.utils.quote(prompt)
-            url = f"https://image.pollinations.ai/prompt/{q}?width=720&height=1280&nologo=true&seed={seed}&model=flux"
-            r = requests.get(url, timeout=45)
-            if r.status_code == 200 and len(r.content) > 15000:
-                out_png.write_bytes(r.content)
-                return Image.open(out_png).convert("RGBA").resize((W, H), Image.LANCZOS)
-        except Exception as e:
-            print(f"⚠️ Free BG fetch failed ({e}) -> using atmospheric gradient", flush=True)
-
+def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     y = np.linspace(0, 1, H, dtype=np.float32)[:, None]
     x = np.linspace(-1, 1, W, dtype=np.float32)[None, :]
-    palettes = [
-        ((38, 30, 52), (242, 179, 120)),
-        ((24, 34, 56), (92, 134, 178)),
-        ((15, 20, 36), (55, 42, 74)),
-        ((245, 238, 224), (195, 218, 210)),
-    ]
-    c0, c1 = palettes[seed % len(palettes)]
-    r = np.clip(c0[0] * (1 - y) + c1[0] * y + 12 * np.exp(-x * x * 2), 0, 255)
-    g = np.clip(c0[1] * (1 - y) + c1[1] * y + 10 * np.exp(-x * x * 2), 0, 255)
-    b = np.clip(c0[2] * (1 - y) + c1[2] * y + 14 * np.exp(-x * x * 2), 0, 255)
-    img = Image.fromarray(np.stack([r, g, b], axis=-1).astype(np.uint8), mode="RGB").convert("RGBA")
-    img.save(out_png)
-    return img
+    palettes = {
+        "shock": ((42, 32, 68), (242, 168, 108)),
+        "smug": ((52, 34, 48), (245, 186, 114)),
+        "calm": ((18, 28, 48), (48, 72, 108)),
+        "sad": ((10, 16, 30), (34, 46, 72)),
+        "teach": ((236, 226, 206), (176, 206, 198)),
+        "warm": ((78, 54, 72), (248, 196, 130)),
+    }
+    c0, c1 = palettes.get(mood, ((24, 34, 56), (92, 134, 178)))
+    glow = np.exp(-(x * x * 1.6 + (y - 0.38) ** 2 * 3.5))
+    r = np.clip(c0[0] * (1 - y) + c1[0] * y + 36 * glow, 0, 255)
+    g = np.clip(c0[1] * (1 - y) + c1[1] * y + 28 * glow, 0, 255)
+    b = np.clip(c0[2] * (1 - y) + c1[2] * y + 24 * glow, 0, 255)
+    bg = Image.fromarray(np.stack([r, g, b], axis=-1).astype(np.uint8), mode="RGB").convert("RGBA")
+
+    rng = random.Random(seed * 97)
+    bokeh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bokeh)
+    for _ in range(18):
+        bx = rng.randint(40, W - 40)
+        by = rng.randint(120, H - 180)
+        br = rng.randint(24, 95)
+        alpha = rng.randint(18, 46)
+        bd.ellipse([bx - br, by - br, bx + br, by + br], fill=(255, 245, 220, alpha))
+    bokeh = bokeh.filter(ImageFilter.GaussianBlur(radius=14))
+    return Image.alpha_composite(bg, bokeh)
+
+
+def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
+    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN":
+        q = requests.utils.quote(prompt)
+        urls = [
+            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
+            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
+            f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 19}",
+        ]
+        for idx, url in enumerate(urls):
+            try:
+                if idx > 0 or seed > 101:
+                    time.sleep(2.2)
+                r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=40)
+                if r.status_code == 200 and len(r.content) > 22000 and r.headers.get("content-type", "").startswith("image"):
+                    out_png.write_bytes(r.content)
+                    im = Image.open(out_png).convert("RGBA")
+                    # ครอปตัดขอบล่าง 10% อัตโนมัติ -> ลายน้ำ pollinations มุมขวาล่างหาย 100%
+                    iw, ih = im.size
+                    cropped = im.crop((0, 0, iw, int(ih * 0.90)))
+                    scale = max(W / cropped.width, H / cropped.height)
+                    nw, nh = int(cropped.width * scale), int(cropped.height * scale)
+                    resized = cropped.resize((nw, nh), Image.LANCZOS)
+                    cx0, cy0 = (nw - W) // 2, (nh - H) // 2
+                    final_bg = resized.crop((cx0, cy0, cx0 + W, cy0 + H))
+                    print(f"🖼️ [Free BG Clean] ซีน seed={seed} โหลดสำเร็จ (ตัดขอบลายน้ำแล้ว)", flush=True)
+                    return final_bg
+            except Exception as e:
+                print(f"⚠️ Pollinations attempt {idx+1} failed: {str(e)[:80]}", flush=True)
+
+    print(f"🎨 [Procedural Cinematic BG] ใช้ฉากโบเก้โทน {mood}", flush=True)
+    im = make_procedural_cinematic_bg(seed, mood)
+    im.save(out_png)
+    return im
 
 
 def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
@@ -397,17 +676,14 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
             )
             sub.raise_for_status()
             req_id = sub.json()["request_id"]
-            status_url = f"https://queue.fal.run/fal-ai/minimax/requests/{req_id}/status"
-            res_url = f"https://queue.fal.run/fal-ai/minimax/requests/{req_id}"
             for _ in range(75):
                 time.sleep(4)
-                st = requests.get(status_url, headers={"Authorization": f"Key {FAL_KEY}"}, timeout=20).json()
+                st = requests.get(f"https://queue.fal.run/fal-ai/minimax/requests/{req_id}/status", headers={"Authorization": f"Key {FAL_KEY}"}, timeout=20).json()
                 if st.get("status") == "COMPLETED":
-                    fin = requests.get(res_url, headers={"Authorization": f"Key {FAL_KEY}"}, timeout=20).json()
+                    fin = requests.get(f"https://queue.fal.run/fal-ai/minimax/requests/{req_id}", headers={"Authorization": f"Key {FAL_KEY}"}, timeout=20).json()
                     v_url = fin.get("video", {}).get("url")
                     if v_url:
                         out_mp4.write_bytes(requests.get(v_url, timeout=90).content)
-                        print("✅ Paid Hero Video downloaded from fal.ai!", flush=True)
                         return True
                     break
                 if st.get("status") in ("FAILED", "CANCELLED"):
@@ -429,41 +705,43 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
             if task_id:
                 for _ in range(75):
                     time.sleep(4)
-                    st = requests.get(
-                        f"https://api.kie.ai/api/v1/veo/record-info?taskId={task_id}",
-                        headers={"Authorization": f"Bearer {KIE_API_KEY}"},
-                        timeout=20,
-                    ).json()
+                    st = requests.get(f"https://api.kie.ai/api/v1/veo/record-info?taskId={task_id}", headers={"Authorization": f"Bearer {KIE_API_KEY}"}, timeout=20).json()
                     d = st.get("data", {})
                     if d.get("successFlag") == 1:
                         urls = d.get("response", {}).get("resultUrls", [])
                         if urls:
                             out_mp4.write_bytes(requests.get(urls[0], timeout=90).content)
-                            print("✅ Paid Hero Video downloaded from Kie.ai!", flush=True)
                             return True
                         break
                     if d.get("successFlag") in (2, 3):
                         break
         except Exception as e:
             print(f"⚠️ Kie.ai Hero Video failed: {e}", flush=True)
-
     return False
 
 
-def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 10) -> Image.Image:
-    """แปลง PNG โปร่งแสงเป็นสติกเกอร์นูน 2.5D (ขอบขาวคม + เงาตกกระทบ)"""
-    pad = border_px + 24
+# ------------------------------------------------------------------------------
+# 4. 2.5D SUPERSAMPLED POP-OUT CHARACTERS (คมเนียน 2x SSAA + กะพริบตา + ปากมุบมิบ)
+# ------------------------------------------------------------------------------
+def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=(255, 255, 255)) -> Image.Image:
+    pad = border_px + 28
     cw, ch = rgba_img.width + pad * 2, rgba_img.height + pad * 2
     canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     alpha = rgba_img.split()[3]
 
-    shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(radius=12))
-    shadow = Image.new("RGBA", rgba_img.size, (10, 12, 24, 155))
-    shadow.putalpha(shadow_alpha.point(lambda p: int(p * 0.65)))
-    canvas.alpha_composite(shadow, (pad + 10, pad + 16))
+    glow_alpha = alpha.filter(ImageFilter.GaussianBlur(radius=14))
+    glow = Image.new("RGBA", rgba_img.size, (*accent, 110))
+    glow.putalpha(glow_alpha.point(lambda p: int(p * 0.45)))
+    canvas.alpha_composite(glow, (pad, pad))
 
-    dilated = alpha.filter(ImageFilter.MaxFilter(size=border_px * 2 + 1))
-    outline = Image.new("RGBA", rgba_img.size, (255, 255, 255, 248))
+    shadow_alpha = alpha.filter(ImageFilter.GaussianBlur(radius=12))
+    shadow = Image.new("RGBA", rgba_img.size, (8, 10, 20, 175))
+    shadow.putalpha(shadow_alpha.point(lambda p: int(p * 0.72)))
+    canvas.alpha_composite(shadow, (pad + 10, pad + 18))
+
+    dilated = alpha.filter(ImageFilter.MaxFilter(size=border_px * 2 + 1)).filter(ImageFilter.GaussianBlur(radius=1.2))
+    dilated = dilated.point(lambda p: 255 if p > 110 else int(p * 2.2))
+    outline = Image.new("RGBA", rgba_img.size, (255, 255, 255, 250))
     outline.putalpha(dilated)
     canvas.alpha_composite(outline, (pad, pad))
 
@@ -471,86 +749,121 @@ def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 10) -> Ima
     return canvas
 
 
-def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int) -> Image.Image:
-    """ถ้ามีไฟล์ PNG ตัวละครประจำช่องใน assets/dharma_rigs/{speaker}_{0|1|2}.png จะดึงมาใช้ทันที"""
+def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: bool = False) -> Image.Image:
+    meta = CHAR_META.get(speaker_key, CHAR_META["narrator"])
     custom_rig = Path(f"assets/dharma_rigs/{speaker_key}_{mouth_state}.png")
     if custom_rig.exists():
         raw = Image.open(custom_rig).convert("RGBA")
-        raw.thumbnail((430, 560), Image.LANCZOS)
-        return add_sticker_popout_effect(raw, border_px=9)
+        raw.thumbnail((440, 560), Image.LANCZOS)
+        return add_sticker_popout_effect(raw, border_px=9, accent=meta["accent"])
 
-    meta = CHAR_META.get(speaker_key, CHAR_META["narrator"])
-    cw, ch = 420, 520
+    S = 2
+    cw, ch = 440 * S, 540 * S
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     cx = cw // 2
     ink = (28, 25, 23, 255)
+    lw = 6 * S
 
-    # Torso & Shirt
-    d.rounded_rectangle([cx - 120, 315, cx + 120, 505], radius=68, fill=(*meta["shirt"], 255), outline=ink, width=7)
-    d.polygon([(cx - 38, 318), (cx, 372), (cx + 38, 318)], fill=(255, 255, 255, 235), outline=ink)
+    d.ellipse([cx - 122*S, 68*S, cx + 122*S, 286*S], fill=(*meta["hair"], 255), outline=ink, width=lw)
+    d.rounded_rectangle([cx - 128*S, 322*S, cx + 128*S, 520*S], radius=76*S, fill=(*meta["shirt"], 255), outline=ink, width=lw)
+    d.pieslice([cx - 120*S, 326*S, cx + 124*S, 516*S], start=330, end=85, fill=(*meta["shirt_dark"], 150))
 
-    # สร้อยทองเส้นโตสำหรับไอ่ต้นตอนอวดรวย
+    if speaker_key == "narrator":
+        d.polygon([(cx - 46*S, 324*S), (cx, 396*S), (cx + 46*S, 324*S)], fill=(254, 249, 239, 255), outline=ink)
+        d.line([(cx - 46*S, 324*S), (cx, 396*S), (cx + 46*S, 324*S)], fill=ink, width=4*S)
+        d.line([(cx, 396*S), (cx, 495*S)], fill=(254, 249, 239, 170), width=4*S)
+    else:
+        d.polygon([(cx - 40*S, 324*S), (cx, 378*S), (cx + 40*S, 324*S)], fill=(255, 255, 255, 240), outline=ink)
+        d.line([(cx - 40*S, 324*S), (cx, 378*S), (cx + 40*S, 324*S)], fill=ink, width=4*S)
+
     if speaker_key == "ton" and mood == "smug":
-        d.arc([cx - 64, 305, cx + 64, 415], start=10, end=170, fill=(250, 204, 21, 255), width=14)
-        d.ellipse([cx - 14, 402, cx + 14, 430], fill=(250, 204, 21, 255), outline=ink, width=4)
+        d.arc([cx - 68*S, 306*S, cx + 68*S, 424*S], start=12, end=168, fill=(217, 119, 6, 255), width=18*S)
+        d.arc([cx - 66*S, 306*S, cx + 66*S, 420*S], start=14, end=166, fill=(250, 204, 21, 255), width=12*S)
+        d.ellipse([cx - 16*S, 404*S, cx + 16*S, 436*S], fill=(250, 204, 21, 255), outline=ink, width=4*S)
+        d.ellipse([cx - 8*S, 410*S, cx, 418*S], fill=(255, 255, 255, 210))
 
-    # Neck, Ears, Head, Hair
-    d.rounded_rectangle([cx - 28, 268, cx + 28, 336], radius=14, fill=(*meta["skin"], 255), outline=ink, width=6)
-    d.ellipse([cx - 122, 168, cx - 82, 222], fill=(*meta["skin"], 255), outline=ink, width=6)
-    d.ellipse([cx + 82, 168, cx + 122, 222], fill=(*meta["skin"], 255), outline=ink, width=6)
-    d.ellipse([cx - 102, 82, cx + 102, 294], fill=(*meta["skin"], 255), outline=ink, width=7)
-    d.pieslice([cx - 106, 62, cx + 106, 222], start=175, end=365, fill=(*meta["hair"], 255), outline=ink, width=7)
+    d.rounded_rectangle([cx - 28*S, 274*S, cx + 28*S, 344*S], radius=16*S, fill=(*meta["skin"], 255), outline=ink, width=5*S)
+    d.pieslice([cx - 32*S, 260*S, cx + 32*S, 316*S], start=0, end=180, fill=(*meta["skin_shadow"], 220))
+
+    for side_dir in (-1, 1):
+        ex0 = cx + side_dir * 98*S
+        d.ellipse([ex0 - 22*S, 174*S, ex0 + 22*S, 228*S], fill=(*meta["skin"], 255), outline=ink, width=5*S)
+        d.arc([ex0 - 11*S, 186*S, ex0 + 11*S, 216*S], start=260 if side_dir > 0 else 80, end=100 if side_dir > 0 else 280, fill=(*meta["skin_shadow"], 255), width=4*S)
+
+    d.ellipse([cx - 102*S, 84*S, cx + 102*S, 298*S], fill=(*meta["skin"], 255), outline=ink, width=lw)
+    d.arc([cx - 96*S, 92*S, cx + 96*S, 292*S], start=15, end=110, fill=(*meta["skin_shadow"], 130), width=14*S)
+
+    d.pieslice([cx - 108*S, 62*S, cx + 108*S, 216*S], start=178, end=362, fill=(*meta["hair"], 255), outline=ink, width=lw)
     if speaker_key == "friend":
-        d.polygon([(cx - 60, 82), (cx - 10, 42), (cx + 22, 84)], fill=(*meta["hair"], 255), outline=ink)
+        d.polygon([(cx - 82*S, 128*S), (cx - 46*S, 158*S), (cx - 18*S, 122*S), (cx + 12*S, 154*S), (cx + 48*S, 118*S), (cx + 88*S, 140*S), (cx + 98*S, 108*S), (cx - 96*S, 108*S)], fill=(*meta["hair"], 255))
+        d.polygon([(cx - 48*S, 76*S), (cx - 8*S, 36*S), (cx + 26*S, 76*S)], fill=(*meta["hair"], 255), outline=ink)
     elif speaker_key == "ton":
-        d.polygon([(cx - 88, 96), (cx + 5, 36), (cx + 92, 92)], fill=(*meta["hair"], 255), outline=ink)
+        d.polygon([(cx - 96*S, 120*S), (cx - 24*S, 38*S), (cx + 68*S, 54*S), (cx + 102*S, 124*S)], fill=(*meta["hair"], 255), outline=ink)
+        d.line([(cx - 96*S, 120*S), (cx - 24*S, 38*S), (cx + 68*S, 54*S), (cx + 102*S, 124*S)], fill=ink, width=5*S)
+    else:
+        d.polygon([(cx - 96*S, 134*S), (cx - 26*S, 118*S), (cx - 6*S, 146*S), (cx + 20*S, 116*S), (cx + 96*S, 136*S), (cx + 96*S, 100*S), (cx - 96*S, 100*S)], fill=(*meta["hair"], 255))
 
-    d.ellipse([cx - 78, 204, cx - 44, 226], fill=(248, 113, 113, 95))
-    d.ellipse([cx + 44, 204, cx + 78, 226], fill=(248, 113, 113, 95))
+    d.arc([cx - 72*S, 78*S, cx + 72*S, 142*S], start=205, end=330, fill=(*meta["hair_hi"], 190), width=10*S)
 
-    # Eyes / Glasses / Sunglasses
+    d.ellipse([cx - 80*S, 206*S, cx - 44*S, 226*S], fill=(248, 113, 113, 85))
+    d.ellipse([cx + 44*S, 206*S, cx + 80*S, 226*S], fill=(248, 113, 113, 85))
+    d.arc([cx - 6*S, 186*S, cx + 8*S, 206*S], start=280, end=80, fill=(*meta["skin_shadow"], 255), width=4*S)
+
     if speaker_key == "ton" and mood == "smug":
-        d.rounded_rectangle([cx - 78, 152, cx - 10, 198], radius=12, fill=(15, 23, 42, 245), outline=(250, 204, 21, 255), width=5)
-        d.rounded_rectangle([cx + 10, 152, cx + 78, 198], radius=12, fill=(15, 23, 42, 245), outline=(250, 204, 21, 255), width=5)
-        d.line([(cx - 10, 170), (cx + 10, 170)], fill=(250, 204, 21, 255), width=5)
-        d.line([(cx - 64, 162), (cx - 42, 186)], fill=(255, 255, 255, 160), width=4)
-        d.line([(cx + 24, 162), (cx + 46, 186)], fill=(255, 255, 255, 160), width=4)
+        d.rounded_rectangle([cx - 82*S, 152*S, cx - 10*S, 202*S], radius=14*S, fill=(15, 23, 42, 248), outline=(250, 204, 21, 255), width=5*S)
+        d.rounded_rectangle([cx + 10*S, 152*S, cx + 82*S, 202*S], radius=14*S, fill=(15, 23, 42, 248), outline=(250, 204, 21, 255), width=5*S)
+        d.line([(cx - 10*S, 172*S), (cx + 10*S, 172*S)], fill=(250, 204, 21, 255), width=5*S)
+        d.line([(cx - 68*S, 162*S), (cx - 44*S, 190*S)], fill=(255, 255, 255, 165), width=6*S)
+        d.line([(cx + 22*S, 162*S), (cx + 46*S, 190*S)], fill=(255, 255, 255, 165), width=6*S)
+    elif blink:
+        for ex in (cx - 42*S, cx + 42*S):
+            d.arc([ex - 18*S, 156*S, ex + 18*S, 178*S], start=15, end=165, fill=ink, width=5*S)
     else:
-        for ex in (cx - 42, cx + 42):
-            er = 17 if mood == "shock" else 13
-            d.ellipse([ex - er, 160 - er, ex + er, 160 + er], fill=(255, 255, 255, 255), outline=ink, width=4)
-            d.ellipse([ex - 7, 155, ex + 7, 169], fill=ink)
-            d.ellipse([ex - 3, 156, ex + 2, 161], fill=(255, 255, 255, 255))
-        if speaker_key == "narrator":
-            d.ellipse([cx - 72, 134, cx - 12, 194], outline=(120, 53, 15, 235), width=5)
-            d.ellipse([cx + 12, 134, cx + 72, 194], outline=(120, 53, 15, 235), width=5)
-            d.line([(cx - 12, 164), (cx + 12, 164)], fill=(120, 53, 15, 235), width=5)
+        for ex in (cx - 42*S, cx + 42*S):
+            er = 18*S if mood == "shock" else 14*S
+            d.ellipse([ex - er, 168*S - er, ex + er, 168*S + er], fill=(255, 255, 255, 255), outline=ink, width=4*S)
+            pr = 9*S if mood != "shock" else 7*S
+            d.ellipse([ex - pr, 168*S - pr, ex + pr, 168*S + pr], fill=(30, 27, 24, 255))
+            d.ellipse([ex - pr + 3*S, 168*S - pr + 3*S, ex - pr + 9*S, 168*S - pr + 9*S], fill=(255, 255, 255, 255))
+            d.ellipse([ex + 2*S, 168*S + 3*S, ex + 6*S, 168*S + 7*S], fill=(255, 255, 255, 190))
 
-    # Eyebrows
+    if speaker_key == "narrator":
+        gcol = (146, 64, 14, 245)
+        d.ellipse([cx - 74*S, 138*S, cx - 12*S, 200*S], outline=gcol, width=5*S)
+        d.ellipse([cx + 12*S, 138*S, cx + 74*S, 200*S], outline=gcol, width=5*S)
+        d.line([(cx - 12*S, 168*S), (cx + 12*S, 168*S)], fill=gcol, width=5*S)
+        d.arc([cx - 64*S, 148*S, cx - 22*S, 190*S], start=210, end=260, fill=(255, 255, 255, 160), width=4*S)
+        d.arc([cx + 22*S, 148*S, cx + 64*S, 190*S], start=210, end=260, fill=(255, 255, 255, 160), width=4*S)
+
     if mood == "shock":
-        d.arc([cx - 64, 122, cx - 20, 146], start=190, end=350, fill=ink, width=6)
-        d.arc([cx + 20, 122, cx + 64, 146], start=190, end=350, fill=ink, width=6)
+        d.arc([cx - 64*S, 126*S, cx - 18*S, 150*S], start=190, end=350, fill=ink, width=5*S)
+        d.arc([cx + 18*S, 126*S, cx + 64*S, 150*S], start=190, end=350, fill=ink, width=5*S)
+    elif mood == "smug":
+        d.line([(cx - 62*S, 138*S), (cx - 18*S, 146*S)], fill=ink, width=5*S)
+        d.arc([cx + 18*S, 128*S, cx + 64*S, 150*S], start=190, end=345, fill=ink, width=5*S)
     else:
-        d.line([(cx - 62, 134), (cx - 22, 132)], fill=ink, width=6)
-        d.line([(cx + 22, 132), (cx + 62, 134)], fill=ink, width=6)
+        d.arc([cx - 62*S, 136*S, cx - 20*S, 152*S], start=195, end=345, fill=ink, width=5*S)
+        d.arc([cx + 20*S, 136*S, cx + 62*S, 152*S], start=195, end=345, fill=ink, width=5*S)
 
-    # ปากขยับมุบมิบ 3 เฟรม (0=หุบ, 1=มุบ, 2=มิบ)
-    my = 236
+    my = 238*S
     if mouth_state == 0:
         if mood == "smug":
-            d.arc([cx - 24, my - 12, cx + 30, my + 12], start=10, end=160, fill=ink, width=6)
+            d.arc([cx - 24*S, my - 12*S, cx + 32*S, my + 14*S], start=10, end=155, fill=ink, width=5*S)
+        elif mood == "shock":
+            d.ellipse([cx - 10*S, my - 6*S, cx + 10*S, my + 10*S], fill=(185, 28, 28, 255), outline=ink, width=4*S)
         else:
-            d.arc([cx - 22, my - 10, cx + 22, my + 12], start=15, end=165, fill=ink, width=6)
+            d.arc([cx - 24*S, my - 10*S, cx + 24*S, my + 12*S], start=15, end=165, fill=ink, width=5*S)
     elif mouth_state == 1:
-        d.ellipse([cx - 16, my - 10, cx + 16, my + 14], fill=(185, 28, 28, 255), outline=ink, width=5)
-        d.ellipse([cx - 9, my + 2, cx + 9, my + 12], fill=(248, 113, 113, 255))
+        d.ellipse([cx - 16*S, my - 9*S, cx + 16*S, my + 15*S], fill=(185, 28, 28, 255), outline=ink, width=4*S)
+        d.ellipse([cx - 9*S, my + 3*S, cx + 9*S, my + 13*S], fill=(248, 113, 113, 255))
     else:
-        d.rounded_rectangle([cx - 26, my - 12, cx + 26, my + 22], radius=14, fill=(153, 27, 27, 255), outline=ink, width=5)
-        d.rectangle([cx - 20, my - 10, cx + 20, my - 2], fill=(255, 255, 255, 255))
-        d.ellipse([cx - 14, my + 6, cx + 14, my + 20], fill=(248, 113, 113, 255))
+        d.rounded_rectangle([cx - 26*S, my - 11*S, cx + 26*S, my + 24*S], radius=14*S, fill=(153, 27, 27, 255), outline=ink, width=5*S)
+        d.rounded_rectangle([cx - 19*S, my - 9*S, cx + 19*S, my - 1*S], radius=3*S, fill=(255, 255, 255, 255))
+        d.ellipse([cx - 14*S, my + 8*S, cx + 14*S, my + 22*S], fill=(248, 113, 113, 255))
 
-    return add_sticker_popout_effect(img, border_px=10)
+    smooth = img.resize((440, 540), Image.LANCZOS)
+    return add_sticker_popout_effect(smooth, border_px=9, accent=meta["accent"])
 
 
 def wrap_thai_text(text: str, font, max_w: int, draw: ImageDraw.ImageDraw):
@@ -584,32 +897,29 @@ def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: floa
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    # แบรนด์มุมซ้ายบน ("ธรรมใกล้ใจ")
-    d.rounded_rectangle([26, 36, 224, 82], radius=22, fill=(15, 23, 42, 165), outline=(255, 255, 255, 90), width=2)
+    d.rounded_rectangle([26, 36, 224, 82], radius=22, fill=(15, 23, 42, 175), outline=(254, 243, 199, 130), width=2)
     d.text((125, 59), "ธรรมใกล้ใจ", fill=(254, 243, 199, 255), font=fonts["brand"], anchor="mm")
 
-    # แถบ Hook ด้านบน
-    pop = scene.get("caption_pop", "")
+    pop = sanitize_display_text(scene.get("caption_pop", ""))
     if pop:
         alpha_in = min(1.0, frame_t / 0.25)
-        y_off = int((1.0 - alpha_in) * -18)
-        d.rounded_rectangle([34, 108 + y_off, W - 34, 184 + y_off], radius=20, fill=(15, 23, 42, 200), outline=(251, 191, 36, 220), width=3)
+        y_off = int((1.0 - alpha_in) * -16)
+        d.rounded_rectangle([32, 108 + y_off, W - 32, 184 + y_off], radius=20, fill=(15, 23, 42, 210), outline=(251, 191, 36, 230), width=3)
         d.text((W // 2, 146 + y_off), pop, fill=(255, 255, 255, 255), font=fonts["pop"], anchor="mm")
 
-    # การ์ดหลักธรรม (ขึ้นทีละข้อตามจังหวะเสียง)
-    bullets = scene.get("bullet_card") or []
+    bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or [])]
     if bullets:
-        card_top = 212
-        card_h = 46 + len(bullets) * 58
-        d.rounded_rectangle([38, card_top, W - 38, card_top + card_h], radius=22, fill=(251, 249, 245, 232), outline=(217, 119, 6, 210), width=3)
+        card_top = 210
+        card_h = 44 + len(bullets) * 58
+        d.rounded_rectangle([36, card_top, W - 36, card_top + card_h], radius=22, fill=(251, 249, 245, 238), outline=(217, 119, 6, 220), width=3)
         for bi, btxt in enumerate(bullets):
-            reveal_t = (bi / max(1, len(bullets))) * (dur * 0.65)
+            reveal_t = (bi / max(1, len(bullets))) * (dur * 0.62)
             if frame_t >= reveal_t:
-                d.text((64, card_top + 38 + bi * 58), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
+                d.text((62, card_top + 36 + bi * 58), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
 
-    # กล่องซับไตเติลภาษาไทยพร้อมป้ายชื่อคนพูด
     spk = CHAR_META.get(scene.get("speaker", "narrator"), CHAR_META["narrator"])
-    lines = wrap_thai_text(scene["text"], fonts["sub"], W - 108, d)
+    clean_sub = sanitize_display_text(scene["text"])
+    lines = wrap_thai_text(clean_sub, fonts["sub"], W - 108, d)
     chunks = [lines[i:i + 2] for i in range(0, len(lines), 2)] or [[""]]
     c_idx = min(len(chunks) - 1, int((frame_t / max(0.1, dur)) * len(chunks)))
     vis_lines = chunks[c_idx]
@@ -617,19 +927,24 @@ def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: floa
     sub_h = 44 + len(vis_lines) * 44
     sub_y1 = H - 96
     sub_y0 = sub_y1 - sub_h
-    d.rounded_rectangle([32, sub_y0, W - 32, sub_y1], radius=22, fill=(12, 16, 28, 210), outline=(*spk["accent"], 210), width=3)
-    d.rounded_rectangle([50, sub_y0 - 20, 210, sub_y0 + 16], radius=14, fill=(*spk["accent"], 255))
-    d.text((130, sub_y0 - 2), spk["label"], fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
+    d.rounded_rectangle([32, sub_y0, W - 32, sub_y1], radius=22, fill=(12, 16, 28, 218), outline=(*spk["accent"], 220), width=3)
+    d.rounded_rectangle([50, sub_y0 - 20, 214, sub_y0 + 16], radius=14, fill=(*spk["accent"], 255))
+    d.text((132, sub_y0 - 2), spk["label"], fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
 
     for li, ltxt in enumerate(vis_lines):
         d.text((W // 2, sub_y0 + 38 + li * 44), ltxt, fill=(255, 255, 255, 255), font=fonts["sub"], anchor="mm")
 
-    # อ้างอิงพระไตรปิฎกท้ายจอ
-    ref = script.get("sutta_ref", "")
+    ref = sanitize_display_text(script.get("sutta_ref", ""))
     if ref:
-        d.text((W // 2, H - 52), f"ที่มา: {ref}", fill=(226, 232, 240, 215), font=fonts["ref"], anchor="mm")
+        d.text((W // 2, H - 52), f"ที่มา: {ref}", fill=(241, 245, 249, 225), font=fonts["ref"], anchor="mm")
 
     return Image.alpha_composite(frame, ov)
+
+
+def ease_out_back(u: float) -> float:
+    c1 = 1.70158
+    c3 = c1 + 1.0
+    return 1.0 + c3 * ((u - 1.0) ** 3) + c1 * ((u - 1.0) ** 2)
 
 
 def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, puppet_cache: dict):
@@ -639,52 +954,57 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
     mood = scene.get("mood", "calm")
     side = scene.get("side", "center")
 
-    sprites = []
-    for ms in (0, 1, 2):
-        ck = (spk, mood, ms)
+    def get_sp(ms, blk):
+        ck = (spk, mood, ms, blk)
         if ck not in puppet_cache:
-            puppet_cache[ck] = build_puppet_frame(spk, mood, ms)
-        sprites.append(puppet_cache[ck])
+            puppet_cache[ck] = build_puppet_frame(spk, mood, ms, blink=blk)
+        return puppet_cache[ck]
+
+    sp_w, sp_h = get_sp(0, False).size
+    if side == "left":
+        target_x, start_x = -18, -sp_w
+    elif side == "right":
+        target_x, start_x = W - sp_w + 18, W + 40
+    else:
+        target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
+
+    base_y = H - sp_h - (145 if scene.get("bullet_card") else 168)
 
     tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
     proc = subprocess.Popen(
         [
             "ffmpeg", "-y", "-v", "error",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
             str(tmp_vid),
         ],
         stdin=subprocess.PIPE,
     )
 
-    sp_w, sp_h = sprites[0].size
-    if side == "left":
-        target_x, start_x = -25, -sp_w
-    elif side == "right":
-        target_x, start_x = W - sp_w + 25, W + 40
-    else:
-        target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
-
-    base_y = H - sp_h - (155 if scene.get("bullet_card") else 175)
-
     for fi in range(total_frames):
         ft = fi / float(FPS)
         prog = fi / max(1, total_frames - 1)
 
-        zoom = 1.0 + 0.07 * prog
+        zoom = 1.0 + 0.065 * prog
         zw, zh = int(W * zoom), int(H * zoom)
         bg_z = bg_img.resize((zw, zh), Image.BILINEAR)
         frame = bg_z.crop(((zw - W) // 2, (zh - H) // 2, (zw - W) // 2 + W, (zh - H) // 2 + H)).copy()
 
         if side != "none":
-            u = min(1.0, ft / 0.42)
-            ease = 1.0 - (1.0 - u) ** 3
+            u = min(1.0, ft / 0.45)
+            ease = ease_out_back(u)
             px = int(start_x + (target_x - start_x) * ease)
-            py_intro = int((1.0 - ease) * 90) if side == "center" else 0
+            py_intro = int((1.0 - ease) * 85) if side == "center" else 0
+
             ms = mouth_states[fi]
-            talk_bounce = -int(abs(math.sin(ft * 14.0)) * (10 if ms > 0 else 2))
-            idle_sway = int(math.sin(ft * 3.0) * 6)
-            composite_at(frame, sprites[ms], px + idle_sway, base_y + py_intro + talk_bounce)
+            is_blink = (fi % 96) in (88, 89, 90, 91)
+            sp = get_sp(ms, is_blink)
+
+            tilt_deg = math.sin(ft * 6.5) * (2.2 if ms > 0 else 0.7)
+            sp_rot = sp.rotate(tilt_deg, resample=Image.BICUBIC, expand=False)
+            talk_bounce = -int(abs(math.sin(ft * 14.5)) * (11 if ms > 0 else 2))
+            idle_sway = int(math.sin(ft * 2.8) * 5)
+            composite_at(frame, sp_rot, px + idle_sway, base_y + py_intro + talk_bounce)
 
         frame = draw_overlay_ui(frame, scene, script, ft, dur, fonts)
         proc.stdin.write(frame.convert("RGB").tobytes())
@@ -709,7 +1029,7 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
         [
             "ffmpeg", "-y", "-v", "error",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
             str(tmp_vid),
         ],
         stdin=subprocess.PIPE,
@@ -735,7 +1055,7 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
         dec.stdout.close()
         dec.wait()
     else:
-        drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 42)] for _ in range(55)]
+        drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 46)] for _ in range(60)]
         for fi in range(total_frames):
             prog = fi / max(1, total_frames - 1)
             zoom = 1.02 + 0.12 * prog
@@ -747,7 +1067,7 @@ def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_
             for dp in drops:
                 dp[1] = (dp[1] + 28) % H
                 dp[0] = (dp[0] - 4) % W
-                rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 95), width=2)
+                rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 100), width=2)
             frame = Image.alpha_composite(frame, rain_ov)
             frame = draw_overlay_ui(frame, scene, script, fi / float(FPS), dur, fonts)
             enc.stdin.write(frame.convert("RGB").tobytes())
@@ -776,7 +1096,7 @@ def synthesize_soft_dharma_bgm(dur_sec: float, out_wav: Path):
         m = min(int(SR * 2.0), n - pos)
         tt = np.arange(m, dtype=np.float32) / SR
         chime[pos:pos + m] += np.sin(2 * np.pi * notes[k % len(notes)] * tt) * np.exp(-tt * 2.2) * 0.22
-    sig = (pad * 0.22 + chime) * 0.16
+    sig = (pad * 0.22 + chime) * 0.15
     pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
     with wave.open(str(out_wav), "wb") as wf:
         wf.setnchannels(1)
@@ -789,8 +1109,8 @@ def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
 
-    script = generate_script_with_paid_llm(CUSTOM_TOPIC) if (MODE == "AI_SCRIPT" and CUSTOM_TOPIC) else PILOT_TON_SCRIPT
-    print(f"🪷 Dharma Hybrid Factory | {script['title']} | TTS={TTS_ENGINE} | Video={VIDEO_ENGINE}", flush=True)
+    script = generate_script_with_llm(CUSTOM_TOPIC) if (MODE == "AI_SCRIPT" and CUSTOM_TOPIC) else PILOT_TON_SCRIPT
+    print(f"🪷 Dharma Hybrid V2.0 | {script['title']} | TTS={TTS_ENGINE} | BG={IMAGE_ENGINE} | Video={VIDEO_ENGINE}", flush=True)
 
     fonts = {
         "brand": find_thai_font(22),
@@ -810,10 +1130,10 @@ def main():
         bg_path = work_dir / f"bg_{sid:02d}.png"
         sc_mp4 = work_dir / f"scene_{sid:02d}.mp4"
 
-        synthesize_scene_voice(sc["text"], sc.get("speaker", "narrator"), wav_path)
+        synthesize_scene_voice(sc, wav_path)
         dur, _ = analyze_mouth_envelope(wav_path)
         total_dur += dur
-        bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid)
+        bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
 
         if sc.get("type") == "hero_video":
             render_hero_video_scene(sc, script, bg_img, wav_path, sc_mp4, fonts, work_dir)
@@ -831,12 +1151,12 @@ def main():
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
-    final_mp4 = Path(f"dharma_{script.get('episode_code', 'pilot').lower()}.mp4")
+    final_mp4 = Path(f"dharma_{script.get('episode_code', 'v2').lower()}.mp4")
     subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
             "-i", str(merged_raw), "-i", str(bgm_wav),
-            "-filter_complex", "[0:a]volume=1.18[v];[1:a]volume=0.20[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.16[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             str(final_mp4),
@@ -847,12 +1167,12 @@ def main():
     caption = (
         f"🪷 {script['title']}\n\n"
         f"📖 อ้างอิง: {script.get('sutta_ref', '')}\n"
-        f"🎙️ TTS: {TTS_ENGINE} | 🎬 Hero Video: {VIDEO_ENGINE}\n\n"
+        f"🎙️ TTS: {TTS_ENGINE} (-14 LUFS) | 🖼️ BG: {IMAGE_ENGINE}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma Hybrid Video: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V2.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
