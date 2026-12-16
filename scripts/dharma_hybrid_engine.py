@@ -15,11 +15,12 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ==============================================================================
-# DHARMA HYBRID FACTORY V2.1 — "ธรรมใกล้ใจ"
-#   - 3-Field Ultra-Simple Workflow (Direct Prompt + 1-Click Preset + Telegram)
-#   - Audio-Valley + Thai-Syllable-Weighted Subtitle Sync (ซับเปลี่ยนตรงคำพูดเป๊ะ!)
-#   - Direct Prompt Injection straight to AI Writer
-#   - Gemini 3.8 Flash TTS + Edge Wave 5 Presets (-14 LUFS) + Paid TTS/Video
+# DHARMA HYBRID FACTORY V3.0 — "ธรรมใกล้ใจ" (Sheet-Driven Direct JSON Render)
+#   - Reads compact JSON pushed directly from Google Sheet GAS V3 (skips LLM!)
+#   - Safe input loading via GITHUB_EVENT_PATH (handles quotes/Thai/JSON cleanly)
+#   - Full KeyError guards on every scene field
+#   - Audio-Valley Subtitle Sync + Gemini 3.8 Flash TTS / Edge Wave 5 Presets (-14 LUFS)
+#   - Optional Paid TTS (Botnoi / ElevenLabs) & Paid Hero Video (Kie.ai / fal.ai)
 #   - 2x SSAA 2.5D Pop-Out Puppets + Blinking + Audio-Reactive Mouth Flapping
 # ==============================================================================
 
@@ -27,8 +28,24 @@ W, H = 720, 1280
 FPS = 30
 SR = 24000
 
-DIRECT_PROMPT = str(os.getenv("DIRECT_PROMPT", "") or "").strip()
-PRESET = str(os.getenv("PRESET", "⚡ ฟรีครบชุด (Gemini TTS + 2.5D)") or "").strip()
+
+def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
+    """อ่านค่า input จาก GITHUB_EVENT_PATH โดยตรง กันปัญหาฟันหนู JSON พัง 100%"""
+    ev_path = os.getenv("GITHUB_EVENT_PATH", "")
+    if ev_path and Path(ev_path).exists():
+        try:
+            ev = json.loads(Path(ev_path).read_text(encoding="utf-8"))
+            val = (ev.get("inputs") or {}).get(name)
+            if val is not None and str(val).strip() != "":
+                return str(val).strip()
+        except Exception as e:
+            print(f"⚠️ Could not read {name} from GITHUB_EVENT_PATH: {e}", flush=True)
+    return str(os.getenv(env_fallback, default) or default).strip()
+
+
+DIRECT_PROMPT = load_workflow_input("prompt", "DIRECT_PROMPT", "")
+PRESET = load_workflow_input("preset", "PRESET", "⚡ ฟรีครบชุด (Gemini TTS + 2.5D)")
+
 
 def resolve_preset(preset_str: str):
     p = preset_str.upper()
@@ -40,11 +57,14 @@ def resolve_preset(preset_str: str):
         return "BOTNOI", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
     if "ELEVENLABS" in p and "FAL" in p:
         return "ELEVENLABS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
+    if "ELEVENLABS" in p:
+        return "ELEVENLABS", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
     if "KIE" in p:
         return "GEMINI_FREE_TTS", "KIE_VEO_LITE", "FREE_POLLINATIONS_CLEAN"
     if "FAL" in p:
         return "GEMINI_FREE_TTS", "FAL_MINIMAX", "FREE_POLLINATIONS_CLEAN"
     return "GEMINI_FREE_TTS", "OFF_25D_ONLY", "FREE_POLLINATIONS_CLEAN"
+
 
 TTS_ENGINE, VIDEO_ENGINE, IMAGE_ENGINE = resolve_preset(PRESET)
 
@@ -100,7 +120,7 @@ GEMINI_TTS_PRESETS = {
     "ton_smug": {"voice": "Fenrir", "style": "smug, boastful, slightly cocky and confident Thai young man flexing"},
     "narrator_warm": {"voice": "Charon", "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy"},
     "narrator_dramatic": {"voice": "Enceladus", "style": "soft, somber, reflective, slightly slower emotional Thai narration"},
-    "narrator_female_calm": {"voice": "Aoede", "style": "gentle, warm, reassuring Thai narrator with natural pauses"},
+    "narrator_female_calm": {"voice": "Aoede", "style": "gentle, warm, reassuring Thai narrator with natural soothing pauses"},
 }
 
 BOTNOI_SPEAKERS = {
@@ -148,9 +168,10 @@ CHAR_META = {
 }
 
 PILOT_TON_SCRIPT = {
-    "episode_code": "PILOT-V21",
+    "episode_code": "PILOT-V3",
     "title": "เฮ้ย! ไอ่ต้นถูกหวยมาเหรอวะ?",
     "sutta_ref": "สิงคาลกสูตร - ทีฆนิกาย เล่ม 11 (DN 31)",
+    "disclaimer": "",
     "hashtags": "#ธรรมใกล้ใจ #สิงคาลกสูตร #อบายมุข6 #เตือนสติ #ธรรมะใกล้ตัว",
     "scenes": [
         {
@@ -243,8 +264,15 @@ def write_gh_env_multiline(k: str, v: str):
             f.write(f"{k}<<__GH_EOF__\n{v}\n__GH_EOF__\n")
 
 
-def parse_api_keys(raw: str):
-    return [k.strip() for k in re.split(r"[\s,;]+", raw or "") if len(k.strip()) > 12]
+def parse_api_keys(*raw_list):
+    seen, out = set(), []
+    for raw in raw_list:
+        for k in re.split(r"[\s,;]+", raw or ""):
+            k = k.strip()
+            if len(k) > 12 and k not in seen:
+                seen.add(k)
+                out.append(k)
+    return out
 
 
 def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
@@ -259,7 +287,7 @@ def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
 
 
 def sanitize_display_text(text: str) -> str:
-    t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", text, flags=re.IGNORECASE)
+    t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", str(text or ""), flags=re.IGNORECASE)
     t = t.replace("•", "-").replace("—", "-").replace("–", "-").replace("…", "...")
     t = re.sub(r"\s+", " ", t).strip()
     return t
@@ -288,51 +316,59 @@ def find_thai_font(size: int):
 
 
 # ------------------------------------------------------------------------------
-# 1. DIRECT PROMPT AI SCRIPT WRITER (รับพรอมพ์ยิงตรงจากผู้ใช้!)
+# 1. SCRIPT RESOLVER: Direct Sheet JSON (Fast-Path) OR Manual Prompt -> LLM
 # ------------------------------------------------------------------------------
-def generate_script_from_direct_prompt(user_prompt: str) -> dict:
-    keys = parse_api_keys(DHARMA_LLM_KEY) or parse_api_keys(GEMINI_FREE_KEYS_RAW)
+def try_parse_direct_json(raw_input: str):
+    if not raw_input:
+        return None
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw_input.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    if cleaned.startswith("{") and '"scenes"' in cleaned:
+        try:
+            data = json.loads(cleaned)
+            if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 1:
+                print(
+                    f"📄 รับ JSON บทละครจาก Google Sheet ตรงๆ: [{data.get('episode_code', '')}] "
+                    f"{data.get('title', '')} ({len(data['scenes'])} ซีน) — ข้ามขั้นเรียก AI ซ้ำ!",
+                    flush=True,
+                )
+                return data
+        except Exception as e:
+            print(f"⚠️ Input looks like JSON but failed parse ({e}) -> fallback LLM", flush=True)
+    return None
+
+
+def call_llm_for_script(user_prompt: str) -> dict:
+    keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
     if not keys:
         print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
         return PILOT_TON_SCRIPT
 
-    system_guide = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
-หน้าที่ของคุณคือทำตาม **คำสั่ง/พรอมพ์โดยตรงของผู้ใช้** ด้านล่างนี้ให้เป๊ะที่สุด แล้วแปลงเป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 5-6 ซีน (ความยาวรวม 45-60 วินาที)
+    direct_guide = f"""คุณคือนักเขียนบทมืออาชีพประจำช่องธรรมะแนวเล่าเรื่องสมัยใหม่ "ธรรมใกล้ใจ"
+หน้าที่ของคุณคือทำตามคำสั่ง/พรอมพ์โดยตรงของผู้ใช้ด้านล่างนี้ แล้วแปลงเป็นสคริปต์วิดีโอสั้น 9:16 จำนวน 5-6 ซีน (45-55 วินาที)
 
-=== พรอมพ์จากผู้ใช้ (ทำตามคำสั่งนี้เป็นหลัก) ===
+=== พรอมพ์จากผู้ใช้ ===
 {user_prompt}
-==========================================
+=====================
 
-ข้อกำหนดด้านเทคนิคสำหรับระบบเรนเดอร์ (ต้องทำตามเพื่อให้เสียงและซับตรงกัน):
-1. เขียนบทพูดเป็น **ภาษาพูดคนไทยที่เป็นธรรมชาติจริงๆ** ตามอารมณ์และสไตล์ที่ผู้ใช้สั่ง
-2. **บังคับใส่ [pause] แบ่งวรรคคำพูดทุกๆ 1 ประโยคสั้นๆ** (ประมาณ 18-36 ตัวอักษรต่อช่วง) เพื่อให้ซับไตเติลเปลี่ยนตรงจังหวะเสียงพากย์เป๊ะ เช่น "เฮ้ย... จริงดิ! [pause] ทำงานมาทั้งปี เงินหายไปไหนหมดวะ [pause] ลองมาดูกันครับ"
-3. ใช้เครื่องหมายมาตรฐานเท่านั้น (- ... ? !) ห้ามใส่อีโมจิในช่อง text
-4. ตัวละครในระบบมี 3 ร่าง (ตั้งชื่อบนป้ายได้เองใน speaker_name):
-   - speaker="friend" (ร่างเพื่อน/คนถาม ฝั่งซ้าย, voice_preset="friend_excited", mood="shock" หรือ "calm")
-   - speaker="ton" (ร่างตัวเอกเหตุการณ์ ฝั่งขวา, voice_preset="ton_smug", mood="smug" หรือ "shock")
-   - speaker="narrator" (ร่างผู้เล่าเรื่อง ธรรมใกล้ใจ ใส่แว่นกลม, voice_preset="narrator_warm" หรือ "narrator_dramatic" หรือ "narrator_female_calm")
-5. ซีนพีคอารมณ์ 1 ซีนให้ตั้ง type="hero_video", side="none" พร้อม video_prompt ภาษาอังกฤษ
-6. ซีนอธิบายหลักธรรมให้ใส่ bullet_card 3-4 ข้อสั้นๆ พร้อม sutta_ref อ้างอิงพระไตรปิฎกจริง (ห้ามนำวินัยพระไปเหมารวมเป็นข้อห้ามฆราวาส)
+กฎสำคัญ:
+1. เขียนเป็นภาษาพูดคนไทยที่เป็นธรรมชาติจริงๆ ไม่เทศน์ ไม่ขู่
+2. บังคับใส่ [pause] คั่นทุกๆ 1 วรรคสั้น (18-36 ตัวอักษร) เพื่อให้ซับไตเติลเปลี่ยนตรงคำพูดเป๊ะ
+3. ห้ามใส่อีโมจิหรือสัญลักษณ์แปลกๆ ในช่อง text
+4. speaker มี 3 ร่าง: "friend" (ซ้าย), "ton" (ขวา), "narrator" (กลาง/ซ้าย ใส่แว่น) ตั้งชื่อบนป้ายเองได้ใน speaker_name
+5. ซีนพีค 1 ซีนตั้ง type="hero_video", side="none" พร้อม video_prompt ภาษาอังกฤษ
+6. ซีนหลักธรรมใส่ bullet_card 3-4 ข้อ + sutta_ref อ้างอิงพระไตรปิฎกจริง (ห้ามนำวินัยพระเป็นข้อห้ามฆราวาส)
+7. ทุกซีนต้องมีคีย์ "bg_prompt" ภาษาอังกฤษ (ห้ามขาด!) ลงท้ายด้วย "no people, no text, vertical 9:16"
 
 คืนค่าเป็น JSON เท่านั้น:
 {{
   "episode_code": "DH-PROMPT",
-  "title": "ชื่อตอนสั้นๆ น่าคลิก",
+  "title": "...",
   "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
+  "disclaimer": "",
   "hashtags": "#ธรรมใกล้ใจ ...",
   "scenes": [
-    {{
-      "id": 1,
-      "type": "puppet_25d",
-      "speaker": "friend",
-      "speaker_name": "ชื่อป้ายตัวละคร",
-      "voice_preset": "friend_excited",
-      "side": "left",
-      "mood": "shock",
-      "text": "บทพูดธรรมชาติ [pause] แบ่งวรรคชัดเจน",
-      "caption_pop": "หัวข้อสั้นๆ ด้านบนจอ",
-      "bg_prompt": "English 2D anime background prompt, no people, no text, vertical 9:16"
-    }}
+    {{"id":1,"type":"puppet_25d","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"left","mood":"shock","text":"... [pause] ...","caption_pop":"...","bullet_card":[],"bg_prompt":"... no people, no text, vertical 9:16","video_prompt":""}}
   ]
 }}"""
 
@@ -343,10 +379,10 @@ def generate_script_from_direct_prompt(user_prompt: str) -> dict:
                 r = requests.post(
                     url,
                     json={
-                        "contents": [{"parts": [{"text": system_guide}]}],
-                        "generationConfig": {"temperature": 0.78, "responseMimeType": "application/json"},
+                        "contents": [{"parts": [{"text": direct_guide}]}],
+                        "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
                     },
-                    timeout=50,
+                    timeout=55,
                 )
                 if r.status_code == 200:
                     raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -354,7 +390,7 @@ def generate_script_from_direct_prompt(user_prompt: str) -> dict:
                     raw = re.sub(r"\s*```$", "", raw)
                     data = json.loads(raw)
                     if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 2:
-                        print(f"🧠 AI เขียนบทจากพรอมพ์ตรงสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
+                        print(f"🧠 AI เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
                         return data
             except Exception as e:
                 print(f"⚠️ LLM ({mdl}) error: {str(e)[:120]}", flush=True)
@@ -520,7 +556,7 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
         "ton_smug" if speaker_key == "ton" else
         ("narrator_dramatic" if scene.get("mood") == "sad" else "narrator_warm")
     )
-    gem_keys = parse_api_keys(GEMINI_FREE_KEYS_RAW) or parse_api_keys(DHARMA_LLM_KEY)
+    gem_keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
 
     if TTS_ENGINE == "GEMINI_FREE_TTS" and gem_keys:
         natural_text = re.sub(r"\[pause(?::[0-9.]+)?\]", "... ", text, flags=re.IGNORECASE)
@@ -561,7 +597,6 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
 
 
 def analyze_audio_and_subtitles(wav_path: Path, raw_text: str):
-    """วิเคราะห์คลื่นเสียง -> ได้ทั้งจังหวะปากมุบมิบ + ไทม์ไลน์ซับที่ล็อกตรงช่วงหยุดหายใจจริง"""
     with wave.open(str(wav_path), "rb") as wf:
         n_frames = wf.getnframes()
         rate = wf.getframerate()
@@ -590,8 +625,7 @@ def analyze_audio_and_subtitles(wav_path: Path, raw_text: str):
             st = 2 if (fi // 2) % 2 == 0 else 1
         mouth_states.append(st)
 
-    # --- Audio-Valley Subtitle Sync ---
-    tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", raw_text, flags=re.IGNORECASE)
+    tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", str(raw_text or ""), flags=re.IGNORECASE)
     phrases = []
     for tok in tokens:
         if not tok or not tok.strip():
@@ -697,7 +731,7 @@ def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
 
 
 def generate_free_background(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
-    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN":
+    if IMAGE_ENGINE == "FREE_POLLINATIONS_CLEAN" and prompt:
         q = requests.utils.quote(prompt)
         urls = [
             f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
@@ -968,7 +1002,7 @@ def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: floa
         d.rounded_rectangle([32, 108 + y_off, W - 32, 184 + y_off], radius=20, fill=(15, 23, 42, 210), outline=(251, 191, 36, 230), width=3)
         d.text((W // 2, 146 + y_off), pop, fill=(255, 255, 255, 255), font=fonts["pop"], anchor="mm")
 
-    bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or [])]
+    bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or []) if str(b).strip()]
     if bullets:
         card_top = 210
         card_h = 44 + len(bullets) * 58
@@ -1043,7 +1077,6 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
     for fi in range(total_frames):
         ft = fi / float(FPS)
         prog = fi / max(1, total_frames - 1)
-
         zoom = 1.0 + 0.065 * prog
         zw, zh = int(W * zoom), int(H * zoom)
         bg_z = bg_img.resize((zw, zh), Image.BILINEAR)
@@ -1078,7 +1111,8 @@ def render_puppet_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path
 def render_hero_video_scene(scene: dict, script: dict, bg_img: Image.Image, wav_path: Path, out_mp4: Path, fonts: dict, work_dir: Path):
     dur, _, sub_timeline = analyze_audio_and_subtitles(wav_path, str(scene.get("text") or ""))
     raw_hero = work_dir / f"hero_{scene['id']}.mp4"
-    has_paid_vid = generate_paid_hero_video(scene.get("video_prompt") or scene.get("bg_prompt") or "cinematic emotional 2D anime scene, soft lighting, vertical 9:16", raw_hero)
+    v_prompt = scene.get("video_prompt") or scene.get("bg_prompt") or "cinematic emotional 2D anime scene, soft lighting, vertical 9:16"
+    has_paid_vid = generate_paid_hero_video(v_prompt, raw_hero)
     total_frames = int(math.ceil(dur * FPS))
     tmp_vid = out_mp4.with_name(out_mp4.stem + "_novoice.mp4")
 
@@ -1166,8 +1200,15 @@ def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
 
-    script = generate_script_from_direct_prompt(DIRECT_PROMPT) if DIRECT_PROMPT else PILOT_TON_SCRIPT
-    print(f"🪷 Dharma V2.1 | {script.get('title', 'ธรรมใกล้ใจ')} | Preset={PRESET} ({TTS_ENGINE} / {VIDEO_ENGINE})", flush=True)
+    direct_json = try_parse_direct_json(DIRECT_PROMPT)
+    if direct_json:
+        script = direct_json
+    elif DIRECT_PROMPT:
+        script = call_llm_for_script(DIRECT_PROMPT)
+    else:
+        script = PILOT_TON_SCRIPT
+
+    print(f"🪷 Dharma Studio V3.0 | {script.get('title', 'ธรรมใกล้ใจ')} | Preset={PRESET} ({TTS_ENGINE}/{VIDEO_ENGINE})", flush=True)
 
     fonts = {
         "brand": find_thai_font(22),
@@ -1184,7 +1225,12 @@ def main():
     for idx, sc in enumerate(script.get("scenes") or []):
         sid = int(sc.get("id") or (idx + 1))
         sc["id"] = sid
-        sc["bg_prompt"] = sc.get("bg_prompt") or sc.get("video_prompt") or sc.get("image_prompt") or "warm cozy Thai 2D anime illustration background, soft bokeh, no people, no text, vertical 9:16"
+        sc["bg_prompt"] = (
+            sc.get("bg_prompt")
+            or sc.get("video_prompt")
+            or sc.get("image_prompt")
+            or "warm cozy Thai 2D anime illustration background, soft bokeh, no people, no text, vertical 9:16"
+        )
         wav_path = work_dir / f"voice_{sid:02d}.wav"
         bg_path = work_dir / f"bg_{sid:02d}.png"
         sc_mp4 = work_dir / f"scene_{sid:02d}.mp4"
@@ -1192,7 +1238,7 @@ def main():
         synthesize_scene_voice(sc, wav_path)
         dur, _, _ = analyze_audio_and_subtitles(wav_path, str(sc.get("text") or ""))
         total_dur += dur
-        bg_img = generate_free_background(sc.get("bg_prompt", ""), bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
+        bg_img = generate_free_background(sc["bg_prompt"], bg_path, seed=100 + sid, mood=sc.get("mood", "calm"))
 
         if sc.get("type") == "hero_video":
             render_hero_video_scene(sc, script, bg_img, wav_path, sc_mp4, fonts, work_dir)
@@ -1210,7 +1256,8 @@ def main():
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
-    final_mp4 = Path(f"dharma_{script.get('episode_code', 'v21').lower()}.mp4")
+    safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v3")).lower() or "v3"
+    final_mp4 = Path(f"dharma_{safe_code}.mp4")
     subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
@@ -1223,15 +1270,16 @@ def main():
         check=True,
     )
 
+    disc = f"\n⚠️ {script['disclaimer']}" if script.get("disclaimer") else ""
     caption = (
-        f"🪷 {script.get('title', 'ธรรมใกล้ใจ')}\n\n"
-        f"📖 อ้างอิง: {script.get('sutta_ref', '')}\n"
+        f"🪷 [{script.get('episode_code', '')}] {script.get('title', 'ธรรมใกล้ใจ')}\n\n"
+        f"📖 อ้างอิง: {script.get('sutta_ref', '')}{disc}\n"
         f"⚙️ โหมด: {PRESET}\n\n"
         f"{script.get('hashtags', '#ธรรมใกล้ใจ')}"
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V2.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":

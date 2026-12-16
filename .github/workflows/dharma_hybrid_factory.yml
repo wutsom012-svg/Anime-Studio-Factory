@@ -1,14 +1,14 @@
-name: 🪷 Dharma Studio V2.1 (พิมพ์พรอมพ์ -> เรนเดอร์ส่ง Telegram)
+name: 🪷 Dharma Studio V3.0 (รับ JSON ตรงจาก Google Sheet -> เรนเดอร์ส่ง Telegram)
 
 on:
   workflow_dispatch:
     inputs:
       prompt:
-        description: '✍️ พรอมพ์ยิงตรงให้ AI (เว้นว่าง = รันตอนตัวอย่างไอ่ต้น)'
+        description: '✍️ JSON บทละครจากชีต (หรือพิมพ์พรอมพ์เอง / เว้นว่าง = Pilot)'
         required: false
         default: ''
       preset:
-        description: '⚡ โหมดการผลิต (ตั้งค่าเริ่มต้นไว้ให้แล้ว)'
+        description: '⚡ โหมดการผลิต'
         type: choice
         default: '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)'
         options:
@@ -47,9 +47,8 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V2.1 Video
+      - name: Generate Dharma Studio V3.0 Video
         env:
-          DIRECT_PROMPT: "${{ github.event.inputs.prompt || '' }}"
           PRESET: "${{ github.event.inputs.preset || '⚡ ฟรีครบชุด (Gemini TTS + 2.5D)' }}"
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
