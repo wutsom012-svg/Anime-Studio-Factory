@@ -1,4 +1,4 @@
-name: 🪷 Dharma Studio V4.0 (ไฮบริด CF FLUX + 2.5D -> Telegram)
+name: 🪷 Dharma Studio V5.0 (ไฮบริด CF FLUX + 2.5D -> Telegram)
 
 on:
   workflow_dispatch:
@@ -15,6 +15,18 @@ on:
           - 'AUTO_API (ค่าเริ่มต้น: ให้ API แต่งบทอัตโนมัติ)'
           - 'SHEET_JSON (ดึงก้อนโค้ด JSON จากชีตมาเรนเดอร์ทันที)'
           - 'RANDOM_DHARMA_STORY (สุ่มหลักธรรม + แต่งเรื่องชีวิตต้น 10 ซีนวนไปเรื่อยๆ)'
+      story_mode:
+        description: '🎥 โหมดเล่าเรื่อง & มุมกล้อง V5.0 (เจน 3-5 ภาพต่อเนื่อง/ซีน ไม่มีสไลด์โชว์แช่)'
+        type: choice
+        default: 'AUTO_ROTATE_ALL (สุ่มสลับทั้ง 5 โหมดใหม่วนไปเรื่อยๆ)'
+        options:
+          - 'AUTO_ROTATE_ALL (สุ่มสลับทั้ง 5 โหมดใหม่วนไปเรื่อยๆ)'
+          - '1_ESSAY_STILL_LIFE (แนว 1: Video Essay ภาพสิ่งของ/แสงเงา ไร้หน้าคน ไม่เทศน์)'
+          - '2_EAVESDROP_CINEMA (แนว 2: แอบฟังคนคุย โลเคชันเดียว สลับหลายมุม + มุมมองพระเจ้า)'
+          - '3_RAW_DIARY_POV (แนว 3: บันทึกเสียงบุคคลที่ 1 ดิบ จริง ไม่มีเปลือก)'
+          - '4_RAPID_FRAME_MONTAGE (แนว 4: เจนเฟรมรัวๆ 5 ภาพ/ซีน ขยับต่อเนื่องแบบสตอรี่บอร์ด)'
+          - '5_OFFICE_CHAOS_SERIES (แนว 5: ซีรีส์ ออฟฟิศป่วนใจ ตลกร้าย + ตัวละครประจำ)'
+          - 'LEGACY_CLASSIC (โหมดเดิม V4.0)'
       character_style:
         description: '🎭 แบบตัวละคร 2.5D (ค่าเริ่มต้น = สติกเกอร์วาดเองคมชัด ขยับปาก 3 ท่า | CUSTOM_PNG_RIG = ดึงภาพ PNG จากโฟลเดอร์)'
         type: choice
@@ -99,7 +111,7 @@ jobs:
           curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V4.0 Hybrid Video (CF FLUX + 2.5D)
+      - name: Generate Dharma Studio V5.0 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
