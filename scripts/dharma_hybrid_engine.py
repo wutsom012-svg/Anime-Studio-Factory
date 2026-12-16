@@ -140,7 +140,7 @@ GEMINI_TTS_PRESETS = {
     "friend_excited": {"voice": "Puck", "style": "curious, surprised, casual natural Thai friend chatting energetically"},
     "ton_smug": {"voice": "Fenrir", "style": "smug, boastful, slightly cocky and confident Thai young man flexing"},
     "narrator_warm": {"voice": "Charon", "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy"},
-    "narrator_dramatic": {"voice": "Enceladus", "style": "soft, somber, reflective, slightly slower emotional Thai narration"},
+    "narrator_dramatic": {"voice": "Charon", "style": "warm, empathetic, grounded Thai storyteller speaking with gentle emotional weight, natural conversational tone, no whispering, not preachy"},
     "narrator_female_calm": {"voice": "Aoede", "style": "gentle, warm, reassuring Thai narrator with natural soothing pauses"},
 }
 
@@ -366,11 +366,12 @@ def composite_at(base: Image.Image, fg: Image.Image, x: int, y: int):
 
 
 def sanitize_display_text(text: str) -> str:
-    t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", str(text or ""), flags=re.IGNORECASE)
+    t = re.sub(r"<[^>]+>", "", str(text or ""))
+    t = re.sub(r"\*\*|\*|__", "", t)
+    t = re.sub(r"\[pause(?::[0-9.]+)?\]", " ", t, flags=re.IGNORECASE)
     t = t.replace("•", "-").replace("—", "-").replace("–", "-").replace("…", "...")
     t = re.sub(r"\s+", " ", t).strip()
     return t
-
 
 def find_thai_font(size: int):
     candidates = [
@@ -465,12 +466,12 @@ def build_prompt_from_sheet_idea(gas_data: dict) -> str:
 - ซีน 5 (สรุปพระสูตร/หลักฐาน 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ)
 - ซีน 6 (ลองทำ + CTA 43-54 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" """
     else:
-        scene_plan = """- ซีน 1 (Hook ละคร 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="เพื่อน", voice_preset="friend_excited", side="left", mood="shock"
-- ซีน 2 (โต้ตอบขยายปม 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="ตัวเอก", voice_preset="ton_smug", side="right", mood="smug"
-- ซีน 3 (เบรกอารมณ์ด้วยภาพเล่าเรื่อง 13-21 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพประกอบเล่าเหตุการณ์เต็มจอ)
-- ซีน 4 (ฉากพีคอารมณ์ 21-29 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="sad"
-- ซีน 5 (แก่นธรรมจากพระสูตร 29-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อ ไม่เกินบรรทัดละ 32 ตัวอักษร)
-- ซีน 6 (ลองทำวันนี้ 1 อย่าง + CTA 43-55 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" (ภาพปิดท้ายอบอุ่นเต็มจอ) """
+        scene_plan = """- ซีน 1 (Hook ละคร 0-6 วิ): type="puppet_25d", speaker="friend", speaker_name="เพื่อน", voice_preset="friend_excited", side="left", mood="shock" — เปิดด้วยคำทัก/สถานการณ์จริงที่คนดูสะดุด
+- ซีน 2 (หลงระเริง/อวด 6-13 วิ): type="puppet_25d", speaker="ton", speaker_name="ตัวเอก", voice_preset="ton_smug", side="right", mood="smug" — ตัวเอกตอบกลับอย่างมั่นใจ (ยังไม่เฉลยผลลัพธ์)
+- ซีน 3 (ชีวิตหลังจากนั้น — จุดตกต่ำ 13-22 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="sad" — เล่าชะตากรรมจริงของตัวเอกในอีกไม่กี่สัปดาห์ต่อมา (เช่น เงินเริ่มหมด โดนทวงหนี้ นอนไม่หลับ ใจพัง) *ซีนนี้ห้ามเพิ่งยกพระธรรมมาเทศน์ ให้เล่าเรื่องชีวิตล้วนๆ*
+- ซีน 4 (จุดฉุกคิด — สอดแทรกธรรมะเนียนๆ 22-31 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" — ระหว่างที่ตัวเอกนั่งจมกับปัญหา ค่อยๆ เชื่อมเข้าคำเตือนของพระพุทธเจ้าด้วยภาษาเพื่อนคุยกัน ("ซึ่งเรื่องนี้พระพุทธเจ้าเคยเตือนไว้ตรงเป๊ะเลยครับ...") ห้ามใช้ภาษาเทศน์แข็งๆ
+- ซีน 5 (แก่นธรรมกระชับ 31-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" — ย่อยหลักธรรมเชื่อมกับชีวิตตัวเอก + ใส่ bullet_card 3-4 ข้อสั้นๆ (*ห้ามใส่แท็ก HTML เช่น <b> หรือเครื่องหมายดอกจันเด็ดขาด*)
+- ซีน 6 (ชีวิตตัวเอกหลังนำธรรมะไปใช้ — Aftermath + CTA 43-56 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" — ตัดกลับมาให้เห็นชีวิตตัวเอกหลังจากตั้งสติ/เปลี่ยนนิสัยได้จริง (เช่น ยอมรับความจริง วางมือถือ เริ่มต้นใหม่ด้วยงานสุจริต ยิ้มได้อย่างสบายใจ) + ฝากข้อคิดสั้นๆ และชวนติดตาม "ธรรมใกล้ใจ" """
 
     ref_line = (
         f"{d_ref.get('source', '')} | ขอบเขต: {d_ref.get('scope', '')}"
@@ -1138,11 +1139,16 @@ def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=
 
 def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: bool = False) -> Image.Image:
     meta = CHAR_META.get(speaker_key, CHAR_META["narrator"])
-    custom_rig = Path(f"assets/dharma_rigs/{speaker_key}_{mouth_state}.png")
-    if custom_rig.exists():
-        raw = Image.open(custom_rig).convert("RGBA")
-        raw.thumbnail((260, 312), Image.LANCZOS)
-        return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
+    rig_candidates = [
+        Path(f"assets/dharma_rigs/{speaker_key}_{mouth_state}.png"),
+        Path(f"assets/dharma_rigs/{speaker_key}_0.png"),
+        Path(f"assets/dharma_rigs/{speaker_key}.png"),
+    ]
+    for custom_rig in rig_candidates:
+        if custom_rig.exists():
+            raw = Image.open(custom_rig).convert("RGBA")
+            raw.thumbnail((260, 312), Image.LANCZOS)
+            return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
 
     S = 2
     cw, ch = 440 * S, 540 * S
@@ -1534,6 +1540,60 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
     tmp_vid.unlink(missing_ok=True)
 
 
+def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: float = 0.32):
+    n = len(scene_mp4s)
+    if n == 0:
+        raise RuntimeError("No scenes to merge")
+    if n == 1:
+        Path(scene_mp4s[0]).replace(out_mp4)
+        return durations[0]
+
+    inputs = []
+    for p in scene_mp4s:
+        inputs += ["-i", str(p)]
+
+    v_filters, a_filters = [], []
+    for i in range(n):
+        v_filters.append(f"[{i}:v]fps={FPS},settb=AVTB,format=yuv420p[v{i}]")
+        a_filters.append(f"[{i}:a]aresample={SR},aformat=sample_fmts=fltp:channel_layouts=mono[a{i}]")
+
+    cur_v, cur_a = "v0", "a0"
+    acc_dur = durations[0]
+    for i in range(1, n):
+        fd = min(fade_dur, durations[i - 1] * 0.30, durations[i] * 0.30)
+        offset = max(0.1, acc_dur - fd)
+        nxt_v = f"vx{i}" if i < n - 1 else "vout"
+        nxt_a = f"ax{i}" if i < n - 1 else "aout"
+        v_filters.append(f"[{cur_v}][v{i}]xfade=transition=fade:duration={fd:.3f}:offset={offset:.3f}[{nxt_v}]")
+        a_filters.append(f"[{cur_a}][a{i}]acrossfade=d={fd:.3f}:c1=tri:c2=tri[{nxt_a}]")
+        cur_v, cur_a = nxt_v, nxt_a
+        acc_dur = offset + durations[i]
+
+    fc = ";".join(v_filters + a_filters)
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error"] + inputs + [
+                "-filter_complex", fc,
+                "-map", "[vout]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k",
+                str(out_mp4),
+            ],
+            check=True,
+        )
+        print(f"✨ เชื่อมฉากด้วย Smooth Crossfade ({fade_dur}s) สำเร็จ! ความยาวรวม {acc_dur:.1f}s", flush=True)
+        return acc_dur
+    except Exception as e:
+        print(f"⚠️ xfade fallback -> concat: {e}", flush=True)
+        lst = out_mp4.with_suffix(".concat.txt")
+        lst.write_text("\n".join(f"file '{Path(p).resolve()}'" for p in scene_mp4s), encoding="utf-8")
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out_mp4)],
+            check=True,
+        )
+        return sum(durations)
+
+
 def synthesize_soft_dharma_bgm(dur_sec: float, out_wav: Path):
     n = int(SR * (dur_sec + 1.0))
     t = np.arange(n, dtype=np.float32) / SR
@@ -1577,7 +1637,7 @@ def main():
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.3 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V3.4 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
@@ -1592,6 +1652,7 @@ def main():
     }
     puppet_cache = {}
     scene_mp4s = []
+    scene_durs = []
     total_dur = 0.0
 
     for idx, sc in enumerate(script.get("scenes") or []):
@@ -1614,14 +1675,10 @@ def main():
 
         render_scene_hybrid(sc, script, bg_img, wav_path, sc_mp4, fonts, puppet_cache, work_dir)
         scene_mp4s.append(sc_mp4)
+        scene_durs.append(dur)
 
-    concat_txt = work_dir / "concat.txt"
-    concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in scene_mp4s), encoding="utf-8")
     merged_raw = work_dir / "merged_raw.mp4"
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_raw)],
-        check=True,
-    )
+    total_dur = merge_scenes_with_xfade(scene_mp4s, scene_durs, merged_raw, fade_dur=0.32)
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
@@ -1651,7 +1708,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.3: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.4: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
