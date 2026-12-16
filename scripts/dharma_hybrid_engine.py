@@ -622,6 +622,9 @@ def split_by_pauses(text: str):
     return chunks or [(sanitize_display_text(text), 0.0)]
 
 
+_EXHAUSTED_TTS_KEYS = set()
+
+
 def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: list) -> bool:
     from google import genai
     from google.genai import types
@@ -629,6 +632,8 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
     cfg = GEMINI_TTS_PRESETS.get(preset_key, GEMINI_TTS_PRESETS["narrator_warm"])
     for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
         for key in keys:
+            if (mdl, key) in _EXHAUSTED_TTS_KEYS:
+                continue
             try:
                 client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
                 resp = client.models.generate_content(
@@ -660,9 +665,11 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
                         raw_wav.unlink(missing_ok=True)
                         return True
             except Exception as e:
-                print(f"⚠️ Gemini TTS ({mdl}) retry: {str(e)[:120]}", flush=True)
+                err_s = str(e)
+                if "429" in err_s or "RESOURCE_EXHAUSTED" in err_s:
+                    _EXHAUSTED_TTS_KEYS.add((mdl, key))
+                print(f"⚠️ Gemini TTS ({mdl}) retry: {err_s[:110]}", flush=True)
     return False
-
 
 async def _edge_save_wave(text: str, cfg: dict, mp3_path: Path):
     import edge_tts
@@ -924,12 +931,25 @@ def make_procedural_cinematic_bg(seed: int, mood: str) -> Image.Image:
     return Image.alpha_composite(bg, bokeh)
 
 
+def _sanitize_cf_prompt(prompt: str) -> str:
+    bad_words = [
+        r"\bbedroom\b", r"\bbed\b", r"\bgambling\b", r"\bcasino\b", r"\bdebt\b",
+        r"\bkill\b", r"\bdead\b", r"\bblood\b", r"\bgun\b", r"\bdrunk\b",
+        r"\bnaked\b", r"\bbare\b", r"\bbody\b", r"\bdespair\b", r"\bdepression\b",
+    ]
+    clean = prompt
+    for pat in bad_words:
+        clean = re.sub(pat, "quiet room", clean, flags=re.IGNORECASE)
+    return clean + ", wholesome peaceful anime art, safe for all ages"
+
+
 def _try_cloudflare_flux(prompt: str, out_png: Path):
     global _CF_ROTATE_IDX
     if not CF_POOL:
         return None
     n = len(CF_POOL)
-    for attempt in range(n):
+    cur_prompt = prompt
+    for attempt in range(n + 1):
         idx = (_CF_ROTATE_IDX + attempt) % n
         acc_id, token = CF_POOL[idx]
         url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
@@ -937,7 +957,7 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
             r = requests.post(
                 url,
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={"prompt": prompt, "steps": 4},
+                json={"prompt": cur_prompt, "steps": 4},
                 timeout=55,
             )
             if r.status_code == 200:
@@ -959,11 +979,14 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
                     print(f"🎨 [Cloudflare FLUX Acc#{idx+1}/{n}] เจนภาพสำเร็จ! ({im.width}x{im.height} -> 720x1280)", flush=True)
                     return fitted
             else:
-                print(f"⚠️ CF Acc#{idx+1} HTTP {r.status_code}: {r.text[:100]}", flush=True)
+                if r.status_code == 400 and "NSFW" in r.text:
+                    print(f"⚠️ CF Acc#{idx+1} กรอง NSFW เข้มเกิน -> ล้างคำแล้วลองซ้ำอัตโนมัติ", flush=True)
+                    cur_prompt = _sanitize_cf_prompt(cur_prompt)
+                else:
+                    print(f"⚠️ CF Acc#{idx+1} HTTP {r.status_code}: {r.text[:100]}", flush=True)
         except Exception as e:
             print(f"⚠️ CF Acc#{idx+1} error: {str(e)[:90]}", flush=True)
     return None
-
 
 def _try_hf_flux(prompt: str, out_png: Path):
     if not HF_TOKEN:
@@ -1089,7 +1112,7 @@ def generate_paid_hero_video(video_prompt: str, out_mp4: Path) -> bool:
 # 4. 2x SSAA 2.5D POP-OUT PUPPETS + FULL-IMAGE KEN BURNS + SYNCED SUBTITLE UI
 # ------------------------------------------------------------------------------
 def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=(255, 255, 255)) -> Image.Image:
-    pad = border_px + 28
+    pad = border_px + 22
     cw, ch = rgba_img.width + pad * 2, rgba_img.height + pad * 2
     canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     alpha = rgba_img.split()[3]
@@ -1118,8 +1141,8 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
     custom_rig = Path(f"assets/dharma_rigs/{speaker_key}_{mouth_state}.png")
     if custom_rig.exists():
         raw = Image.open(custom_rig).convert("RGBA")
-        raw.thumbnail((440, 560), Image.LANCZOS)
-        return add_sticker_popout_effect(raw, border_px=9, accent=meta["accent"])
+        raw.thumbnail((260, 312), Image.LANCZOS)
+        return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
 
     S = 2
     cw, ch = 440 * S, 540 * S
@@ -1223,8 +1246,8 @@ def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: boo
         d.rounded_rectangle([cx - 19*S, my - 9*S, cx + 19*S, my - 1*S], radius=3*S, fill=(255, 255, 255, 255))
         d.ellipse([cx - 14*S, my + 8*S, cx + 14*S, my + 22*S], fill=(248, 113, 113, 255))
 
-    smooth = img.resize((440, 540), Image.LANCZOS)
-    return add_sticker_popout_effect(smooth, border_px=9, accent=meta["accent"])
+    smooth = img.resize((260, 312), Image.LANCZOS)
+    return add_sticker_popout_effect(smooth, border_px=6, accent=meta["accent"])
 
 
 def wrap_thai_text(text: str, font, max_w: int, draw: ImageDraw.ImageDraw):
@@ -1261,52 +1284,126 @@ def get_active_subtitle(timeline, frame_t: float) -> str:
     return timeline[-1][2] if timeline else ""
 
 
+SAFE_LEFT = 36
+SAFE_RIGHT_RAIL = 604  # เว้นขอบขวา 116px กันปุ่มกดใจ/คอมเมนต์/แชร์ 100%
+_SCRIM_CACHE = None
+
+
+def _get_safe_scrim() -> Image.Image:
+    global _SCRIM_CACHE
+    if _SCRIM_CACHE is None:
+        arr = np.zeros((H, W, 4), dtype=np.uint8)
+        top_y = np.linspace(1.0, 0.0, 260, dtype=np.float32)[:, None]
+        arr[:260, :, 0] = 15
+        arr[:260, :, 1] = 18
+        arr[:260, :, 2] = 28
+        arr[:260, :, 3] = np.clip((top_y ** 1.6) * 110, 0, 110).astype(np.uint8)
+        bot_h = H - 780
+        bot_y = np.linspace(0.0, 1.0, bot_h, dtype=np.float32)[:, None]
+        arr[780:, :, 0] = 12
+        arr[780:, :, 1] = 15
+        arr[780:, :, 2] = 24
+        arr[780:, :, 3] = np.clip((bot_y ** 1.35) * 145, 0, 145).astype(np.uint8)
+        _SCRIM_CACHE = Image.fromarray(arr, mode="RGBA")
+    return _SCRIM_CACHE
+
+
+def _draw_shadow_text(d: ImageDraw.ImageDraw, pos, text, font, fill, anchor="mm", shadow_alpha=155):
+    x, y = pos
+    d.text((x, y + 2), text, fill=(10, 12, 20, shadow_alpha), font=font, anchor=anchor)
+    d.text((x, y), text, fill=fill, font=font, anchor=anchor)
+
+
 def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: float, dur: float, sub_timeline, fonts: dict):
+    frame = Image.alpha_composite(frame, _get_safe_scrim())
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    d.rounded_rectangle([26, 36, 224, 82], radius=22, fill=(15, 23, 42, 175), outline=(254, 243, 199, 130), width=2)
-    d.text((125, 59), "ธรรมใกล้ใจ", fill=(254, 243, 199, 255), font=fonts["brand"], anchor="mm")
+    # 1. ป้ายชื่อช่อง "ธรรมใกล้ใจ" แบบมินิมอลสีครีมอบอุ่น ใน Safe Zone บน (y=128..156)
+    brand_txt = "ธรรมใกล้ใจ"
+    bw = int(d.textlength(brand_txt, font=fonts["brand"]) + 34)
+    bx0 = (W - bw) // 2
+    d.rounded_rectangle([bx0, 128, bx0 + bw, 156], radius=14, fill=(254, 249, 239, 220), outline=(217, 119, 6, 130), width=1)
+    d.text((W // 2, 142), brand_txt, fill=(120, 53, 15, 255), font=fonts["brand"], anchor="mm")
 
+    # 2. ไตเติ้ล Hook แบบกระจกฝ้าโปร่งแสง ขนาดพอดีคำ
     pop = sanitize_display_text(scene.get("caption_pop", ""))
     if pop:
-        alpha_in = min(1.0, frame_t / 0.25)
-        y_off = int((1.0 - alpha_in) * -16)
-        d.rounded_rectangle([32, 108 + y_off, W - 32, 184 + y_off], radius=20, fill=(15, 23, 42, 210), outline=(251, 191, 36, 230), width=3)
-        d.text((W // 2, 146 + y_off), pop, fill=(255, 255, 255, 255), font=fonts["pop"], anchor="mm")
+        alpha_in = min(1.0, frame_t / 0.28)
+        y_off = int((1.0 - alpha_in) * -12)
+        pop_lines = wrap_thai_text(pop, fonts["pop"], W - 120, d)[:2]
+        max_lw = max((d.textlength(ln, font=fonts["pop"]) for ln in pop_lines), default=220)
+        pill_w = min(W - 84, max(240, int(max_lw + 52)))
+        pill_h = 20 + len(pop_lines) * 34
+        px0 = (W - pill_w) // 2
+        py0 = 166 + y_off
+        d.rounded_rectangle(
+            [px0, py0, px0 + pill_w, py0 + pill_h],
+            radius=18,
+            fill=(20, 22, 32, 155),
+            outline=(254, 243, 199, 145),
+            width=2,
+        )
+        for li, ln in enumerate(pop_lines):
+            _draw_shadow_text(d, (W // 2, py0 + 26 + li * 34), ln, fonts["pop"], (255, 251, 242, 255))
 
+    # 3. การ์ดหลักธรรม (Bullet Card) กะทัดรัด โทนครีมอบอุ่น ไม่ล้ำปุ่มขวา (x=36..600)
     bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or []) if str(b).strip()]
     if bullets:
-        card_top = 210
-        card_h = 44 + len(bullets) * 58
-        d.rounded_rectangle([36, card_top, W - 36, card_top + card_h], radius=22, fill=(251, 249, 245, 238), outline=(217, 119, 6, 220), width=3)
-        for bi, btxt in enumerate(bullets):
-            reveal_t = (bi / max(1, len(bullets))) * (dur * 0.62)
+        card_top = 244
+        card_x0, card_x1 = SAFE_LEFT, SAFE_RIGHT_RAIL - 4
+        wrapped_items = [wrap_thai_text(b, fonts["bullet"], (card_x1 - card_x0) - 52, d)[0] for b in bullets[:4]]
+        row_h = 44
+        card_h = 26 + len(wrapped_items) * row_h
+        d.rounded_rectangle(
+            [card_x0, card_top, card_x1, card_top + card_h],
+            radius=18,
+            fill=(254, 250, 242, 234),
+            outline=(217, 119, 6, 165),
+            width=2,
+        )
+        for bi, btxt in enumerate(wrapped_items):
+            reveal_t = (bi / max(1, len(wrapped_items))) * (dur * 0.58)
             if frame_t >= reveal_t:
-                d.text((62, card_top + 36 + bi * 58), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
+                ry = card_top + 32 + bi * row_h
+                d.ellipse([card_x0 + 18, ry - 6, card_x0 + 30, ry + 6], fill=(217, 119, 6, 230))
+                d.text((card_x0 + 42, ry), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
 
+    # 4. ซับไตเติลใน Safe Zone 100% (x=36..600 เว้นปุ่มขวา 120px | ยกขึ้นจบที่ y=984 เว้นขอบล่าง 296px)
     spk = CHAR_META.get(scene.get("speaker", "narrator"), CHAR_META["narrator"])
     spk_label = sanitize_display_text(scene.get("speaker_name") or spk["label"])[:14]
     active_txt = get_active_subtitle(sub_timeline, frame_t)
-    vis_lines = wrap_thai_text(active_txt, fonts["sub"], W - 108, d)[:2] or [""]
+    sub_x0, sub_x1 = SAFE_LEFT, SAFE_RIGHT_RAIL - 4
+    sub_cx = (sub_x0 + sub_x1) // 2
+    vis_lines = wrap_thai_text(active_txt, fonts["sub"], (sub_x1 - sub_x0) - 44, d)[:2] or [""]
 
-    sub_h = 44 + len(vis_lines) * 44
-    sub_y1 = H - 96
+    sub_h = 30 + len(vis_lines) * 38
+    sub_y1 = 984
     sub_y0 = sub_y1 - sub_h
-    d.rounded_rectangle([32, sub_y0, W - 32, sub_y1], radius=22, fill=(12, 16, 28, 220), outline=(*spk["accent"], 220), width=3)
-    tag_w = max(150, int(d.textlength(spk_label, font=fonts["tag"]) + 42))
-    d.rounded_rectangle([50, sub_y0 - 20, 50 + tag_w, sub_y0 + 16], radius=14, fill=(*spk["accent"], 255))
-    d.text((50 + tag_w // 2, sub_y0 - 2), spk_label, fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
+
+    d.rounded_rectangle(
+        [sub_x0, sub_y0, sub_x1, sub_y1],
+        radius=18,
+        fill=(15, 18, 28, 196),
+        outline=(*spk["accent"], 175),
+        width=2,
+    )
+    tag_w = max(112, int(d.textlength(spk_label, font=fonts["tag"]) + 30))
+    d.rounded_rectangle([sub_x0 + 16, sub_y0 - 16, sub_x0 + 16 + tag_w, sub_y0 + 13], radius=11, fill=(*spk["accent"], 245))
+    d.text((sub_x0 + 16 + tag_w // 2, sub_y0 - 2), spk_label, fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
 
     for li, ltxt in enumerate(vis_lines):
-        d.text((W // 2, sub_y0 + 38 + li * 44), ltxt, fill=(255, 255, 255, 255), font=fonts["sub"], anchor="mm")
+        _draw_shadow_text(d, (sub_cx, sub_y0 + 30 + li * 38), ltxt, fonts["sub"], (255, 255, 255, 255))
 
+    # 5. อ้างอิงพระสูตร (ยกมาวางใต้ซับที่ y=1006 ไม่โดนชื่อช่อง/แคปชันแอปด้านล่างบัง)
     ref = sanitize_display_text(script.get("sutta_ref", ""))
     if ref:
-        d.text((W // 2, H - 52), f"ที่มา: {ref}", fill=(241, 245, 249, 225), font=fonts["ref"], anchor="mm")
+        ref_txt = f"ที่มา: {ref}"
+        if d.textlength(ref_txt, font=fonts["ref"]) > (sub_x1 - sub_x0):
+            ref_txt = ref_txt[:46] + "..."
+        _draw_shadow_text(d, (sub_cx, 1006), ref_txt, fonts["ref"], (248, 250, 252, 235), shadow_alpha=200)
 
     return Image.alpha_composite(frame, ov)
-
 
 def ease_out_back(u: float) -> float:
     c1 = 1.70158
@@ -1379,12 +1476,12 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
         if show_puppet:
             sp_w, sp_h = get_sp(0, False).size
             if side == "left":
-                target_x, start_x = -18, -sp_w
+                target_x, start_x = 20, -sp_w
             elif side == "right":
-                target_x, start_x = W - sp_w + 18, W + 40
+                target_x, start_x = SAFE_RIGHT_RAIL - sp_w, W + 40
             else:
-                target_x, start_x = (W - sp_w) // 2, (W - sp_w) // 2
-            base_y = H - sp_h - (145 if scene.get("bullet_card") else 168)
+                target_x, start_x = (SAFE_RIGHT_RAIL + SAFE_LEFT - sp_w) // 2, (SAFE_RIGHT_RAIL + SAFE_LEFT - sp_w) // 2
+            base_y = 892 - sp_h
 
         use_rain = (not show_puppet) and (mood == "sad" or sc_type == "hero_video")
         drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 46)] for _ in range(55)] if use_rain else []
@@ -1480,18 +1577,18 @@ def main():
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.2 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V3.3 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
 
     fonts = {
-        "brand": find_thai_font(22),
-        "pop": find_thai_font(30),
-        "bullet": find_thai_font(24),
-        "sub": find_thai_font(28),
-        "tag": find_thai_font(20),
-        "ref": find_thai_font(19),
+        "brand": find_thai_font(17),
+        "pop": find_thai_font(25),
+        "bullet": find_thai_font(21),
+        "sub": find_thai_font(25),
+        "tag": find_thai_font(17),
+        "ref": find_thai_font(16),
     }
     puppet_cache = {}
     scene_mp4s = []
@@ -1554,7 +1651,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.2: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.3: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":

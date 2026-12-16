@@ -1,4 +1,4 @@
-name: 🪷 Dharma Studio V3.2 (ไฮบริด CF FLUX + 2.5D -> Telegram)
+name: 🪷 Dharma Studio V3.3 (ไฮบริด CF FLUX + 2.5D -> Telegram)
 
 on:
   workflow_dispatch:
@@ -73,7 +73,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V3.2 Hybrid Video (CF FLUX + 2.5D)
+      - name: Generate Dharma Studio V3.3 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
