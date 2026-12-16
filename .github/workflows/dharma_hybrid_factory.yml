@@ -1,93 +1,40 @@
-name: 🪷 Dharma Studio V5.0 (ไฮบริด CF FLUX + 2.5D -> Telegram)
+name: 🎬 Dharma Studio V5.1 (กดรันง่าย 4 ช่อง -> Telegram)
 
 on:
   workflow_dispatch:
     inputs:
-      ep_code:
-        description: 'ชื่อตอนในแท็บ คิวผลิตจริง (LATEST = แถวล่าสุด | NEXT = คิวถัดไป | หรือรหัสเช่น EP-01)'
-        required: true
-        default: 'LATEST'
-      script_source:
-        description: '📝 แหล่งบทละคร (ค่าเริ่มต้น = API แต่งบทเอง | SHEET_JSON = ใช้ก้อนโค้ด JSON ที่วางในชีต)'
-        type: choice
-        default: 'AUTO_API (ค่าเริ่มต้น: ให้ API แต่งบทอัตโนมัติ)'
-        options:
-          - 'AUTO_API (ค่าเริ่มต้น: ให้ API แต่งบทอัตโนมัติ)'
-          - 'SHEET_JSON (ดึงก้อนโค้ด JSON จากชีตมาเรนเดอร์ทันที)'
-          - 'RANDOM_DHARMA_STORY (สุ่มหลักธรรม + แต่งเรื่องชีวิตต้น 10 ซีนวนไปเรื่อยๆ)'
       story_mode:
-        description: '🎥 โหมดเล่าเรื่อง & มุมกล้อง V5.0 (เจน 3-5 ภาพต่อเนื่อง/ซีน ไม่มีสไลด์โชว์แช่)'
+        description: '🎬 1. เลือกแนวคลิป'
         type: choice
-        default: 'AUTO_ROTATE_ALL (สุ่มสลับทั้ง 5 โหมดใหม่วนไปเรื่อยๆ)'
+        default: 'AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)'
         options:
-          - 'AUTO_ROTATE_ALL (สุ่มสลับทั้ง 5 โหมดใหม่วนไปเรื่อยๆ)'
-          - '1_ESSAY_STILL_LIFE (แนว 1: Video Essay ภาพสิ่งของ/แสงเงา ไร้หน้าคน ไม่เทศน์)'
-          - '2_EAVESDROP_CINEMA (แนว 2: แอบฟังคนคุย โลเคชันเดียว สลับหลายมุม + มุมมองพระเจ้า)'
-          - '3_RAW_DIARY_POV (แนว 3: บันทึกเสียงบุคคลที่ 1 ดิบ จริง ไม่มีเปลือก)'
-          - '4_RAPID_FRAME_MONTAGE (แนว 4: เจนเฟรมรัวๆ 5 ภาพ/ซีน ขยับต่อเนื่องแบบสตอรี่บอร์ด)'
-          - '5_OFFICE_CHAOS_SERIES (แนว 5: ซีรีส์ ออฟฟิศป่วนใจ ตลกร้าย + ตัวละครประจำ)'
-          - 'LEGACY_CLASSIC (โหมดเดิม V4.0)'
-      character_style:
-        description: '🎭 แบบตัวละคร 2.5D (ค่าเริ่มต้น = สติกเกอร์วาดเองคมชัด ขยับปาก 3 ท่า | CUSTOM_PNG_RIG = ดึงภาพ PNG จากโฟลเดอร์)'
+          - 'AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)'
+          - '1_ESSAY_STILL_LIFE (Video Essay สิ่งของ/แสงเงา ไร้หน้าคน)'
+          - '2_EAVESDROP_CINEMA (แอบฟังคุยกัน หลายมุม + มุมพระเจ้า)'
+          - '3_RAW_DIARY_POV (ไดอารี่เสียง ดิบ จริง ไม่มีเปลือก)'
+          - '4_RAPID_FRAME_MONTAGE (เฟรมรัวๆ 5 ภาพ/ซีน สตอรี่บอร์ด)'
+          - '5_OFFICE_CHAOS_SERIES (ซีรีส์ ออฟฟิศป่วนใจ)'
+          - 'CLASSIC_25D (โหมดเดิม ต้น+เพื่อน สติกเกอร์ขยับปาก)'
+      script_source:
+        description: '📝 2. เอาเนื้อเรื่องจากไหน?'
         type: choice
-        default: 'VECTOR_ANIMATED_25D (ตัวสติกเกอร์วาดเอง คมชัด ขยับปาก 3 ท่า — ค่าเริ่มต้น)'
+        default: 'RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)'
         options:
-          - 'VECTOR_ANIMATED_25D (ตัวสติกเกอร์วาดเอง คมชัด ขยับปาก 3 ท่า — ค่าเริ่มต้น)'
-          - 'CUSTOM_PNG_RIG (ดึงภาพ PNG จาก assets/dharma_rigs/)'
+          - 'RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)'
+          - 'SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)'
+          - 'SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)'
+      ep_code:
+        description: '📌 3. รหัสตอน หรือพิมพ์ไอเดียเองสั้นๆ (ถ้าสุ่มไม่ต้องแก้)'
+        required: false
+        default: 'LATEST'
       duration_mode:
-        description: '⏱️ ความยาวคลิป (สั้น 1.5 นาที / กลาง 4 นาที / ซีรีส์ยาว 10-15 นาที)'
+        description: '⏱️ 4. ความยาวคลิป'
         type: choice
-        default: 'SHORT_90S (คลิปสั้น ~1.5 นาที / 8 ซีน)'
+        default: 'SHORT_90S (คลิปสั้น 1-2 นาที)'
         options:
-          - 'SHORT_90S (คลิปสั้น ~1.5 นาที / 8 ซีน)'
-          - 'MEDIUM_4M (คลิปกลาง ~3-5 นาที / 18 ซีน)'
-          - 'LONG_YT_12M (ซีรีส์ยาว ~10-15 นาที / 42 ซีน)'
-      render_mode:
-        description: 'โหมดภาพไฮบริด (CF FLUX + 2.5D)'
-        type: choice
-        default: 'HYBRID_CF_IMAGE_25D (สลับตัวละคร 2.5D + ภาพเจน CF เต็มจอ)'
-        options:
-          - 'HYBRID_CF_IMAGE_25D (สลับตัวละคร 2.5D + ภาพเจน CF เต็มจอ)'
-          - 'FULL_CF_IMAGE_CINEMATIC (ภาพเจน CF FLUX เต็มจอทุกซีน)'
-          - 'PUPPET_25D_ALL_SCENES (ตัวละคร 2.5D ทุกซีน บนฉาก CF)'
-      visual_style:
-        description: 'สไตล์ภาพเจน CF FLUX'
-        type: choice
-        default: 'dharma_cinematic_realistic'
-        options:
-          - 'dharma_cinematic_realistic'
-          - 'warm_anime_25d'
-          - 'minimal_watercolor'
-          - 'cinematic_drama'
-          - 'flat_vector_story'
-      voice_tone:
-        description: 'โทนเสียงพากย์'
-        type: choice
-        default: 'AUTO_BY_STYLE (สลับตามตัวละครอัตโนมัติ)'
-        options:
-          - 'AUTO_BY_STYLE (สลับตามตัวละครอัตโนมัติ)'
-          - 'DOCUMENTARY_WARM (สารคดีอบอุ่นชาย)'
-          - 'CALM_FEMALE (นุ่มนวลหญิง/สมาธิ)'
-          - 'DRAMATIC_DEEP (ทุ้มลึกดราม่า)'
-          - 'EDGE_WAVE_BACKUP (เสียงสำรองไม่จำกัด)'
-          - 'BOTNOI_PAID (เสียงไทย Botnoi)'
-          - 'ELEVENLABS_PAID (เสียงสารคดี ElevenLabs)'
-      hero_video:
-        description: 'ช็อตพีค Hero Video เสียเงิน (1 ช็อต/คลิป)'
-        type: choice
-        default: 'OFF_25D_ONLY'
-        options:
-          - 'OFF_25D_ONLY'
-          - 'KIE_VEO_LITE'
-          - 'FAL_MINIMAX'
-      telegram_target:
-        description: 'กลุ่ม Telegram ปลายทาง'
-        type: choice
-        default: 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
-        options:
-          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
-          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
-          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+          - 'SHORT_90S (คลิปสั้น 1-2 นาที)'
+          - 'MEDIUM_4M (คลิปกลาง 3-5 นาที)'
+          - 'LONG_10M (ซีรีส์ยาว 8-10 นาที)'
 
 jobs:
   render-dharma-hybrid:
@@ -111,7 +58,7 @@ jobs:
           curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V5.0 Hybrid Video (CF FLUX + 2.5D)
+      - name: Generate Dharma Studio V5.1 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}

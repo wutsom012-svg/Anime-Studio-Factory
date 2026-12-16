@@ -49,9 +49,9 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
 DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
-SCRIPT_SOURCE = load_workflow_input("script_source", "SCRIPT_SOURCE", "AUTO_API")
+SCRIPT_SOURCE = load_workflow_input("script_source", "SCRIPT_SOURCE", "RANDOM")
 CHARACTER_STYLE = load_workflow_input("character_style", "CHARACTER_STYLE", "VECTOR_ANIMATED_25D")
-STORY_MODE = load_workflow_input("story_mode", "STORY_MODE", "AUTO_ROTATE_ALL")
+STORY_MODE = load_workflow_input("story_mode", "STORY_MODE", "AUTO_RANDOM")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "dharma_cinematic_realistic")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
@@ -2371,8 +2371,8 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
 
 def _parse_story_mode_key(raw_mode: str) -> str:
-    u = str(raw_mode or "AUTO_ROTATE_ALL").upper()
-    if "LEGACY" in u:
+    u = str(raw_mode or "AUTO_RANDOM").upper()
+    if "LEGACY" in u or "CLASSIC" in u:
         return "LEGACY_CLASSIC"
     for k in STORY_MODE_PRESETS:
         if k in u:
@@ -2380,27 +2380,38 @@ def _parse_story_mode_key(raw_mode: str) -> str:
     return "AUTO_ROTATE_ALL"
 
 
-def resolve_script_by_source(gas_data: dict) -> dict:
-    src_mode = str(SCRIPT_SOURCE or "AUTO_API").upper()
-    if "SHEET" in src_mode or "JSON" in src_mode:
+def resolve_script_by_source(gas_data: dict, direct_idea: str = "") -> dict:
+    src_mode = str(SCRIPT_SOURCE or "RANDOM").upper()
+    sm_key = _parse_story_mode_key(STORY_MODE)
+
+    # 1) โหมดใช้ก้อน JSON ตรงจากชีต
+    if "JSON" in src_mode:
         return parse_script_from_sheet_json(gas_data)
 
-    sm_key = _parse_story_mode_key(STORY_MODE)
-    if sm_key != "LEGACY_CLASSIC":
-        if "RANDOM" in src_mode:
+    # 2) ถ้าพิมพ์ไอเดียเองในช่อง ep_code -> ใช้ไอเดียนั้นทันที ไม่ต้องสุ่มทับ
+    if direct_idea.strip():
+        if sm_key != "LEGACY_CLASSIC":
+            return generate_cinematic_v5_script(sm_key, custom_idea=direct_idea.strip(), ep_code="DIRECT")
+        fake_gas = {"auto_format": "drama_duo", "episode": {"code": "DIRECT", "idea": direct_idea.strip(), "style": "ละครเพื่อนคุย"}}
+        return generate_full_script_by_duration(fake_gas)
+
+    # 3) โหมดสุ่มเรื่องอัตโนมัติ (ไม่แตะ Google Sheet)
+    if "RANDOM" in src_mode:
+        if sm_key != "LEGACY_CLASSIC":
             return generate_cinematic_v5_script(sm_key)
+        rand_gas = build_random_ton_story_gas_data()
+        if "SHORT" in str(DURATION_MODE).upper():
+            return call_llm_for_script(build_prompt_from_sheet_idea(rand_gas, 1, 1, "", 10))
+        return generate_full_script_by_duration(rand_gas)
+
+    # 4) โหมดดึงไอเดียจาก Google Sheet (SHEET_IDEA / AUTO_API)
+    if sm_key != "LEGACY_CLASSIC":
         ep = (gas_data or {}).get("episode") or {}
         return generate_cinematic_v5_script(
             sm_key,
             custom_idea=str(ep.get("idea") or ep.get("title") or ""),
             ep_code=str(ep.get("code") or ""),
         )
-
-    if "RANDOM" in src_mode:
-        rand_gas = build_random_ton_story_gas_data()
-        if "SHORT" in str(DURATION_MODE).upper():
-            return call_llm_for_script(build_prompt_from_sheet_idea(rand_gas, 1, 1, "", 10))
-        return generate_full_script_by_duration(rand_gas)
     return generate_full_script_by_duration(gas_data)
 
 
@@ -2410,20 +2421,27 @@ def main():
 
     print(f"🔑 Cloudflare Pool: {len(CF_POOL)} บัญชี | HF Fallback: {'พร้อม' if HF_TOKEN else 'ไม่มี'}", flush=True)
 
+    global ACTIVE_RENDER_MODE
+    sm_key = _parse_story_mode_key(STORY_MODE)
+    ACTIVE_RENDER_MODE = "HYBRID_CF_IMAGE_25D" if sm_key == "LEGACY_CLASSIC" else "FULL_CF_IMAGE_CINEMATIC"
+
     gas_data = None
+    src_upper = str(SCRIPT_SOURCE or "RANDOM").upper()
     is_code_or_kw = (EP_QUERY.upper() in ("", "LATEST", "LAST", "NEXT", "AUTO")) or bool(re.match(r"^[A-Za-z0-9_-]{2,28}$", EP_QUERY))
 
-    if is_code_or_kw and DHARMA_GAS_URL:
+    if EP_QUERY and not is_code_or_kw:
+        print(f"✍️ ใช้ไอเดียที่พิมพ์เอง: {EP_QUERY}", flush=True)
+        script = resolve_script_by_source({}, direct_idea=EP_QUERY)
+    elif ("RANDOM" in src_upper) and ("JSON" not in src_upper):
+        script = resolve_script_by_source({})
+    elif is_code_or_kw and DHARMA_GAS_URL:
         gas_data = fetch_idea_from_gas(EP_QUERY)
         script = resolve_script_by_source(gas_data)
-    elif EP_QUERY and not is_code_or_kw:
-        fake_gas = {"auto_format": "drama_duo", "episode": {"code": "DIRECT", "idea": EP_QUERY, "style": "ละครเพื่อนคุย"}}
-        script = resolve_script_by_source(fake_gas)
     else:
-        script = PILOT_TON_SCRIPT
+        script = resolve_script_by_source({})
 
     print(
-        f"🪷 Dharma V5.0 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V5.1 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
@@ -2503,7 +2521,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V5.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V5.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
