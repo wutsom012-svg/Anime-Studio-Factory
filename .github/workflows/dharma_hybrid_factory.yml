@@ -26,8 +26,9 @@ on:
       visual_style:
         description: 'สไตล์ภาพเจน CF FLUX'
         type: choice
-        default: 'warm_anime_25d'
+        default: 'dharma_cinematic_realistic'
         options:
+          - 'dharma_cinematic_realistic'
           - 'warm_anime_25d'
           - 'minimal_watercolor'
           - 'cinematic_drama'

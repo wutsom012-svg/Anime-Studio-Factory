@@ -50,7 +50,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
 DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
-VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "warm_anime_25d")
+VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "dharma_cinematic_realistic")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
 HERO_VIDEO = load_workflow_input("hero_video", "HERO_VIDEO", "OFF_25D_ONLY")
 DHARMA_GAS_URL = str(os.getenv("DHARMA_GAS_URL", "") or "").strip()
@@ -67,6 +67,7 @@ FAL_KEY = str(os.getenv("FAL_KEY", "") or "").strip()
 KIE_API_KEY = str(os.getenv("KIE_API_KEY", "") or "").strip()
 
 STYLE_PROMPT_SUFFIX = {
+    "dharma_cinematic_realistic": "photorealistic cinematic film still, authentic Thailand atmosphere, warm golden hour natural lighting, serene peaceful Buddhist documentary cinematography, 35mm lens shallow depth of field, soft film grain, NOT anime, NOT cartoon, no text, no watermark, vertical 9:16",
     "warm_anime_25d": "warm cozy 2D Thai anime illustration, soft golden bokeh lighting, Studio Ghibli clean aesthetic, crisp details, no text, no watermark, vertical 9:16",
     "minimal_watercolor": "flat 2D illustration with soft watercolor texture, warm beige and muted teal minimalist palette, gentle natural light, no text, no watermark, vertical 9:16",
     "cinematic_drama": "cinematic 2D anime film still, dramatic rim lighting, atmospheric depth of field, rich color grading, no text, no watermark, vertical 9:16",
@@ -457,7 +458,7 @@ def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_cha
     ep = gas_data.get("episode", {})
     d_ref = gas_data.get("dharma_ref") or {}
     auto_fmt = gas_data.get("auto_format", "drama_duo")
-    style_hint = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
+    style_hint = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["dharma_cinematic_realistic"])
     ref_line = f"{d_ref.get('source', '')} ({d_ref.get('scope', '')})" if d_ref else (ep.get("ref_code") or "เลือกพระสูตรจริงที่ตรงเรื่อง")
 
     if total_chapters > 1:
@@ -519,16 +520,37 @@ def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_cha
 _LLM_KEY_IDX = 0
 
 
+def _enforce_visual_style_prompts(data: dict) -> dict:
+    """ถ้าอยู่ในโหมดภาพสมจริง (dharma_cinematic_realistic) ให้ล้างคำว่า anime/cartoon ออกจาก bg_prompt ทุกซีน"""
+    if VISUAL_STYLE != "dharma_cinematic_realistic":
+        return data
+    for sc in (data.get("scenes") or []):
+        bp = str(sc.get("bg_prompt") or "")
+        bp = re.sub(r"\b(2d\s+)?(thai\s+)?(anime|cartoon|ghibli|cel[- ]shading|illustration|manga|chibi)\b", "cinematic photorealistic", bp, flags=re.IGNORECASE)
+        if "photorealistic" not in bp.lower():
+            bp = "photorealistic cinematic film still, warm Thailand natural lighting, " + bp
+        sc["bg_prompt"] = bp.strip()
+    return data
+
+
 def call_llm_for_script(full_prompt: str) -> dict:
     global _LLM_KEY_IDX
     keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
     if not keys:
         print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
-        return PILOT_TON_SCRIPT
+        return _enforce_visual_style_prompts(PILOT_TON_SCRIPT)
 
     n = len(keys)
-    for mdl in ("gemini-4-hydrogen", "gemini-2.5-flash", "gemini-flash-latest"):
-        req_timeout = 120 if mdl == "gemini-4-hydrogen" else 45
+    model_chain = [
+        ("gemini-4-hydrogen", 90),
+        ("gemini-2.5-flash", 45),
+        ("gemini-2.5-flash-lite", 40),
+        ("gemini-2.0-flash", 40),
+        ("gemini-2.0-flash-lite", 35),
+        ("gemini-flash-latest", 45),
+    ]
+    for mdl, req_timeout in model_chain:
+        s503_count = 0
         for attempt in range(n):
             ki = (_LLM_KEY_IDX + attempt) % n
             key = keys[ki]
@@ -550,18 +572,24 @@ def call_llm_for_script(full_prompt: str) -> dict:
                     if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 2:
                         _LLM_KEY_IDX = (ki + 1) % n
                         print(f"🧠 [{mdl} Key#{ki+1}/{n}] เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
-                        return data
+                        return _enforce_visual_style_prompts(data)
                 else:
-                    print(f"⚠️ LLM ({mdl} Key#{ki+1}) HTTP {r.status_code}: {r.text[:100]}", flush=True)
+                    print(f"⚠️ LLM ({mdl} Key#{ki+1}) HTTP {r.status_code}: {r.text[:95]}", flush=True)
                     if r.status_code == 404:
                         break
+                    if r.status_code in (500, 502, 503, 504):
+                        s503_count += 1
+                        if s503_count >= 2:
+                            print(f"⏭️ {mdl} เซิร์ฟเวอร์แน่น ({r.status_code}) -> ข้ามไปโมเดลถัดไปทันที", flush=True)
+                            break
+                        time.sleep(3)
             except requests.exceptions.Timeout:
-                print(f"⚠️ LLM ({mdl} Key#{ki+1}) Timeout {req_timeout}s -> สลับโมเดลถัดไปทันที", flush=True)
+                print(f"⏭️ LLM ({mdl} Key#{ki+1}) Timeout {req_timeout}s -> ข้ามไปโมเดลถัดไปทันที", flush=True)
                 break
             except Exception as e:
                 print(f"⚠️ LLM ({mdl} Key#{ki+1}) error: {str(e)[:100]}", flush=True)
-    print("⚠️ เรียก AI แต่งบทไม่ผ่าน -> สลับใช้ตอน Pilot แทน", flush=True)
-    return PILOT_TON_SCRIPT
+    print("⚠️ เรียก AI แต่งบทไม่ผ่านทุกโมเดล -> สลับใช้ตอน Pilot แทน", flush=True)
+    return _enforce_visual_style_prompts(PILOT_TON_SCRIPT)
 
 
 def generate_full_script_by_duration(gas_data: dict) -> dict:
@@ -696,8 +724,12 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
                             audio_bytes = base64.b64decode(raw) if isinstance(raw, str) else raw
                             raw_wav = out_wav.with_suffix(".gemraw.wav")
                             raw_wav.write_bytes(audio_bytes)
-                            convert_master_wav(raw_wav, out_wav, LOUDNORM_FILTER)
+                            body_wav = out_wav.with_suffix(".gembody.wav")
+                            pad_wav = out_wav.with_suffix(".gempad.wav")
+                            convert_master_wav(raw_wav, body_wav, LOUDNORM_FILTER)
                             raw_wav.unlink(missing_ok=True)
+                            make_silence_wav(0.85, pad_wav)
+                            concat_wavs([body_wav, pad_wav], out_wav)
                             _TTS_KEY_IDX = (idx + 1) % n
                             return True
                 except Exception as e:
@@ -824,7 +856,7 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
             part_wavs.append(s_wav)
 
     end_pad = out_wav.with_name(f"{out_wav.stem}_endpad.wav")
-    make_silence_wav(0.22, end_pad)
+    make_silence_wav(0.85, end_pad)
     part_wavs.append(end_pad)
     concat_wavs(part_wavs, out_wav)
     print(f"🎙️ [{TTS_ENGINE}/{preset_key}] เสร็จแล้ว", flush=True)
@@ -1060,7 +1092,7 @@ def _try_hf_flux(prompt: str, out_png: Path):
 
 
 def generate_hybrid_scene_image(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
-    style_suffix = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
+    style_suffix = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["dharma_cinematic_realistic"])
     full_prompt = prompt if ("no text" in prompt.lower() and "9:16" in prompt) else f"{prompt}, {style_suffix}"
 
     # 1) Cloudflare Workers AI FLUX (4 steps, วนบัญชี, ไร้ลายน้ำ 100%)
@@ -1181,19 +1213,79 @@ def add_sticker_popout_effect(rgba_img: Image.Image, border_px: int = 9, accent=
     return canvas
 
 
+_RIG_CACHE_MAP = None
+
+
+def _clean_rig_edges(rgba: Image.Image) -> Image.Image:
+    """ตัดพื้นเขียว + ลบขอบเขียวเรือง (Green Halo) รอบเส้นผมให้เนียนกริบ"""
+    arr = np.array(rgba.convert("RGBA"), dtype=np.int16)
+    h, w = arr.shape[:2]
+    r, g, b, a = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2], arr[:, :, 3]
+
+    corners = [arr[2, 2], arr[2, max(0, w - 3)], arr[max(0, h - 3), 2], arr[max(0, h - 3), max(0, w - 3)]]
+    if any(c[3] > 200 and c[1] > 175 and (c[1] - c[0]) > 55 and (c[1] - c[2]) > 55 for c in corners):
+        green_bg = (g > 150) & ((g - r) > 45) & ((g - b) > 45)
+        a[green_bg] = 0
+
+    green_fringe = (a > 0) & (g > 90) & ((g - np.maximum(r, b)) > 28)
+    a[green_fringe] = 0
+    spill = (a > 0) & (g > np.maximum(r, b))
+    g[spill] = np.maximum(r[spill], b[spill])
+
+    out = np.stack([np.clip(r, 0, 255), np.clip(g, 0, 255), np.clip(b, 0, 255), np.clip(a, 0, 255)], axis=-1).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
+
+
+def _resolve_custom_rig_file(speaker_key: str, mouth_state: int):
+    global _RIG_CACHE_MAP
+    rig_dir = Path("assets/dharma_rigs")
+    if _RIG_CACHE_MAP is None:
+        _RIG_CACHE_MAP = {}
+        found_files = []
+        if rig_dir.exists():
+            for p in sorted(rig_dir.iterdir()):
+                if p.is_file() and p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg"):
+                    found_files.append(p)
+        print(f"🎭 ตรวจสอบ assets/dharma_rigs/: พบ {len(found_files)} ไฟล์ -> {[p.name for p in found_files]}", flush=True)
+        for spk in ("friend", "ton", "narrator"):
+            _RIG_CACHE_MAP[spk] = {}
+            for ms in (0, 1, 2):
+                chosen = None
+                for p in found_files:
+                    clean_stem = re.sub(r"\.(png|webp|jpg|jpeg)$", "", p.stem, flags=re.IGNORECASE).lower()
+                    if clean_stem == f"{spk}_{ms}":
+                        chosen = p
+                        break
+                if chosen is None:
+                    for p in found_files:
+                        clean_stem = re.sub(r"\.(png|webp|jpg|jpeg)$", "", p.stem, flags=re.IGNORECASE).lower()
+                        if clean_stem in (f"{spk}_0", spk):
+                            chosen = p
+                            break
+                if chosen is None:
+                    for p in found_files:
+                        if spk in p.stem.lower():
+                            chosen = p
+                            break
+                _RIG_CACHE_MAP[spk][ms] = chosen
+        print(
+            "🎭 จับคู่ตัวละคร PNG: "
+            + ", ".join(f"{k}={(_RIG_CACHE_MAP[k][0].name if _RIG_CACHE_MAP[k][0] else 'ไม่มี(ใช้ตัววาด)')}" for k in ("friend", "ton", "narrator")),
+            flush=True,
+        )
+    return (_RIG_CACHE_MAP.get(speaker_key) or {}).get(mouth_state)
+
+
 def build_puppet_frame(speaker_key: str, mood: str, mouth_state: int, blink: bool = False) -> Image.Image:
     meta = CHAR_META.get(speaker_key, CHAR_META["narrator"])
-    rig_candidates = [
-        Path(f"assets/dharma_rigs/{speaker_key}_{mouth_state}.png"),
-        Path(f"assets/dharma_rigs/{speaker_key}_0.png"),
-        Path(f"assets/dharma_rigs/{speaker_key}.png"),
-    ]
-    for custom_rig in rig_candidates:
-        if custom_rig.exists():
-            raw = Image.open(custom_rig).convert("RGBA")
-            raw.thumbnail((260, 312), Image.LANCZOS)
-            return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
-
+    custom_rig = _resolve_custom_rig_file(speaker_key, mouth_state)
+    if custom_rig is not None and custom_rig.exists():
+        raw = _clean_rig_edges(Image.open(custom_rig).convert("RGBA"))
+        bbox = raw.getbbox()
+        if bbox:
+            raw = raw.crop(bbox)
+        raw.thumbnail((260, 312), Image.LANCZOS)
+        return add_sticker_popout_effect(raw, border_px=6, accent=meta["accent"])
     S = 2
     cw, ch = 440 * S, 540 * S
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
@@ -1584,7 +1676,7 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
     tmp_vid.unlink(missing_ok=True)
 
 
-def _xfade_batch(mp4s, durs, out_mp4: Path, fade_dur: float = 0.32):
+def _xfade_batch(mp4s, durs, out_mp4: Path, fade_dur: float = 0.45):
     n = len(mp4s)
     if n == 1:
         Path(mp4s[0]).replace(out_mp4)
@@ -1619,7 +1711,7 @@ def _xfade_batch(mp4s, durs, out_mp4: Path, fade_dur: float = 0.32):
     return acc_dur
 
 
-def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: float = 0.32):
+def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: float = 0.45):
     n = len(scene_mp4s)
     if n == 0:
         raise RuntimeError("No scenes to merge")
@@ -1734,7 +1826,7 @@ def main():
         scene_durs.append(dur)
 
     merged_raw = work_dir / "merged_raw.mp4"
-    total_dur = merge_scenes_with_xfade(scene_mp4s, scene_durs, merged_raw, fade_dur=0.32)
+    total_dur = merge_scenes_with_xfade(scene_mp4s, scene_durs, merged_raw, fade_dur=0.45)
 
     bgm_wav = work_dir / "dharma_bgm.wav"
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
