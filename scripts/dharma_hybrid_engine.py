@@ -615,6 +615,9 @@ def _enforce_visual_style_prompts(data: dict) -> dict:
     return data
 
 
+_LLM_KEY_IDX = 0
+
+
 def call_llm_for_script(full_prompt: str) -> dict:
     global _LLM_KEY_IDX
     keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
