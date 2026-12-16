@@ -544,7 +544,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     n = len(keys)
     model_chain = [
-        ("gemini-4-hydrogen", 65),
+        ("gemini-4-hydrogen", 90),
         ("gemini-4-carbon", 55),
         ("gemini-3.8-flash", 45),
         ("gemini-2.5-flash", 45),
@@ -1832,10 +1832,60 @@ def parse_script_from_sheet_json(gas_data: dict) -> dict:
     return _enforce_visual_style_prompts(data)
 
 
+RANDOM_DHARMA_POOL = [
+    ("ทิฏฐธัมมิกัตถะ 4 & แบ่งทรัพย์ 4 ส่วน", "ต้นหลงซื้อของแบรนด์เนมผ่อน 0% ตามเพื่อนในออฟฟิศ จนเงินเดือนออก 2 วันหมดเกลี้ยง"),
+    ("มิตรแท้-มิตรเทียม (สิงคาลกสูตร)", "ต้นให้เพื่อนสนิทยืมเงินก้อนใหญ่แล้วหายเงียบ แต่เห็นลงสตอรี่กินหรูทุกวันจนโกรธนอนไม่หลับ"),
+    ("ขันติและสติ (ความอดทน)", "ต้นโดนหัวหน้าตำหนิกลางห้องประชุมทั้งที่ไม่ได้ผิดคนเดียว เกือบเถียงแรงๆ แล้วลาออก"),
+    ("อินทรียสังวร (ดูแลประตูใจ)", "ต้นไถโซเชียลเทียบชีวิตตัวเองกับคนอื่นทุกคืน จนรู้สึกตัวเองด้อยค่าและไม่มีความสุขทั้งที่มีงานดี"),
+    ("อานาปานสติ (วางความคิดปรุงแต่ง)", "ต้นนอนตี 2 แต่สมองยังวนคิดเรื่องคำพูดเพื่อนร่วมงานเมื่อกลางวัน เหนื่อยใจกว่าตอนทำงานอีก"),
+    ("สันโดษ (ความพอดีที่ใจ)", "ต้นได้เลื่อนตำแหน่งและเงินเดือนขึ้น แต่กลับเครียดกว่าเดิมเพราะอยากได้บ้านและรถที่ใหญ่กว่าคนอื่น"),
+    ("วจีสุจริต 4 (ระวังคำพูด)", "ต้นเผลอพูดแซวเพื่อนแรงๆ ในวงเหล้าจนเพื่อนเสียใจและห่างเหิน กว่าจะรู้ตัวก็เกือบเสียมิตรภาพ"),
+    ("กัลยาณมิตร (คบคนดีเป็นศรีแก่ตัว)", "ต้นหลงเข้าไปอยู่กลุ่มเพื่อนที่ชอบนินทาและชวนลงทุนเสี่ยงๆ จนเกือบหมดตัว ก่อนได้เพื่อนแท้ดึงสติ"),
+    ("โลกธรรม 8 (ได้ลาภ-เสื่อมลาภ / สรรเสริญ-นินทา)", "ต้นทำโปรเจกต์ปังจนทุกคนชมไม่หยุด แต่พอพลาดงานเดียวโดนทั้งออฟฟิศเงียบใส่จนใจพัง"),
+    ("อิทธิบาท 4 (ฉันทะ วิริยะ จิตตะ วิมังสา)", "ต้นไฟแรงอยากทำอาชีพเสริมแต่ทำได้ 3 วันก็ท้อแล้วเปลี่ยนไปเรื่อยๆ จนไม่สำเร็จสักอย่าง"),
+    ("เมตตาและอภัยทาน", "ต้นผูกใจเจ็บเพื่อนเก่าที่เคยหักหลังมาหลายปี ยิ่งแค้นใจตัวเองยิ่งร้อนรุ่มไม่เป็นสุข"),
+    ("อัปปมาทะ (ความไม่ประมาท)", "ต้นทำงานหามรุ่งหามค่ำไม่ดูแลสุขภาพและไม่ค่อยกลับไปหาแม่ คิดว่ายังมีเวลาอีกเยอะ จนวันหนึ่งเกิดเรื่องไม่คาดคิด"),
+    ("กตัญญูกตเวที", "ต้นอายเพื่อนเวลามีคนเห็นพ่อแม่แต่งตัวบ้านๆ มาหาที่คอนโด ก่อนจะได้เห็นความจริงที่ทำให้จุกอก"),
+    ("อุเบกขา (วางใจเป็นกลาง)", "ต้นพยายามควบคุมทุกอย่างและแบกปัญหาของทุกคนไว้คนเดียวจนหมดไฟ"),
+    ("ปิยวาจา (พูดดีมีพลัง)", "ต้นติดนิสัยพูดห้วนๆ ใส่คนใกล้ตัวเพราะเหนื่อยจากงาน จนบ้านที่เคยอบอุ่นเริ่มเงียบเหงา"),
+    ("สติสัมปชัญญะในชีวิตประจำวัน", "ต้นใช้ชีวิตเร่งรีบทุกวัน กินข้าวไปดูมือถือไป จนจำไม่ได้เลยว่าครั้งสุดท้ายที่ใจสงบคือเมื่อไหร่"),
+]
+
+
+def build_random_ton_story_gas_data() -> dict:
+    import random
+    from datetime import datetime
+    rng = random.SystemRandom()
+    dharma_topic, scenario = rng.choice(RANDOM_DHARMA_POOL)
+    ep_code = f"RAND-{datetime.now().strftime('%m%d-%H%M')}"
+    print(f"🎲 [RANDOM_DHARMA_STORY] สุ่มได้เรื่อง: {dharma_topic} | พล็อต: {scenario}", flush=True)
+    return {
+        "episode": {
+            "code": ep_code,
+            "title": f"ชีวิตต้น: {dharma_topic}",
+            "idea": (
+                f"ตัวละครหลักคือ 'ต้น' (หนุ่มออฟฟิศยุคใหม่) และ 'เพื่อน' (เพื่อนสนิทขี้สงสัย) "
+                f"พล็อตเรื่อง: {scenario} "
+                f"เน้นเล่าเนื้อเรื่องชีวิตต้นให้ยาวและอิน (6 ซีนแรกเป็นเนื้อเรื่องล้วนๆ ยังไม่เทศน์: เปิดประเด็น -> ต้นมั่นใจ -> ช่วงฟิน/หลง -> เริ่มเกิดปัญหา -> จุดตกต่ำสุดขีด -> จุดฉุกคิด) "
+                f"แล้วค่อยๆ เชื่อมเข้าหลักธรรม '{dharma_topic}' ในซีน 7-8 แบบเพื่อนคุยไม่เทศน์ ปิดท้ายด้วยชีวิตต้นหลังเปลี่ยนตัวเอง (Aftermath) ในซีน 9-10"
+            ),
+            "ref_code": dharma_topic,
+        },
+        "dharma_ref": {"source": dharma_topic, "scope": "ประยุกต์ใช้ในชีวิตประจำวันแบบไม่แต่งพุทธพจน์เอง"},
+        "auto_format": "drama_duo",
+    }
+
+
 def resolve_script_by_source(gas_data: dict) -> dict:
     src_mode = str(SCRIPT_SOURCE or "AUTO_API").upper()
     if "SHEET" in src_mode or "JSON" in src_mode:
         return parse_script_from_sheet_json(gas_data)
+    if "RANDOM" in src_mode:
+        rand_gas = build_random_ton_story_gas_data()
+        # บังคับ 10 ซีนสำหรับโหมดสุ่มเรื่องต้น (เล่าเรื่อง 6 ซีน + ธรรมะ 2 ซีน + Aftermath 2 ซีน)
+        if "SHORT" in str(DURATION_MODE).upper():
+            return call_llm_for_script(build_prompt_from_sheet_idea(rand_gas, 1, 1, "", 10))
+        return generate_full_script_by_duration(rand_gas)
     return generate_full_script_by_duration(gas_data)
 
 
@@ -1858,7 +1908,7 @@ def main():
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.6 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V3.7 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
@@ -1929,7 +1979,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.6: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.7: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
