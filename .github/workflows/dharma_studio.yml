@@ -1,0 +1,151 @@
+name: 🎬 Dharma Studio (Unified V6.0 -> Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      story_mode:
+        description: '🎬 1. แนวคลิป'
+        type: choice
+        default: 'AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)'
+        options:
+          - 'AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)'
+          - '1_ESSAY_STILL_LIFE (Video Essay สิ่งของ/แสงเงา ไร้หน้าคน)'
+          - '2_EAVESDROP_CINEMA (แอบฟังคุยกัน หลายมุม + มุมพระเจ้า)'
+          - '3_RAW_DIARY_POV (ไดอารี่เสียง ดิบ จริง ไม่มีเปลือก)'
+          - '4_RAPID_FRAME_MONTAGE (เฟรมรัวๆ 5 ภาพ/ซีน สตอรี่บอร์ด)'
+          - '5_OFFICE_CHAOS_SERIES (ซีรีส์ ออฟฟิศป่วนใจ)'
+          - 'CLASSIC_25D (โหมดเดิม ต้น+เพื่อน สติกเกอร์ขยับปาก)'
+      script_source:
+        description: '📝 2. แหล่งเนื้อเรื่อง'
+        type: choice
+        default: 'RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)'
+        options:
+          - 'RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)'
+          - 'SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)'
+          - 'SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)'
+      ep_code:
+        description: '📌 3. รหัสตอน หรือพิมพ์ไอเดียเอง (ถ้าสุ่มไม่ต้องแก้)'
+        required: false
+        default: 'LATEST'
+      render_engine:
+        description: '⚙️ 4. ตัวเรนเดอร์'
+        type: choice
+        default: 'HYPERFRAMES_GSAP (ใหม่: HTML5 + GSAP ภาพยนตร์ + เสียงบรรยากาศ)'
+        options:
+          - 'HYPERFRAMES_GSAP (ใหม่: HTML5 + GSAP ภาพยนตร์ + เสียงบรรยากาศ)'
+          - 'FAST_PIL (เดิม: เรนเดอร์ไว + รองรับสติกเกอร์ขยับปาก 2.5D)'
+
+jobs:
+  render-dharma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js 22 (HyperFrames Only)
+        if: startsWith(inputs.render_engine, 'HYPERFRAMES')
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Kanit Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
+          pip install -q requests pillow numpy edge-tts google-genai
+          mkdir -p _fonts
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
+
+      - name: Install HyperFrames & Playwright Chromium
+        if: startsWith(inputs.render_engine, 'HYPERFRAMES')
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+          npm install -g hyperframes || true
+
+      - name: Render via HyperFrames Cinema (HTML5 + GSAP)
+        if: startsWith(inputs.render_engine, 'HYPERFRAMES')
+        env:
+          EP_CODE: ${{ inputs.ep_code }}
+          SCRIPT_SOURCE: ${{ inputs.script_source }}
+          STORY_MODE: ${{ inputs.story_mode }}
+          DURATION_MODE: 'SHORT_90S'
+          DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+          GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: |
+          python scripts/dharma_hyperframes_engine.py
+          node scripts/hf_render_runner.mjs
+
+      - name: Render via Fast PIL Engine (V5.1)
+        if: startsWith(inputs.render_engine, 'FAST_PIL')
+        env:
+          EP_CODE: ${{ inputs.ep_code }}
+          SCRIPT_SOURCE: ${{ inputs.script_source }}
+          STORY_MODE: ${{ inputs.story_mode }}
+          DURATION_MODE: 'SHORT_90S'
+          DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+          GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/dharma_hybrid_engine.py
+
+      - name: Send MP4 to Telegram
+        env:
+          VIDEO_FILE: "${{ env.DHARMA_MP4 }}"
+          CUSTOM_CAPTION: "${{ env.DHARMA_CAPTION }}"
+          ASPECT_RATIO: "9:16"
+          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}"
+          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+        run: python scripts/send_to_telegram.py
+
+      - name: Upload MP4 & Preview Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dharma-studio-${{ github.run_number }}
+          path: |
+            dharma_*.mp4
+            _hf_project/index.html
+            _hf_project/meta.json
+          retention-days: 7
