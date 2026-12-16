@@ -1,4 +1,4 @@
-name: 🪷 Dharma Studio V3.7 (ไฮบริด CF FLUX + 2.5D -> Telegram)
+name: 🪷 Dharma Studio V4.0 (ไฮบริด CF FLUX + 2.5D -> Telegram)
 
 on:
   workflow_dispatch:
@@ -95,9 +95,11 @@ jobs:
           sudo apt-get install -y -qq ffmpeg fonts-tlwg-loma fonts-tlwg-garuda
           mkdir -p _fonts
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V3.7 Hybrid Video (CF FLUX + 2.5D)
+      - name: Generate Dharma Studio V4.0 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}

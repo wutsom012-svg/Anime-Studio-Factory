@@ -141,11 +141,26 @@ EDGE_WAVE_PRESETS = {
 }
 
 GEMINI_TTS_PRESETS = {
-    "friend_excited": {"voice": "Puck", "style": "curious, surprised, casual natural Thai friend chatting energetically"},
-    "ton_smug": {"voice": "Fenrir", "style": "smug, boastful, slightly cocky and confident Thai young man flexing"},
-    "narrator_warm": {"voice": "Charon", "style": "warm, calm, compassionate Thai storyteller, natural conversational pace, not preachy"},
-    "narrator_dramatic": {"voice": "Charon", "style": "warm, empathetic, grounded Thai storyteller speaking with gentle emotional weight, natural conversational tone, no whispering, not preachy"},
-    "narrator_female_calm": {"voice": "Aoede", "style": "gentle, warm, reassuring Thai narrator with natural soothing pauses"},
+    "friend_excited": {
+        "voice": "Puck",
+        "style": "authentic casual Thai close friend chatting naturally in everyday life, expressive relaxed speech, genuine conversational cadence, NOT cartoon, NOT overacted",
+    },
+    "ton_smug": {
+        "voice": "Fenrir",
+        "style": "confident casual young Thai office worker talking naturally to his friend, relaxed everyday Thai speech, slightly playful, NOT theatrical",
+    },
+    "narrator_warm": {
+        "voice": "Charon",
+        "style": "intimate late-night Thai podcast host talking gently to a close friend, warm soothing human voice, relaxed conversational rhythm with natural breathing pauses, authentic everyday Thai intonation, NOT robotic, NOT news anchor, NOT formal lecture, NOT preachy",
+    },
+    "narrator_dramatic": {
+        "voice": "Charon",
+        "style": "grounded empathetic Thai late-night podcast storyteller, quiet emotional sincerity, natural human conversational pacing with soft pauses, NOT dramatic voiceover, NOT newsreader, NOT robotic",
+    },
+    "narrator_female_calm": {
+        "voice": "Aoede",
+        "style": "warm gentle late-night Thai female podcast host speaking softly like a trusted friend, natural breathing pauses, calm conversational rhythm, NOT robotic, NOT preachy",
+    },
 }
 
 BOTNOI_SPEAKERS = {
@@ -377,17 +392,45 @@ def sanitize_display_text(text: str) -> str:
     t = re.sub(r"\s+", " ", t).strip()
     return t
 
-def find_thai_font(size: int):
-    candidates = [
-        "_fonts/Kanit-Bold.ttf",
-        "_fonts/Sarabun-Bold.ttf",
-        "_fonts/Prompt-Bold.ttf",
-        "/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf",
-        "/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf",
-        "/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf",
-        "/usr/share/fonts/truetype/tlwg/Kinnari-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ]
+def find_thai_font(size: int, weight: str = "bold"):
+    w = str(weight or "bold").lower()
+    if w in ("regular", "normal", "light"):
+        candidates = [
+            "_fonts/Kanit-Regular.ttf",
+            "_fonts/Sarabun-Regular.ttf",
+            "_fonts/Prompt-Regular.ttf",
+            "_fonts/Kanit-Medium.ttf",
+            "/usr/share/fonts/truetype/tlwg/Garuda.ttf",
+            "/usr/share/fonts/truetype/tlwg/Loma.ttf",
+            "/usr/share/fonts/truetype/tlwg/Waree.ttf",
+            "/usr/share/fonts/truetype/tlwg/Kinnari.ttf",
+            "_fonts/Kanit-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    elif w in ("medium", "semibold"):
+        candidates = [
+            "_fonts/Kanit-Medium.ttf",
+            "_fonts/Sarabun-Medium.ttf",
+            "_fonts/Prompt-Medium.ttf",
+            "_fonts/Kanit-Regular.ttf",
+            "_fonts/Kanit-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Garuda.ttf",
+            "/usr/share/fonts/truetype/tlwg/Loma.ttf",
+            "/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    else:
+        candidates = [
+            "_fonts/Kanit-Bold.ttf",
+            "_fonts/Sarabun-Bold.ttf",
+            "_fonts/Prompt-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf",
+            "/usr/share/fonts/truetype/tlwg/Kinnari-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
     for p in candidates:
         if Path(p).exists() and Path(p).stat().st_size > 20000:
             try:
@@ -456,6 +499,13 @@ def resolve_duration_plan(mode_str: str):
     return "SHORT_90S", 1, 8         # 1 บท x 8 ซีน = 8 ซีน (~1.5 นาที)
 
 
+TON_CHAR_ANCHOR = (
+    "same 26-year-old Thai man with neat short black hair, warm natural skin tone, "
+    "wearing modern casual civilian attire (simple muted beige cotton shirt or dark navy overshirt), "
+    "NOT monk robes, NOT saffron or maroon cloth"
+)
+
+
 def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_chapters: int = 1, prev_chapter_recap: str = "", scenes_per_ch: int = 8) -> str:
     ep = gas_data.get("episode", {})
     d_ref = gas_data.get("dharma_ref") or {}
@@ -465,72 +515,101 @@ def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_cha
 
     if total_chapters > 1:
         ch_role = (
-            "บทเปิดเรื่อง: ปูตัวละคร ปมปัญหา และเหตุการณ์ที่เริ่มดึงดูดใจ" if chapter_idx == 1 else
-            "บทปิดท้าย: คลี่คลายปัญหาด้วยหลักธรรม เห็นชีวิตหลังเปลี่ยน (Aftermath) + bullet_card สรุป + CTA ธรรมใกล้ใจ" if chapter_idx == total_chapters else
-            f"บทกลาง ({chapter_idx}/{total_chapters}): ขยายเรื่องราว จุดพลิกผัน อารมณ์ลึกซึ้ง และค่อยๆ สอดแทรกข้อคิดธรรมะเนียนๆ"
+            "บทเปิดเรื่อง: เปิดเข้าสู่เหตุการณ์ชีวิตจริงของต้นอย่างเป็นธรรมชาติทันที (ห้ามเปิดฮุคแปลกๆ หรือคลิกเบต)" if chapter_idx == 1 else
+            "บทปิดท้าย: คลี่คลายปมด้วยข้อคิดภาษาพูดแบบเพื่อนคุย เห็นชีวิตหลังเปลี่ยน (Aftermath) + bullet_card สรุปสั้นๆ 3 ข้อ + ปิดท้ายอบอุ่น" if chapter_idx == total_chapters else
+            f"บทกลาง ({chapter_idx}/{total_chapters}): ขยายเหตุการณ์และอารมณ์ให้ลึกขึ้นอย่างเป็นธรรมชาติ"
         )
-        arc = f"เขียนต่อเนื่อง {scenes_per_ch} ซีน สำหรับบทที่ {chapter_idx}/{total_chapters} ({ch_role})\nสรุปเหตุการณ์บทก่อนหน้า: {prev_chapter_recap or '(เริ่มเรื่อง)'}\nสลับ type ระหว่าง puppet_25d (friend/ton/narrator) กับ story_image เต็มจอให้ดูเพลิน"
+        arc = f"เขียนต่อเนื่อง {scenes_per_ch} ซีน สำหรับบทที่ {chapter_idx}/{total_chapters} ({ch_role})\nสรุปเหตุการณ์บทก่อนหน้า: {prev_chapter_recap or '(เริ่มเรื่อง)'}\nสลับ type ระหว่าง puppet_25d (friend/ton/narrator) กับ story_image เต็มจอ"
     elif auto_fmt == "solo_mindful":
         arc = (
-            "1) puppet_25d (narrator, center, calm, narrator_female_calm): ชวนหยุดพักใจ\n"
-            "2) story_image (narrator, none, calm, narrator_warm): สะท้อนอาการเหนื่อย/ฟุ้งซ่าน\n"
-            "3) story_image (narrator, none, sad, narrator_dramatic): ตัวอย่างชีวิตจริงที่คนดูอิน\n"
-            "4) puppet_25d (narrator, center, teach, narrator_warm): แก่นฝึกสติจากพระสูตร\n"
-            "5) hero_video (narrator, none, warm, narrator_female_calm): ภาพสงบผ่อนคลาย\n"
-            "6) puppet_25d (narrator, left, teach, narrator_warm): วิธีลองทำ 1 นาที + bullet_card 3 ข้อ\n"
-            "7) story_image (narrator, none, warm, narrator_warm): ผลลัพธ์เมื่อใจนิ่งขึ้น\n"
-            "8) story_image (narrator, none, warm, narrator_warm): ปิดท้ายอบอุ่น + CTA ธรรมใกล้ใจ"
+            "1) story_image (narrator, none, calm, narrator_warm): เปิดเข้าบรรยากาศจริงในชีวิตประจำวันอย่างเป็นธรรมชาติ (ห้ามเปิดฮุคแปลกๆ)\n"
+            "2) story_image (narrator, none, calm, narrator_warm): เล่าอาการเหนื่อยหรือฟุ้งซ่านแบบเพื่อนมานั่งคุยข้างๆ\n"
+            "3) story_image (narrator, none, sad, narrator_dramatic): เหตุการณ์จริงในชีวิตที่ทำให้ใจหนัก\n"
+            "4) story_image (narrator, none, calm, narrator_warm): จุดที่เริ่มหยุดพักและสังเกตใจตัวเอง\n"
+            "5) story_image (narrator, none, calm, narrator_warm): เล่ามุมมองธรรมะแบบภาษาพูดเพื่อนคุย ไม่เทศน์\n"
+            "6) story_image (narrator, none, teach, narrator_warm): สรุปวิธีวางใจ 3 ข้อง่ายๆ + bullet_card 3 ข้อสั้นๆ\n"
+            "7) story_image (narrator, none, warm, narrator_warm): ความรู้สึกโล่งใจเมื่อลองทำตาม\n"
+            "8) story_image (narrator, none, warm, narrator_warm): ปิดท้ายอบอุ่นเหมือนพอดแคสต์ก่อนนอน"
         )
     elif auto_fmt == "qa_insight":
         arc = (
-            "1) puppet_25d (friend, left, shock, friend_excited): คำถามคาใจคนยุคใหม่\n"
-            "2) puppet_25d (ton, right, smug, ton_smug): ความเข้าใจผิดที่พบบ่อย\n"
-            "3) story_image (narrator, none, calm, narrator_warm): ภาพเปรียบเทียบในชีวิตจริง\n"
-            "4) hero_video (narrator, none, calm, narrator_dramatic): จุดพลิกมุมมอง\n"
-            "5) puppet_25d (narrator, left, teach, narrator_warm): หลักฐานจากพระสูตร + bullet_card 3-4 ข้อ\n"
-            "6) story_image (narrator, none, calm, narrator_warm): เชื่อมโยงจิตวิทยา/ชีวิตประจำวัน\n"
-            "7) puppet_25d (friend, left, warm, friend_excited): เพื่อนเข้าใจและได้มุมมองใหม่\n"
-            "8) story_image (narrator, none, warm, narrator_warm): วิธีปรับใช้จริง + CTA ธรรมใกล้ใจ"
+            "1) puppet_25d (friend, left, shock, friend_excited): เพื่อนทักคุยเรื่องจริงในชีวิตประจำวันแบบเป็นธรรมชาติ (ห้ามเปิดฮุคแปลกๆ)\n"
+            "2) puppet_25d (ton, right, smug, ton_smug): ต้นตอบกลับตามความเชื่อเดิมๆ ของตัวเอง\n"
+            "3) story_image (narrator, none, calm, narrator_warm): เล่าภาพชีวิตจริงที่หลายคนเจอเหมือนกัน\n"
+            "4) story_image (narrator, none, sad, narrator_dramatic): ผลที่ตามมาเมื่อเผลอคิดแบบนั้นไปนานๆ\n"
+            "5) story_image (narrator, none, teach, narrator_warm): ชวนมองมุมใหม่จากหลักธรรมด้วยภาษาพูดเพื่อนคุย + bullet_card 3 ข้อสั้นๆ\n"
+            "6) story_image (narrator, none, calm, narrator_warm): เชื่อมกลับเข้าชีวิตประจำวันแบบจับต้องได้\n"
+            "7) puppet_25d (friend, left, warm, friend_excited): เพื่อนพยักหน้าเข้าใจและรู้สึกเบาขึ้น\n"
+            "8) story_image (narrator, none, warm, narrator_warm): ข้อคิดทิ้งท้ายอบอุ่นแบบพอดแคสต์"
         )
     else:
         arc = (
-            "1) puppet_25d (friend, left, shock, friend_excited): เพื่อนทักเปิดประเด็น\n"
-            "2) puppet_25d (ton, right, smug, ton_smug): ตัวเอกอวด/มั่นใจ\n"
-            "3) story_image (narrator, none, calm, narrator_warm): ช่วงแรกที่ดูเหมือนทุกอย่างกำลังไปได้สวย\n"
-            "4) story_image (narrator, none, sad, narrator_dramatic): ชีวิตตัวเอกหลังจากนั้นที่เริ่มพังจริง (ยังไม่เทศน์)\n"
-            "5) hero_video (narrator, none, calm, narrator_warm): จุดฉุกคิด เชื่อมเข้าคำเตือนพระพุทธเจ้าแบบเพื่อนคุย\n"
-            "6) puppet_25d (narrator, left, teach, narrator_warm): ย่อยหลักธรรม + bullet_card 3-4 ข้อสั้นๆ\n"
-            "7) story_image (narrator, none, warm, narrator_warm): ชีวิตตัวเอกหลังได้สติและเปลี่ยนตัวเอง (Aftermath)\n"
-            "8) story_image (narrator, none, warm, narrator_warm): ข้อคิดทิ้งท้ายให้คนดู + CTA ธรรมใกล้ใจ"
+            "1) puppet_25d (friend, left, shock, friend_excited): เปิดเรื่องเข้าสู่บทสนทนาธรรมชาติ เพื่อนทักต้นเรื่องเหตุการณ์ในชีวิตประจำวัน (ห้ามเปิดฮุคแปลกๆ หรือถามคนดูแบบคลิกเบต)\n"
+            "2) puppet_25d (ton, right, smug, ton_smug): ต้นตอบกลับด้วยความมั่นใจหรือนิสัยเดิมๆ ของตัวเอง\n"
+            "3) story_image (narrator, none, calm, narrator_warm): เล่าเรื่องชีวิตต้นช่วงแรกที่ดูเหมือนจะโอเค\n"
+            "4) story_image (narrator, none, calm, narrator_warm): ขยายเหตุการณ์ให้เห็นรายละเอียดชีวิตต้นมากขึ้น (ยังไม่เข้าธรรมะ)\n"
+            "5) story_image (narrator, none, sad, narrator_dramatic): จุดที่เรื่องเริ่มบานปลายและส่งผลกระทบจริง\n"
+            "6) story_image (narrator, none, sad, narrator_dramatic): ช่วงเวลาเงียบๆ ที่ต้นเหนื่อยและเริ่มตั้งคำถามกับตัวเอง\n"
+            "7) story_image (narrator, none, calm, narrator_warm): ค่อยๆ แตะมุมมองหลักธรรมด้วยภาษาพูดเหมือนเพื่อนสนิทนั่งคุยตอนดึก (ไม่เทศน์)\n"
+            "8) story_image (narrator, none, teach, narrator_warm): ย่อยแก่นธรรมเป็นภาษาคนธรรมดาที่ใช้ได้จริง + bullet_card 3 ข้อสั้นกระชับ\n"
+            "9) story_image (narrator, none, warm, narrator_warm): ชีวิตต้นหลังลองปรับวิธีคิดและลงมือเปลี่ยนทีละนิด (Aftermath)\n"
+            "10) story_image (narrator, none, warm, narrator_warm): ปิดท้ายอบอุ่นเรียบง่ายแบบรายการพอดแคสต์ + ชวนติดตามช่องธรรมใกล้ใจเบาๆ"
         )
 
-    return f"""เขียนบทวิดีโอแนวตั้ง 9:16 ช่อง "ธรรมใกล้ใจ" จำนวน {scenes_per_ch} ซีน (เฉลี่ยซีนละ 10-13 วินาที) เป็น JSON เท่านั้น
+    return f"""เขียนบทวิดีโอแนวตั้ง 9:16 ช่อง "ธรรมใกล้ใจ" จำนวน {scenes_per_ch} ซีน (เฉลี่ยซีนละ 10-14 วินาที) เป็น JSON เท่านั้น
 รหัส: {ep.get('code', 'EP-01')} | ไอเดีย: {ep.get('idea') or ep.get('title')}
-พระสูตร: {ref_line} | โทนภาพ: {style_hint}
+พระสูตร/หลักธรรมอ้างอิง: {ref_line} | โทนภาพ: {style_hint}
 
 โครงสร้างซีน:
 {arc}
 
-กฎสำคัญ:
-- ภาษาพูดไทยธรรมชาติ มีจังหวะเล่าเรื่องสนุก น่าติดตาม ไม่เทศน์ ไม่แต่งพุทธพจน์เอง ห้ามใส่แท็ก HTML (เช่น <b>) หรือเครื่องหมาย *
-- ใส่ [pause] คั่นทุกวรรคสั้น (18-35 ตัวอักษร) ในช่อง text
-- ทุกซีนต้องมี bg_prompt ภาษาอังกฤษลงท้ายด้วย "no text, vertical 9:16" (ซีน puppet_25d ใส่ "no people" ด้วย)
+กฎเหล็ก V4.0 (ต้องทำตามทุกข้ออย่างเคร่งครัด):
+1. **ห้ามเปิดฮุคแปลกๆ**: ห้ามใช้คำเปิดแบบคลิกเบตประดิษฐ์ (เช่น "หยุดเลื่อนก่อน!", "คุณเคยสงสัยไหม...", "ฟังทางนี้!") ให้เปิดเข้าฉากชีวิตจริงหรือคำพูดธรรมชาติของเพื่อนกับต้นทันที
+2. **บทบรรยายและบทธรรมะต้องเป็น "ภาษาพูดมนุษย์แบบเพื่อนสนิทคุยกันตอนดึก / พอดแคสต์"**:
+   - ใช้ประโยคสั้นๆ ลื่นหู เช่น "จริงๆ แล้ว...", "ลองสังเกตดูนะ...", "มันไม่ได้แปลว่าเราต้องฝืน...", "แค่ดึงใจกลับมาตรงนี้ก่อน"
+   - **ห้ามใช้ภาษาตำรา/ภาษาหนังสือ/น้ำเสียงเทศน์** ห้ามเขียนประโยคยาวเหยียดแบบ "พระพุทธเจ้าทรงตรัสสั่งสอนไว้ว่าบุคคลผู้มีสติย่อม..." ให้แปลความหมายเป็นภาษาพูดคนยุคใหม่ที่ฟังแล้วเหมือนมนุษย์พูดจริงๆ และห้ามแต่งพุทธพจน์เอง
+   - ใส่ [pause] คั่นตามจังหวะหายใจธรรมชาติของคนพูด (ทุกๆ 18-35 ตัวอักษร) ห้ามใส่แท็ก HTML หรือเครื่องหมาย *
+3. **ชื่อเรื่อง (`title`)**: สั้น คม อบอุ่น ไม่เกิน 32 ตัวอักษร (จะแสดงเป็นไตเติ้ลเปิดเรื่อง 3 วินาทีแรกเท่านั้น)
+4. **การ์ดสรุป (`bullet_card`)**: ใส่เฉพาะซีนหลักธรรม (ซีน `teach`) แค่ 1 ซีนเท่านั้น จำนวน 3 ข้อสั้นกระชับ (ข้อละไม่เกิน 34 ตัวอักษร) และตั้ง `caption_pop` ของซีนนั้นเป็นหัวข้อการ์ดสั้นๆ
+5. **ล็อกหน้าตาตัวละครใน `bg_prompt` ทุกซีนที่มีต้น**:
+   - ทุกซีนที่มีตัวละครต้นปรากฏตัว ต้องบรรยายลักษณะคงที่เหมือนกันทุกซีนว่า: "{TON_CHAR_ANCHOR}"
+   - ห้ามบรรยายให้ต้นใส่ชุดสีส้ม สีแดงเลือดหมู หรือชุดคล้ายจีวรพระเด็ดขาด (แม้ในฉากวัดหรือฉากจบ ให้ใส่ชุดลำลองคนธรรมดาเสมอ)
+   - ทุกซีนต้องมี bg_prompt ภาษาอังกฤษแบบภาพถ่ายภาพยนตร์ 35mm ลงท้ายด้วย "no text, vertical 9:16" (ซีน puppet_25d ใส่ "no people" ด้วย)
 
 รูปแบบ JSON:
-{{"episode_code":"{ep.get('code', 'EP-01')}","title":"...","sutta_ref":"...","disclaimer":"","continuity_summary":"สรุปเหตุการณ์บทนี้ 1-2 ประโยค","hashtags":"#ธรรมใกล้ใจ ...","scenes":[{{"id":1,"type":"puppet_25d","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"left","mood":"shock","text":"... [pause] ...","caption_pop":"ไม่เกิน 26 ตัวอักษร","bullet_card":[],"bg_prompt":"... no text, vertical 9:16","video_prompt":""}}]}}"""
-
-_LLM_KEY_IDX = 0
+{{"episode_code":"{ep.get('code', 'EP-01')}","title":"ชื่อตอนสั้นๆ อบอุ่น","sutta_ref":"ชื่อหลักธรรมสั้นๆ","disclaimer":"","continuity_summary":"สรุปเหตุการณ์บทนี้ 1-2 ประโยค","hashtags":"#ธรรมใกล้ใจ ...","scenes":[{{"id":1,"type":"puppet_25d","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"left","mood":"shock","text":"... [pause] ...","caption_pop":"","bullet_card":[],"bg_prompt":"... no text, vertical 9:16","video_prompt":""}}]}}"""
 
 
 def _enforce_visual_style_prompts(data: dict) -> dict:
-    """ถ้าอยู่ในโหมดภาพสมจริง (dharma_cinematic_realistic) ให้ล้างคำว่า anime/cartoon ออกจาก bg_prompt ทุกซีน"""
+    """V4.0: ล้างคำอนิเมะ + ล็อกหน้าตาตัวละครต้นให้คงที่ทุกซีน + กัน AI เจนชุดคล้ายจีวรในฉากคนธรรมดา"""
     if VISUAL_STYLE != "dharma_cinematic_realistic":
         return data
     for sc in (data.get("scenes") or []):
         bp = str(sc.get("bg_prompt") or "")
-        bp = re.sub(r"\b(2d\s+)?(thai\s+)?(anime|cartoon|ghibli|cel[- ]shading|illustration|manga|chibi)\b", "cinematic photorealistic", bp, flags=re.IGNORECASE)
+        bp = re.sub(
+            r"\b(2d\s+)?(thai\s+)?(anime|cartoon|ghibli|cel[- ]shading|illustration|manga|chibi)\b",
+            "cinematic photorealistic",
+            bp,
+            flags=re.IGNORECASE,
+        )
+        if "no people" not in bp.lower():
+            if re.search(r"\b(thai man|thai office worker|young man|man named ton|ton)\b", bp, flags=re.IGNORECASE):
+                if "same 26-year-old thai man" not in bp.lower():
+                    bp = re.sub(
+                        r"\b(a\s+)?(tired\s+|smiling\s+|calm\s+|young\s+)?(thai\s+)?(office\s+worker|man)\b",
+                        TON_CHAR_ANCHOR,
+                        bp,
+                        count=1,
+                        flags=re.IGNORECASE,
+                    )
+            if "not monk" not in bp.lower():
+                bp = bp.rstrip(", ") + ", modern casual civilian clothes, NOT monk robes, NOT maroon or saffron robe"
         if "photorealistic" not in bp.lower():
-            bp = "photorealistic cinematic film still, warm Thailand natural lighting, " + bp
+            bp = "photorealistic 35mm cinematic film still, authentic Thailand natural lighting, " + bp
+        if "no text" not in bp.lower():
+            bp = bp.rstrip(", ") + ", no text, no watermark"
+        if "9:16" not in bp:
+            bp = bp.rstrip(", ") + ", vertical 9:16"
         sc["bg_prompt"] = bp.strip()
     return data
 
@@ -826,7 +905,7 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
     gem_keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
 
     if TTS_ENGINE == "GEMINI_FREE_TTS" and gem_keys:
-        natural_text = re.sub(r"\[pause(?::[0-9.]+)?\]", "... ", text, flags=re.IGNORECASE)
+        natural_text = re.sub(r"\s*\[pause(?::[0-9.]+)?\]\s*", ", ", text, flags=re.IGNORECASE).strip(", ")
         print(f"🎙️ [Gemini 3.8 Flash TTS] {preset_key}: {natural_text[:36]}...", flush=True)
         if _tts_gemini_single_chunk(natural_text, preset_key, out_wav, gem_keys):
             return
@@ -1428,126 +1507,249 @@ def get_active_subtitle(timeline, frame_t: float) -> str:
     return timeline[-1][2] if timeline else ""
 
 
-SAFE_LEFT = 36
+SAFE_LEFT = 42
 SAFE_RIGHT_RAIL = 604  # เว้นขอบขวา 116px กันปุ่มกดใจ/คอมเมนต์/แชร์ 100%
 _SCRIM_CACHE = None
+_GRAIN_CACHE = None
 
 
-def _get_safe_scrim() -> Image.Image:
+def _get_safe_scrim():
+    """V4.0 Cinematic Gradient Vignette: ไล่เฉดดำนุ่มๆ ด้านล่างและขอบบน ให้ซับลอยอ่านชัดโดยไม่ต้องมีกล่องดำ"""
     global _SCRIM_CACHE
     if _SCRIM_CACHE is None:
+        y = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        alpha = np.zeros((H, W), dtype=np.float32)
+        top_mask = np.clip((0.20 - y) / 0.20, 0.0, 1.0)
+        alpha = np.maximum(alpha, (top_mask ** 1.7) * 112.0)
+        bot_mask = np.clip((y - 0.56) / 0.44, 0.0, 1.0)
+        alpha = np.maximum(alpha, (bot_mask ** 1.42) * 212.0)
         arr = np.zeros((H, W, 4), dtype=np.uint8)
-        top_y = np.linspace(1.0, 0.0, 260, dtype=np.float32)[:, None]
-        arr[:260, :, 0] = 15
-        arr[:260, :, 1] = 18
-        arr[:260, :, 2] = 28
-        arr[:260, :, 3] = np.clip((top_y ** 1.6) * 110, 0, 110).astype(np.uint8)
-        bot_h = H - 780
-        bot_y = np.linspace(0.0, 1.0, bot_h, dtype=np.float32)[:, None]
-        arr[780:, :, 0] = 12
-        arr[780:, :, 1] = 15
-        arr[780:, :, 2] = 24
-        arr[780:, :, 3] = np.clip((bot_y ** 1.35) * 145, 0, 145).astype(np.uint8)
+        arr[:, :, 0] = 10
+        arr[:, :, 1] = 12
+        arr[:, :, 2] = 18
+        arr[:, :, 3] = np.clip(alpha, 0, 255).astype(np.uint8)
         _SCRIM_CACHE = Image.fromarray(arr, mode="RGBA")
     return _SCRIM_CACHE
 
 
-def _draw_shadow_text(d: ImageDraw.ImageDraw, pos, text, font, fill, anchor="mm", shadow_alpha=155):
+def _get_film_grain_frames():
+    """V4.0 Organic 35mm Film Grain (ใช้แทนเส้นฝนปลอมที่เคยตกในห้องนอน)"""
+    global _GRAIN_CACHE
+    if _GRAIN_CACHE is None:
+        _GRAIN_CACHE = []
+        rng = np.random.default_rng(42)
+        for _ in range(4):
+            n = rng.normal(128, 34, size=(H // 2, W // 2)).clip(0, 255).astype(np.uint8)
+            rgba = np.zeros((H // 2, W // 2, 4), dtype=np.uint8)
+            rgba[:, :, 0] = n
+            rgba[:, :, 1] = n
+            rgba[:, :, 2] = n
+            rgba[:, :, 3] = 13
+            _GRAIN_CACHE.append(Image.fromarray(rgba, mode="RGBA").resize((W, H), Image.BILINEAR))
+    return _GRAIN_CACHE
+
+
+def _apply_mood_grade_and_grain(frame: Image.Image, mood: str, fi: int) -> Image.Image:
+    """ปรับโทนสีภาพยนตร์ตามอารมณ์ซีน + เกรนฟิล์มบางๆ (ปิดฝนตกในร่มถาวร)"""
+    tints = {
+        "sad": (16, 26, 46, 34),
+        "warm": (255, 204, 138, 16),
+        "calm": (20, 28, 42, 16),
+        "teach": (248, 232, 198, 16),
+    }
+    tint = tints.get(mood)
+    if tint:
+        frame = Image.alpha_composite(frame, Image.new("RGBA", (W, H), tint))
+    grains = _get_film_grain_frames()
+    return Image.alpha_composite(frame, grains[(fi // 3) % len(grains)])
+
+
+def _draw_frosted_cream_card(base_frame: Image.Image, box: tuple, radius: int = 22, opacity: float = 1.0) -> Image.Image:
+    """การ์ดกระจกฝ้าโทนครีมอบอุ่น (Gaussian Blur ฉากหลังจริง + ขอบทองบางๆ + เงาฟุ้ง)"""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(W, x1), min(H, y1)
+    cw, ch = x1 - x0, y1 - y0
+    if cw <= 4 or ch <= 4 or opacity <= 0.02:
+        return base_frame
+
+    pad = 24
+    sh = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
+    sh_d = ImageDraw.Draw(sh)
+    sh_d.rounded_rectangle([pad, pad + 6, pad + cw, pad + ch + 6], radius=radius, fill=(8, 10, 16, int(88 * opacity)))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=14))
+    out = base_frame.copy()
+    out.alpha_composite(sh, (x0 - pad, y0 - pad))
+
+    crop = out.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(radius=18))
+    cream_tint = Image.new("RGBA", (cw, ch), (252, 247, 236, int(214 * opacity)))
+    frosted = Image.alpha_composite(crop, cream_tint)
+
+    sheen = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheen)
+    sd.rounded_rectangle([1, 1, cw - 2, ch - 2], radius=radius, outline=(255, 255, 255, int(130 * opacity)), width=2)
+    sd.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=radius, outline=(206, 170, 106, int(175 * opacity)), width=1)
+    frosted = Image.alpha_composite(frosted, sheen)
+
+    mask = Image.new("L", (cw, ch), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=radius, fill=int(255 * opacity))
+
+    out.paste(frosted, (x0, y0), mask)
+    return out
+
+
+def _draw_shadow_text(d: ImageDraw.ImageDraw, pos, text, font, fill, anchor="mm", shadow_alpha=185):
     x, y = pos
-    d.text((x, y + 2), text, fill=(10, 12, 20, shadow_alpha), font=font, anchor=anchor)
+    a_soft = int(shadow_alpha * 0.45)
+    a_deep = int(shadow_alpha * 0.88)
+    for dx, dy in ((-1, 1), (1, 1), (0, 2), (0, 3)):
+        d.text((x + dx, y + dy), text, fill=(8, 10, 16, a_soft if dy == 1 else a_deep), font=font, anchor=anchor)
     d.text((x, y), text, fill=fill, font=font, anchor=anchor)
 
 
 def draw_overlay_ui(frame: Image.Image, scene: dict, script: dict, frame_t: float, dur: float, sub_timeline, fonts: dict):
     frame = Image.alpha_composite(frame, _get_safe_scrim())
+    sid = int(scene.get("id") or 1)
+    mood = str(scene.get("mood") or "calm").lower()
+    bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or []) if str(b).strip()]
+
+    # 1. ไตเติ้ลเปิดเรื่อง 3 วินาทีแรก (Editorial Opening Title — เฉพาะซีน 1 เท่านั้น ไม่มีกล่องดำ)
+    if sid == 1 and frame_t <= 3.5:
+        if frame_t < 0.45:
+            t_alpha = frame_t / 0.45
+        elif frame_t <= 2.75:
+            t_alpha = 1.0
+        else:
+            t_alpha = max(0.0, 1.0 - (frame_t - 2.75) / 0.75)
+        if t_alpha > 0.02:
+            t_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            td = ImageDraw.Draw(t_ov)
+            title_txt = sanitize_display_text(script.get("title") or "ธรรมใกล้ใจ")
+            title_font = fonts.get("title_hero", fonts["pop"])
+            t_lines = wrap_thai_text(title_txt, title_font, W - 120, td)[:2]
+            cy_top = 212 + int((1.0 - min(1.0, frame_t / 0.45)) * 10)
+            a_main = int(252 * t_alpha)
+            a_gold = int(210 * t_alpha)
+            a_sh = int(195 * t_alpha)
+
+            _draw_shadow_text(
+                td, (W // 2, cy_top - 34), "ธ ร ร ม ใ ก ล้ ใ จ",
+                fonts["brand"], (246, 218, 162, a_gold), shadow_alpha=int(150 * t_alpha)
+            )
+            td.line([(W // 2 - 44, cy_top - 14), (W // 2 + 44, cy_top - 14)], fill=(232, 194, 124, a_gold), width=2)
+            for li, ln in enumerate(t_lines):
+                _draw_shadow_text(
+                    td, (W // 2, cy_top + 18 + li * 46), ln,
+                    title_font, (255, 252, 245, a_main), shadow_alpha=a_sh
+                )
+            bottom_line_y = cy_top + 18 + len(t_lines) * 46 - 8
+            td.line([(W // 2 - 44, bottom_line_y), (W // 2 + 44, bottom_line_y)], fill=(232, 194, 124, a_gold), width=2)
+            frame = Image.alpha_composite(frame, t_ov)
+
+    # 2. การ์ดกระจกฝ้าโทนครีม (Frosted Cream Glass Card — แสดงเฉพาะซีนที่มี bullet_card)
+    if bullets:
+        c_alpha = min(1.0, frame_t / 0.35)
+        tmp_d = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+        card_x0, card_x1 = SAFE_LEFT, SAFE_RIGHT_RAIL - 4
+        inner_w = (card_x1 - card_x0) - 92
+        wrapped_items = []
+        for b in bullets[:4]:
+            w_lines = wrap_thai_text(b, fonts["bullet"], inner_w, tmp_d)[:2]
+            wrapped_items.append(w_lines)
+
+        card_head = sanitize_display_text(scene.get("caption_pop") or "ข้อคิดฝากไว้ในคืนนี้")[:32]
+        ref_txt_raw = sanitize_display_text(script.get("sutta_ref", ""))
+
+        header_h = 56
+        items_h = sum((34 + (len(wl) - 1) * 28 + 14) for wl in wrapped_items)
+        footer_h = 34 if ref_txt_raw else 14
+        card_h = 22 + header_h + items_h + footer_h
+        card_top = 246
+
+        frame = _draw_frosted_cream_card(frame, (card_x0, card_top, card_x1, card_top + card_h), radius=22, opacity=c_alpha)
+
+        c_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(c_ov)
+        cd.text(
+            (card_x0 + 28, card_top + 34), card_head,
+            fill=(112, 66, 22, int(255 * c_alpha)),
+            font=fonts.get("card_title", fonts["pop"]), anchor="lm"
+        )
+        cd.line(
+            [(card_x0 + 26, card_top + 60), (card_x1 - 26, card_top + 60)],
+            fill=(206, 170, 106, int(140 * c_alpha)), width=1
+        )
+
+        cur_y = card_top + 86
+        for bi, w_lines in enumerate(wrapped_items):
+            reveal_t = (bi / max(1, len(wrapped_items))) * (dur * 0.52)
+            item_alpha = max(0.0, min(1.0, (frame_t - reveal_t) / 0.30)) * c_alpha
+            if item_alpha > 0.02:
+                num_str = f"{bi + 1:02d}"
+                cd.text(
+                    (card_x0 + 28, cur_y), num_str,
+                    fill=(178, 122, 42, int(245 * item_alpha)),
+                    font=fonts.get("bullet_num", fonts["tag"]), anchor="lm"
+                )
+                for li, ln in enumerate(w_lines):
+                    cd.text(
+                        (card_x0 + 68, cur_y + li * 28), ln,
+                        fill=(38, 34, 30, int(252 * item_alpha)),
+                        font=fonts["bullet"], anchor="lm"
+                    )
+            cur_y += 34 + (len(w_lines) - 1) * 28 + 14
+
+        if ref_txt_raw:
+            ref_show = ref_txt_raw if len(ref_txt_raw) <= 44 else (ref_txt_raw[:43] + "...")
+            cd.text(
+                (card_x0 + 28, card_top + card_h - 22), f"อ้างอิง: {ref_show}",
+                fill=(128, 108, 84, int(220 * c_alpha)),
+                font=fonts["ref"], anchor="lm"
+            )
+        frame = Image.alpha_composite(frame, c_ov)
+
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
 
-    # 1. ป้ายชื่อช่อง "ธรรมใกล้ใจ" แบบมินิมอลสีครีมอบอุ่น ใน Safe Zone บน (y=128..156)
-    brand_txt = "ธรรมใกล้ใจ"
-    bw = int(d.textlength(brand_txt, font=fonts["brand"]) + 34)
-    bx0 = (W - bw) // 2
-    d.rounded_rectangle([bx0, 128, bx0 + bw, 156], radius=14, fill=(254, 249, 239, 220), outline=(217, 119, 6, 130), width=1)
-    d.text((W // 2, 142), brand_txt, fill=(120, 53, 15, 255), font=fonts["brand"], anchor="mm")
+    # 3. ลายน้ำชื่อช่องบางเบามาก (ซีน 2+ เท่านั้น ไม่มีกล่อง)
+    if sid > 1:
+        _draw_shadow_text(d, (W // 2, 126), "ธรรมใกล้ใจ", fonts["brand"], (255, 250, 240, 145), shadow_alpha=90)
 
-    # 2. ไตเติ้ล Hook แบบกระจกฝ้าโปร่งแสง ขนาดพอดีคำ
-    pop = sanitize_display_text(scene.get("caption_pop", ""))
-    if pop:
-        alpha_in = min(1.0, frame_t / 0.28)
-        y_off = int((1.0 - alpha_in) * -12)
-        pop_lines = wrap_thai_text(pop, fonts["pop"], W - 120, d)[:2]
-        max_lw = max((d.textlength(ln, font=fonts["pop"]) for ln in pop_lines), default=220)
-        pill_w = min(W - 84, max(240, int(max_lw + 52)))
-        pill_h = 20 + len(pop_lines) * 34
-        px0 = (W - pill_w) // 2
-        py0 = 166 + y_off
-        d.rounded_rectangle(
-            [px0, py0, px0 + pill_w, py0 + pill_h],
-            radius=18,
-            fill=(20, 22, 32, 155),
-            outline=(254, 243, 199, 145),
-            width=2,
-        )
-        for li, ln in enumerate(pop_lines):
-            _draw_shadow_text(d, (W // 2, py0 + 26 + li * 34), ln, fonts["pop"], (255, 251, 242, 255))
-
-    # 3. การ์ดหลักธรรม (Bullet Card) กะทัดรัด โทนครีมอบอุ่น ไม่ล้ำปุ่มขวา (x=36..600)
-    bullets = [sanitize_display_text(b) for b in (scene.get("bullet_card") or []) if str(b).strip()]
-    if bullets:
-        card_top = 244
-        card_x0, card_x1 = SAFE_LEFT, SAFE_RIGHT_RAIL - 4
-        wrapped_items = [wrap_thai_text(b, fonts["bullet"], (card_x1 - card_x0) - 52, d)[0] for b in bullets[:4]]
-        row_h = 44
-        card_h = 26 + len(wrapped_items) * row_h
-        d.rounded_rectangle(
-            [card_x0, card_top, card_x1, card_top + card_h],
-            radius=18,
-            fill=(254, 250, 242, 234),
-            outline=(217, 119, 6, 165),
-            width=2,
-        )
-        for bi, btxt in enumerate(wrapped_items):
-            reveal_t = (bi / max(1, len(wrapped_items))) * (dur * 0.58)
-            if frame_t >= reveal_t:
-                ry = card_top + 32 + bi * row_h
-                d.ellipse([card_x0 + 18, ry - 6, card_x0 + 30, ry + 6], fill=(217, 119, 6, 230))
-                d.text((card_x0 + 42, ry), btxt, fill=(30, 41, 59, 255), font=fonts["bullet"], anchor="lm")
-
-    # 4. ซับไตเติลใน Safe Zone 100% (x=36..600 เว้นปุ่มขวา 120px | ยกขึ้นจบที่ y=984 เว้นขอบล่าง 296px)
-    spk = CHAR_META.get(scene.get("speaker", "narrator"), CHAR_META["narrator"])
-    spk_label = sanitize_display_text(scene.get("speaker_name") or spk["label"])[:14]
+    # 4. ซับไตเติลลอย Cinematic (ถอดกล่องดำทึบออก 100% — Safe Zone x=42..600, y<=984)
+    spk_key = str(scene.get("speaker") or "narrator").lower()
+    spk_meta = CHAR_META.get(spk_key, CHAR_META["narrator"])
     active_txt = get_active_subtitle(sub_timeline, frame_t)
     sub_x0, sub_x1 = SAFE_LEFT, SAFE_RIGHT_RAIL - 4
     sub_cx = (sub_x0 + sub_x1) // 2
-    vis_lines = wrap_thai_text(active_txt, fonts["sub"], (sub_x1 - sub_x0) - 44, d)[:2] or [""]
+    vis_lines = wrap_thai_text(active_txt, fonts["sub"], (sub_x1 - sub_x0) - 16, d)[:2] or [""]
 
-    sub_h = 30 + len(vis_lines) * 38
-    sub_y1 = 984
-    sub_y0 = sub_y1 - sub_h
+    line_step = 42
+    sub_bottom_y = 972
+    first_line_y = sub_bottom_y - (len(vis_lines) - 1) * line_step
 
-    d.rounded_rectangle(
-        [sub_x0, sub_y0, sub_x1, sub_y1],
-        radius=18,
-        fill=(15, 18, 28, 196),
-        outline=(*spk["accent"], 175),
-        width=2,
-    )
-    tag_w = max(112, int(d.textlength(spk_label, font=fonts["tag"]) + 30))
-    d.rounded_rectangle([sub_x0 + 16, sub_y0 - 16, sub_x0 + 16 + tag_w, sub_y0 + 13], radius=11, fill=(*spk["accent"], 245))
-    d.text((sub_x0 + 16 + tag_w // 2, sub_y0 - 2), spk_label, fill=(15, 23, 42, 255), font=fonts["tag"], anchor="mm")
+    if spk_key in ("friend", "ton"):
+        spk_label = sanitize_display_text(scene.get("speaker_name") or spk_meta["label"])[:14]
+        _draw_shadow_text(
+            d, (sub_cx, first_line_y - 34), f"— {spk_label} —",
+            fonts.get("spk", fonts["tag"]), (248, 214, 146, 240), shadow_alpha=175
+        )
 
     for li, ltxt in enumerate(vis_lines):
-        _draw_shadow_text(d, (sub_cx, sub_y0 + 30 + li * 38), ltxt, fonts["sub"], (255, 255, 255, 255))
+        _draw_shadow_text(
+            d, (sub_cx, first_line_y + li * line_step), ltxt,
+            fonts["sub"], (255, 251, 244, 255), shadow_alpha=215
+        )
 
-    # 5. อ้างอิงพระสูตร (ยกมาวางใต้ซับที่ y=1006 ไม่โดนชื่อช่อง/แคปชันแอปด้านล่างบัง)
-    ref = sanitize_display_text(script.get("sutta_ref", ""))
-    if ref:
-        ref_txt = f"ที่มา: {ref}"
-        if d.textlength(ref_txt, font=fonts["ref"]) > (sub_x1 - sub_x0):
-            ref_txt = ref_txt[:46] + "..."
-        _draw_shadow_text(d, (sub_cx, 1006), ref_txt, fonts["ref"], (248, 250, 252, 235), shadow_alpha=200)
+    # 5. ถ้าเป็นซีน teach แต่ไม่มี bullet_card ให้แสดงเครดิตที่มาเล็กๆ เฉพาะซีนนี้ซีนเดียว
+    if (not bullets) and mood == "teach":
+        ref = sanitize_display_text(script.get("sutta_ref", ""))
+        if ref:
+            ref_txt = ref if len(ref) <= 44 else (ref[:43] + "...")
+            _draw_shadow_text(d, (sub_cx, 1012), ref_txt, fonts["ref"], (238, 228, 208, 195), shadow_alpha=165)
 
     return Image.alpha_composite(frame, ov)
+
 
 def ease_out_back(u: float) -> float:
     c1 = 1.70158
@@ -1625,10 +1827,8 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
                 target_x, start_x = SAFE_RIGHT_RAIL - sp_w, W + 40
             else:
                 target_x, start_x = (SAFE_RIGHT_RAIL + SAFE_LEFT - sp_w) // 2, (SAFE_RIGHT_RAIL + SAFE_LEFT - sp_w) // 2
-            base_y = 892 - sp_h
+            base_y = 868 - sp_h
 
-        use_rain = (not show_puppet) and (mood == "sad" or sc_type == "hero_video")
-        drops = [[random.randint(0, W), random.randint(0, H), random.randint(24, 46)] for _ in range(55)] if use_rain else []
         pan_dir = 1 if (sid % 2 == 0) else -1
 
         for fi in range(total_frames):
@@ -1643,14 +1843,7 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
             pan_x = max(0, min(zw - W, pan_x))
             frame = bg_z.crop((pan_x, (zh - H) // 2, pan_x + W, (zh - H) // 2 + H)).copy()
 
-            if use_rain:
-                rain_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-                rd = ImageDraw.Draw(rain_ov)
-                for dp in drops:
-                    dp[1] = (dp[1] + 28) % H
-                    dp[0] = (dp[0] - 4) % W
-                    rd.line([(dp[0], dp[1]), (dp[0] - 5, dp[1] + dp[2])], fill=(186, 230, 253, 95), width=2)
-                frame = Image.alpha_composite(frame, rain_ov)
+            frame = _apply_mood_grade_and_grain(frame, mood, fi)
 
             if show_puppet:
                 u = min(1.0, ft / 0.45)
@@ -1864,14 +2057,15 @@ def build_random_ton_story_gas_data() -> dict:
             "code": ep_code,
             "title": f"ชีวิตต้น: {dharma_topic}",
             "idea": (
-                f"ตัวละครหลักคือ 'ต้น' (หนุ่มออฟฟิศยุคใหม่) และ 'เพื่อน' (เพื่อนสนิทขี้สงสัย) "
+                f"ตัวละครหลักคือ 'ต้น' (หนุ่มออฟฟิศอายุ 26 ปี ใส่ชุดลำลองคนธรรมดา) และ 'เพื่อน' (เพื่อนสนิทคุยกันเป็นกันเอง) "
                 f"พล็อตเรื่อง: {scenario} "
-                f"เน้นเล่าเนื้อเรื่องชีวิตต้นให้ยาวและอิน (6 ซีนแรกเป็นเนื้อเรื่องล้วนๆ ยังไม่เทศน์: เปิดประเด็น -> ต้นมั่นใจ -> ช่วงฟิน/หลง -> เริ่มเกิดปัญหา -> จุดตกต่ำสุดขีด -> จุดฉุกคิด) "
-                f"แล้วค่อยๆ เชื่อมเข้าหลักธรรม '{dharma_topic}' ในซีน 7-8 แบบเพื่อนคุยไม่เทศน์ ปิดท้ายด้วยชีวิตต้นหลังเปลี่ยนตัวเอง (Aftermath) ในซีน 9-10"
+                f"เปิดเรื่องเข้าสู่บทสนทนาหรือชีวิตจริงอย่างเป็นธรรมชาติทันที (ห้ามเปิดฮุคแปลกๆ หรือคลิกเบต) "
+                f"เน้นเล่าเรื่องชีวิตต้น 6 ซีนแรกให้ลึกและอินก่อนยังไม่เทศน์ แล้วค่อยๆ แตะหลักธรรม '{dharma_topic}' ในซีน 7-8 "
+                f"ด้วยภาษาพูดมนุษย์แบบเพื่อนสนิทนั่งคุยตอนดึก (ไม่ใช้ภาษาตำราหรือน้ำเสียงเทศน์) ปิดท้ายด้วยชีวิตต้นหลังค่อยๆ เปลี่ยนตัวเองในซีน 9-10"
             ),
             "ref_code": dharma_topic,
         },
-        "dharma_ref": {"source": dharma_topic, "scope": "ประยุกต์ใช้ในชีวิตประจำวันแบบไม่แต่งพุทธพจน์เอง"},
+        "dharma_ref": {"source": dharma_topic, "scope": "ภาษาพูดเข้าใจง่าย ประยุกต์ใช้ในชีวิตจริง"},
         "auto_format": "drama_duo",
     }
 
@@ -1908,18 +2102,22 @@ def main():
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.7 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V4.0 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
 
     fonts = {
-        "brand": find_thai_font(17),
-        "pop": find_thai_font(25),
-        "bullet": find_thai_font(21),
-        "sub": find_thai_font(25),
-        "tag": find_thai_font(17),
-        "ref": find_thai_font(16),
+        "brand": find_thai_font(16, weight="regular"),
+        "title_hero": find_thai_font(34, weight="bold"),
+        "card_title": find_thai_font(23, weight="bold"),
+        "pop": find_thai_font(26, weight="bold"),
+        "bullet_num": find_thai_font(20, weight="bold"),
+        "bullet": find_thai_font(21, weight="regular"),
+        "sub": find_thai_font(27, weight="medium"),
+        "spk": find_thai_font(18, weight="medium"),
+        "tag": find_thai_font(18, weight="medium"),
+        "ref": find_thai_font(15, weight="regular"),
     }
     puppet_cache = {}
     scene_mp4s = []
@@ -1979,7 +2177,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.7: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V4.0: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
