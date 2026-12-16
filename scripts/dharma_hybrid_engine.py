@@ -49,6 +49,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
 DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
+SCRIPT_SOURCE = load_workflow_input("script_source", "SCRIPT_SOURCE", "AUTO_API")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "dharma_cinematic_realistic")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
@@ -542,11 +543,10 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     n = len(keys)
     model_chain = [
-        ("gemini-4-hydrogen", 90),
+        ("gemini-4-hydrogen", 65),
+        ("gemini-4-carbon", 55),
+        ("gemini-3.8-flash", 45),
         ("gemini-2.5-flash", 45),
-        ("gemini-2.5-flash-lite", 40),
-        ("gemini-2.0-flash", 40),
-        ("gemini-2.0-flash-lite", 35),
         ("gemini-flash-latest", 45),
     ]
     for mdl, req_timeout in model_chain:
@@ -1766,6 +1766,77 @@ def synthesize_soft_dharma_bgm(dur_sec: float, out_wav: Path):
         wf.writeframes(pcm.tobytes())
 
 
+def parse_script_from_sheet_json(gas_data: dict) -> dict:
+    """ดึงก้อนโค้ด JSON บทละครที่ผู้ใช้วางไว้ใน Google Sheet (ช่อง D ไอเดีย หรือ ช่อง F script_json)"""
+    ep = gas_data.get("episode", {})
+    raw_candidates = [
+        ep.get("script_json"),
+        ep.get("json_code"),
+        ep.get("code_json"),
+        ep.get("idea"),
+        ep.get("title"),
+    ]
+    raw_text = ""
+    for cand in raw_candidates:
+        s = str(cand or "").strip()
+        if "{" in s and '"scenes"' in s:
+            raw_text = s
+            break
+    if not raw_text:
+        raise ValueError(
+            "❌ เลือกโหมด SHEET_JSON แต่ไม่พบก้อนโค้ด JSON ที่มี 'scenes' ในแถวนี้ของชีต "
+            "(วางก้อน JSON ลงในช่อง D 'ไอเดีย / พร้อมท์ / เนื้อหา' ได้เลยครับ)"
+        )
+
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw_text.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned.strip())
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        cleaned = cleaned[first_brace : last_brace + 1]
+
+    data = json.loads(cleaned)
+    scenes = data.get("scenes")
+    if not isinstance(scenes, list) or len(scenes) == 0:
+        raise ValueError("❌ ก้อน JSON ในชีตไม่มีรายการ scenes ที่ใช้งานได้")
+
+    data.setdefault("episode_code", ep.get("code", "EP-01"))
+    data.setdefault("title", ep.get("title") or f"ตอน {data['episode_code']}")
+    data.setdefault("sutta_ref", ep.get("ref_code") or "")
+    data.setdefault("disclaimer", "")
+    data.setdefault("continuity_summary", data.get("title", ""))
+    data.setdefault("hashtags", "#ธรรมใกล้ใจ #ข้อคิดเตือนใจ #ธรรมะ")
+
+    default_voice_by_spk = {
+        "friend": "friend_excited",
+        "ton": "ton_smug",
+        "narrator": "narrator_warm",
+    }
+    for idx, sc in enumerate(scenes, 1):
+        sc.setdefault("id", idx)
+        sc.setdefault("type", "story_image")
+        spk = str(sc.get("speaker") or "narrator").lower()
+        sc["speaker"] = spk
+        sc.setdefault("speaker_name", {"friend": "เพื่อน", "ton": "ต้น"}.get(spk, "ธรรมใกล้ใจ"))
+        sc.setdefault("voice_preset", default_voice_by_spk.get(spk, "narrator_warm"))
+        sc.setdefault("side", "left" if spk == "friend" else ("right" if spk == "ton" else "none"))
+        sc.setdefault("mood", "calm")
+        sc.setdefault("caption_pop", "")
+        sc.setdefault("bullet_card", [])
+        sc.setdefault("bg_prompt", "peaceful warm Thailand golden hour atmosphere, no text, vertical 9:16")
+        sc.setdefault("video_prompt", "")
+
+    print(f"📋 [SHEET_JSON] โหลดก้อนโค้ดบทจากชีตสำเร็จ: {data.get('title')} ({len(scenes)} ซีน)", flush=True)
+    return _enforce_visual_style_prompts(data)
+
+
+def resolve_script_by_source(gas_data: dict) -> dict:
+    src_mode = str(SCRIPT_SOURCE or "AUTO_API").upper()
+    if "SHEET" in src_mode or "JSON" in src_mode:
+        return parse_script_from_sheet_json(gas_data)
+    return generate_full_script_by_duration(gas_data)
+
+
 def main():
     work_dir = Path("_dharma_work")
     work_dir.mkdir(exist_ok=True)
@@ -1777,15 +1848,15 @@ def main():
 
     if is_code_or_kw and DHARMA_GAS_URL:
         gas_data = fetch_idea_from_gas(EP_QUERY)
-        script = generate_full_script_by_duration(gas_data)
+        script = resolve_script_by_source(gas_data)
     elif EP_QUERY and not is_code_or_kw:
         fake_gas = {"auto_format": "drama_duo", "episode": {"code": "DIRECT", "idea": EP_QUERY, "style": "ละครเพื่อนคุย"}}
-        script = generate_full_script_by_duration(fake_gas)
+        script = resolve_script_by_source(fake_gas)
     else:
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.5 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V3.6 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
@@ -1856,7 +1927,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.5: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.6: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":
