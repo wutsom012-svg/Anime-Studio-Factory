@@ -48,6 +48,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
 
 
 EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
+DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "warm_anime_25d")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
@@ -443,108 +444,94 @@ def mark_done_in_gas(gas_data: dict, script: dict):
         print(f"⚠️ อัปเดตสถานะกลับชีตไม่สำเร็จ (คลิปยังส่ง Telegram ปกติ): {e}", flush=True)
 
 
-def build_prompt_from_sheet_idea(gas_data: dict) -> str:
+def resolve_duration_plan(mode_str: str):
+    m = str(mode_str or "").upper()
+    if "LONG" in m or "12M" in m or "15M" in m:
+        return "LONG_YT_12M", 7, 6   # 7 บท x 6 ซีน = 42 ซีน (~10-15 นาที)
+    if "MEDIUM" in m or "4M" in m:
+        return "MEDIUM_4M", 3, 6     # 3 บท x 6 ซีน = 18 ซีน (~3.5-5 นาที)
+    return "SHORT_90S", 1, 8         # 1 บท x 8 ซีน = 8 ซีน (~1.5 นาที)
+
+
+def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_chapters: int = 1, prev_chapter_recap: str = "", scenes_per_ch: int = 8) -> str:
     ep = gas_data.get("episode", {})
     d_ref = gas_data.get("dharma_ref") or {}
     auto_fmt = gas_data.get("auto_format", "drama_duo")
-    prev_summary = gas_data.get("prev_summary", "(เริ่มตอนใหม่)")
-    custom_img_note = ep.get("image_prompt") or ""
     style_hint = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["warm_anime_25d"])
+    ref_line = f"{d_ref.get('source', '')} ({d_ref.get('scope', '')})" if d_ref else (ep.get("ref_code") or "เลือกพระสูตรจริงที่ตรงเรื่อง")
 
-    if auto_fmt == "solo_mindful":
-        scene_plan = """- ซีน 1 (Hook สงบ 0-5 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="center", mood="calm"
-- ซีน 2 (ปัญหาใจ 5-13 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพเล่าเรื่องเต็มจอ)
-- ซีน 3 (แก่นฝึกสติ 13-22 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="center", mood="teach"
-- ซีน 4 (ภาพบรรยากาศสงบ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_female_calm", side="none", mood="warm"
-- ซีน 5 (ขั้นตอนลองทำ 1 นาที 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3 ข้อสั้นๆ)
-- ซีน 6 (ปิดท้ายอบอุ่น + CTA 43-52 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" """
+    if total_chapters > 1:
+        ch_role = (
+            "บทเปิดเรื่อง: ปูตัวละคร ปมปัญหา และเหตุการณ์ที่เริ่มดึงดูดใจ" if chapter_idx == 1 else
+            "บทปิดท้าย: คลี่คลายปัญหาด้วยหลักธรรม เห็นชีวิตหลังเปลี่ยน (Aftermath) + bullet_card สรุป + CTA ธรรมใกล้ใจ" if chapter_idx == total_chapters else
+            f"บทกลาง ({chapter_idx}/{total_chapters}): ขยายเรื่องราว จุดพลิกผัน อารมณ์ลึกซึ้ง และค่อยๆ สอดแทรกข้อคิดธรรมะเนียนๆ"
+        )
+        arc = f"เขียนต่อเนื่อง {scenes_per_ch} ซีน สำหรับบทที่ {chapter_idx}/{total_chapters} ({ch_role})\nสรุปเหตุการณ์บทก่อนหน้า: {prev_chapter_recap or '(เริ่มเรื่อง)'}\nสลับ type ระหว่าง puppet_25d (friend/ton/narrator) กับ story_image เต็มจอให้ดูเพลิน"
+    elif auto_fmt == "solo_mindful":
+        arc = (
+            "1) puppet_25d (narrator, center, calm, narrator_female_calm): ชวนหยุดพักใจ\n"
+            "2) story_image (narrator, none, calm, narrator_warm): สะท้อนอาการเหนื่อย/ฟุ้งซ่าน\n"
+            "3) story_image (narrator, none, sad, narrator_dramatic): ตัวอย่างชีวิตจริงที่คนดูอิน\n"
+            "4) puppet_25d (narrator, center, teach, narrator_warm): แก่นฝึกสติจากพระสูตร\n"
+            "5) hero_video (narrator, none, warm, narrator_female_calm): ภาพสงบผ่อนคลาย\n"
+            "6) puppet_25d (narrator, left, teach, narrator_warm): วิธีลองทำ 1 นาที + bullet_card 3 ข้อ\n"
+            "7) story_image (narrator, none, warm, narrator_warm): ผลลัพธ์เมื่อใจนิ่งขึ้น\n"
+            "8) story_image (narrator, none, warm, narrator_warm): ปิดท้ายอบอุ่น + CTA ธรรมใกล้ใจ"
+        )
     elif auto_fmt == "qa_insight":
-        scene_plan = """- ซีน 1 (คำถามคาใจ 0-5 วิ): type="puppet_25d", speaker="friend", speaker_name="คนขี้สงสัย", voice_preset="friend_excited", side="left", mood="shock"
-- ซีน 2 (ความเข้าใจผิดที่พบบ่อย 5-13 วิ): type="puppet_25d", speaker="ton", speaker_name="มุมมองทั่วไป", voice_preset="ton_smug", side="right", mood="smug"
-- ซีน 3 (ไขคำตอบด้วยภาพเปรียบเทียบ 13-22 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" (ภาพประกอบสื่อความหมายเต็มจอ)
-- ซีน 4 (ฉากภาพจำ 22-30 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="calm"
-- ซีน 5 (สรุปพระสูตร/หลักฐาน 30-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" (ใส่ bullet_card 3-4 ข้อสั้นๆ)
-- ซีน 6 (ลองทำ + CTA 43-54 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" """
+        arc = (
+            "1) puppet_25d (friend, left, shock, friend_excited): คำถามคาใจคนยุคใหม่\n"
+            "2) puppet_25d (ton, right, smug, ton_smug): ความเข้าใจผิดที่พบบ่อย\n"
+            "3) story_image (narrator, none, calm, narrator_warm): ภาพเปรียบเทียบในชีวิตจริง\n"
+            "4) hero_video (narrator, none, calm, narrator_dramatic): จุดพลิกมุมมอง\n"
+            "5) puppet_25d (narrator, left, teach, narrator_warm): หลักฐานจากพระสูตร + bullet_card 3-4 ข้อ\n"
+            "6) story_image (narrator, none, calm, narrator_warm): เชื่อมโยงจิตวิทยา/ชีวิตประจำวัน\n"
+            "7) puppet_25d (friend, left, warm, friend_excited): เพื่อนเข้าใจและได้มุมมองใหม่\n"
+            "8) story_image (narrator, none, warm, narrator_warm): วิธีปรับใช้จริง + CTA ธรรมใกล้ใจ"
+        )
     else:
-        scene_plan = """- ซีน 1 (Hook ละคร 0-6 วิ): type="puppet_25d", speaker="friend", speaker_name="เพื่อน", voice_preset="friend_excited", side="left", mood="shock" — เปิดด้วยคำทัก/สถานการณ์จริงที่คนดูสะดุด
-- ซีน 2 (หลงระเริง/อวด 6-13 วิ): type="puppet_25d", speaker="ton", speaker_name="ตัวเอก", voice_preset="ton_smug", side="right", mood="smug" — ตัวเอกตอบกลับอย่างมั่นใจ (ยังไม่เฉลยผลลัพธ์)
-- ซีน 3 (ชีวิตหลังจากนั้น — จุดตกต่ำ 13-22 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_dramatic", side="none", mood="sad" — เล่าชะตากรรมจริงของตัวเอกในอีกไม่กี่สัปดาห์ต่อมา (เช่น เงินเริ่มหมด โดนทวงหนี้ นอนไม่หลับ ใจพัง) *ซีนนี้ห้ามเพิ่งยกพระธรรมมาเทศน์ ให้เล่าเรื่องชีวิตล้วนๆ*
-- ซีน 4 (จุดฉุกคิด — สอดแทรกธรรมะเนียนๆ 22-31 วิ): type="hero_video", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="calm" — ระหว่างที่ตัวเอกนั่งจมกับปัญหา ค่อยๆ เชื่อมเข้าคำเตือนของพระพุทธเจ้าด้วยภาษาเพื่อนคุยกัน ("ซึ่งเรื่องนี้พระพุทธเจ้าเคยเตือนไว้ตรงเป๊ะเลยครับ...") ห้ามใช้ภาษาเทศน์แข็งๆ
-- ซีน 5 (แก่นธรรมกระชับ 31-43 วิ): type="puppet_25d", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="left", mood="teach" — ย่อยหลักธรรมเชื่อมกับชีวิตตัวเอก + ใส่ bullet_card 3-4 ข้อสั้นๆ (*ห้ามใส่แท็ก HTML เช่น <b> หรือเครื่องหมายดอกจันเด็ดขาด*)
-- ซีน 6 (ชีวิตตัวเอกหลังนำธรรมะไปใช้ — Aftermath + CTA 43-56 วิ): type="story_image", speaker="narrator", speaker_name="ธรรมใกล้ใจ", voice_preset="narrator_warm", side="none", mood="warm" — ตัดกลับมาให้เห็นชีวิตตัวเอกหลังจากตั้งสติ/เปลี่ยนนิสัยได้จริง (เช่น ยอมรับความจริง วางมือถือ เริ่มต้นใหม่ด้วยงานสุจริต ยิ้มได้อย่างสบายใจ) + ฝากข้อคิดสั้นๆ และชวนติดตาม "ธรรมใกล้ใจ" """
+        arc = (
+            "1) puppet_25d (friend, left, shock, friend_excited): เพื่อนทักเปิดประเด็น\n"
+            "2) puppet_25d (ton, right, smug, ton_smug): ตัวเอกอวด/มั่นใจ\n"
+            "3) story_image (narrator, none, calm, narrator_warm): ช่วงแรกที่ดูเหมือนทุกอย่างกำลังไปได้สวย\n"
+            "4) story_image (narrator, none, sad, narrator_dramatic): ชีวิตตัวเอกหลังจากนั้นที่เริ่มพังจริง (ยังไม่เทศน์)\n"
+            "5) hero_video (narrator, none, calm, narrator_warm): จุดฉุกคิด เชื่อมเข้าคำเตือนพระพุทธเจ้าแบบเพื่อนคุย\n"
+            "6) puppet_25d (narrator, left, teach, narrator_warm): ย่อยหลักธรรม + bullet_card 3-4 ข้อสั้นๆ\n"
+            "7) story_image (narrator, none, warm, narrator_warm): ชีวิตตัวเอกหลังได้สติและเปลี่ยนตัวเอง (Aftermath)\n"
+            "8) story_image (narrator, none, warm, narrator_warm): ข้อคิดทิ้งท้ายให้คนดู + CTA ธรรมใกล้ใจ"
+        )
 
-    ref_line = (
-        f"{d_ref.get('source', '')} | ขอบเขต: {d_ref.get('scope', '')}"
-        if d_ref
-        else (ep.get("ref_code") or "เลือกพระสูตรที่ตรงกับเรื่องจริงจากพระไตรปิฎก")
-    )
-    img_dir_line = f"\n- แนวทาง/พรอมพ์ภาพที่ผู้ใช้กำหนดเอง (นำมาใช้เป็นแกนหลักของ bg_prompt): {custom_img_note}" if custom_img_note else ""
+    return f"""เขียนบทวิดีโอแนวตั้ง 9:16 ช่อง "ธรรมใกล้ใจ" จำนวน {scenes_per_ch} ซีน (เฉลี่ยซีนละ 10-13 วินาที) เป็น JSON เท่านั้น
+รหัส: {ep.get('code', 'EP-01')} | ไอเดีย: {ep.get('idea') or ep.get('title')}
+พระสูตร: {ref_line} | โทนภาพ: {style_hint}
 
-    return f"""คุณคือหัวหน้านักเขียนบทละครธรรมะสั้นประจำช่อง "ธรรมใกล้ใจ" (สโลแกน: ธรรมะใกล้ตัว ความสุขใกล้ใจ)
-ภารกิจ: แปลงไอเดีย/เนื้อหาที่ผู้ใช้ป้อนใน Google Sheet ด้านล่าง เป็นสคริปต์วิดีโอไฮบริด 9:16 จำนวน 6 ซีน (45-55 วินาที) ผสมระหว่างตัวละคร 2.5D ปากมุบมิบ กับภาพประกอบ FLUX AI เต็มจอ ภาษาพูดคนไทยจริง ไม่เทศน์ ไม่ขู่ และแม่นยำตามพระไตรปิฎก
+โครงสร้างซีน:
+{arc}
 
-=== 1. ไอเดียและข้อมูลจาก Google Sheet ===
-- รหัสตอน: {ep.get('code', 'EP-01')} | แนวการเล่า: {ep.get('style') or auto_fmt}
-- ไอเดีย / เนื้อหา / พร้อมท์หลัก: {ep.get('idea') or ep.get('title')}
-- พระสูตรอ้างอิงที่กำหนด: {ref_line}{img_dir_line}
-- ความต่อเนื่องจากตอนก่อนหน้า: {prev_summary}
+กฎสำคัญ:
+- ภาษาพูดไทยธรรมชาติ มีจังหวะเล่าเรื่องสนุก น่าติดตาม ไม่เทศน์ ไม่แต่งพุทธพจน์เอง ห้ามใส่แท็ก HTML (เช่น <b>) หรือเครื่องหมาย *
+- ใส่ [pause] คั่นทุกวรรคสั้น (18-35 ตัวอักษร) ในช่อง text
+- ทุกซีนต้องมี bg_prompt ภาษาอังกฤษลงท้ายด้วย "no text, vertical 9:16" (ซีน puppet_25d ใส่ "no people" ด้วย)
 
-=== 2. กฎเหล็กความถูกต้องทางพระไตรปิฎก ===
-1. ห้ามแต่งพุทธพจน์ขึ้นเอง ระบุชื่อพระสูตรและเล่ม/รหัสจริง
-2. หากอ้างพระวินัย (เล่ม 1-8) ห้ามตีความเป็นข้อห้ามของฆราวาส ต้องระบุว่าเป็นข้อบัญญัติสำหรับภิกษุ
-3. หากเป็นนิทานชาดก ให้ระบุว่าเป็นเรื่องเล่าในอดีตชาติของพระโพธิสัตว์
-4. หากเกี่ยวกับการเงิน/หนี้สิน ให้เน้นสติและความสุข และใส่ disclaimer ว่า "ไม่ใช่คำแนะนำทางการเงิน"
-5. หากเกี่ยวกับวิทยาศาสตร์ ให้เทียบเป็นแนวคิดประกอบ ห้ามอ้างว่าพิสูจน์ธรรมะ 100%
-6. ใช้ภาษาเป็นกันเอง ใช้ "เรา" แทน "ท่านต้อง" ไม่ขู่ให้กลัวกรรม
+รูปแบบ JSON:
+{{"episode_code":"{ep.get('code', 'EP-01')}","title":"...","sutta_ref":"...","disclaimer":"","continuity_summary":"สรุปเหตุการณ์บทนี้ 1-2 ประโยค","hashtags":"#ธรรมใกล้ใจ ...","scenes":[{{"id":1,"type":"puppet_25d","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"left","mood":"shock","text":"... [pause] ...","caption_pop":"ไม่เกิน 26 ตัวอักษร","bullet_card":[],"bg_prompt":"... no text, vertical 9:16","video_prompt":""}}]}}"""
 
-=== 3. โครงสร้าง 6 ซีน (ไฮบริด 2.5D + ภาพเจน FLUX เต็มจอ) ===
-{scene_plan}
-
-=== 4. กฎเทคนิคสำหรับ TTS, ซับไตเติล และภาพ FLUX ===
-- เขียนภาษาพูดคนไทยจริง ลื่นหู อ่านออกเสียงเป็นธรรมชาติ
-- บังคับใส่แท็ก [pause] คั่นทุกๆ 1 วรรคสั้น (18-36 ตัวอักษร) เพื่อให้ซับไตเติลเปลี่ยนตรงคำพูดเป๊ะ
-- ห้ามใส่อีโมจิหรือสัญลักษณ์แปลกๆ ในช่อง text (ใช้ได้แค่ ... ? ! -)
-- ทุกซีนต้องมีคีย์ "bg_prompt" เป็นภาษาอังกฤษที่เห็นภาพชัดเจน (สำหรับ Cloudflare FLUX):
-  * ซีน type="puppet_25d": เขียนฉากหลังสวยๆ ที่เข้ากับบท (ระบุ "no people" เพื่อไม่ให้แย่งซีนตัวละคร 2.5D)
-  * ซีน type="story_image" หรือ "hero_video": เขียนภาพเล่าเรื่องมีตัวละคร/วัตถุชัดเต็มจอได้เลย (เล่าเรื่องผ่านภาพ)
-  * โทนภาพรวม: "{style_hint}"
-- ซีน 4 ต้องมี "video_prompt" ภาษาอังกฤษแนว Cinematic 9:16
-
-คืนค่าเป็น JSON เท่านั้น:
-{{
-  "episode_code": "{ep.get('code', 'EP-01')}",
-  "title": "ชื่อตอนสั้นๆ น่าคลิก",
-  "sutta_ref": "ชื่อพระสูตร - เล่ม/รหัส",
-  "disclaimer": "",
-  "continuity_summary": "สรุป 1 ประโยคสั้นๆ สำหรับบันทึกเชื่อมตอนถัดไป",
-  "hashtags": "#ธรรมใกล้ใจ ...",
-  "scenes": [
-    {{
-      "id": 1,
-      "type": "puppet_25d",
-      "speaker": "friend",
-      "speaker_name": "ชื่อป้ายตัวละคร",
-      "voice_preset": "friend_excited",
-      "side": "left",
-      "mood": "shock",
-      "text": "บทพูดธรรมชาติ [pause] แบ่งวรรคชัดเจน",
-      "caption_pop": "หัวข้อบนจอสั้นๆ ไม่เกิน 28 ตัวอักษร",
-      "bullet_card": [],
-      "bg_prompt": "Vivid English FLUX prompt matching the scene, no text, vertical 9:16",
-      "video_prompt": ""
-    }}
-  ]
-}}"""
+_LLM_KEY_IDX = 0
 
 
 def call_llm_for_script(full_prompt: str) -> dict:
+    global _LLM_KEY_IDX
     keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
     if not keys:
         print("⚠️ ไม่พบคีย์ LLM -> ใช้บท Pilot แทน", flush=True)
         return PILOT_TON_SCRIPT
 
+    n = len(keys)
     for mdl in ("gemini-4-hydrogen", "gemini-2.5-flash", "gemini-flash-latest"):
-        for key in keys:
+        req_timeout = 120 if mdl == "gemini-4-hydrogen" else 45
+        for attempt in range(n):
+            ki = (_LLM_KEY_IDX + attempt) % n
+            key = keys[ki]
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
                 r = requests.post(
@@ -553,7 +540,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
                         "contents": [{"parts": [{"text": full_prompt}]}],
                         "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
                     },
-                    timeout=55,
+                    timeout=req_timeout,
                 )
                 if r.status_code == 200:
                     raw = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -561,13 +548,45 @@ def call_llm_for_script(full_prompt: str) -> dict:
                     raw = re.sub(r"\s*```$", "", raw)
                     data = json.loads(raw)
                     if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 2:
-                        print(f"🧠 [{mdl}] เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
+                        _LLM_KEY_IDX = (ki + 1) % n
+                        print(f"🧠 [{mdl} Key#{ki+1}/{n}] เขียนบทสำเร็จ: {data.get('title')} ({len(data['scenes'])} ซีน)", flush=True)
                         return data
+                else:
+                    print(f"⚠️ LLM ({mdl} Key#{ki+1}) HTTP {r.status_code}: {r.text[:100]}", flush=True)
+                    if r.status_code == 404:
+                        break
+            except requests.exceptions.Timeout:
+                print(f"⚠️ LLM ({mdl} Key#{ki+1}) Timeout {req_timeout}s -> สลับโมเดลถัดไปทันที", flush=True)
+                break
             except Exception as e:
-                print(f"⚠️ LLM ({mdl}) retry: {str(e)[:120]}", flush=True)
+                print(f"⚠️ LLM ({mdl} Key#{ki+1}) error: {str(e)[:100]}", flush=True)
     print("⚠️ เรียก AI แต่งบทไม่ผ่าน -> สลับใช้ตอน Pilot แทน", flush=True)
     return PILOT_TON_SCRIPT
 
+
+def generate_full_script_by_duration(gas_data: dict) -> dict:
+    mode_key, num_ch, sc_per_ch = resolve_duration_plan(DURATION_MODE)
+    print(f"🎬 โหมดความยาว: {mode_key} ({num_ch} บท x {sc_per_ch} ซีน = {num_ch * sc_per_ch} ซีน)", flush=True)
+    if num_ch == 1:
+        return call_llm_for_script(build_prompt_from_sheet_idea(gas_data, 1, 1, "", sc_per_ch))
+
+    master = None
+    all_scenes = []
+    recap = ""
+    for ch in range(1, num_ch + 1):
+        print(f"📖 กำลังเขียนบทที่ {ch}/{num_ch}...", flush=True)
+        part = call_llm_for_script(build_prompt_from_sheet_idea(gas_data, ch, num_ch, recap, sc_per_ch))
+        if master is None:
+            master = dict(part)
+        recap = part.get("continuity_summary") or recap
+        for sc in (part.get("scenes") or []):
+            sc_copy = dict(sc)
+            sc_copy["id"] = len(all_scenes) + 1
+            all_scenes.append(sc_copy)
+        time.sleep(1.5)
+    master["scenes"] = all_scenes
+    master["continuity_summary"] = recap
+    return master
 
 # ------------------------------------------------------------------------------
 # 2. AUDIO ENGINE + EXACT AUDIO-VALLEY SUBTITLE SYNC
@@ -623,53 +642,78 @@ def split_by_pauses(text: str):
     return chunks or [(sanitize_display_text(text), 0.0)]
 
 
-_EXHAUSTED_TTS_KEYS = set()
+_TTS_COOLDOWN = {}
+_TTS_KEY_IDX = 0
 
 
 def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: list) -> bool:
+    global _TTS_KEY_IDX
     from google import genai
     from google.genai import types
 
     cfg = GEMINI_TTS_PRESETS.get(preset_key, GEMINI_TTS_PRESETS["narrator_warm"])
+    n = len(keys)
+    if n == 0:
+        return False
+
     for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
-        for key in keys:
-            if (mdl, key) in _EXHAUSTED_TTS_KEYS:
-                continue
-            try:
-                client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
-                resp = client.models.generate_content(
-                    model=mdl,
-                    contents=types.Content(
-                        parts=[
-                            types.Part(
-                                text=text,
-                                speech_metadata=types.SpeechMetadata(speaker=preset_key, style=cfg["style"]),
-                            )
-                        ]
-                    ),
-                    config=types.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                        speech_config=types.SpeechConfig(
-                            voice_config=types.VoiceConfig(
-                                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=cfg["voice"])
-                            )
+        for round_try in range(2):
+            now = time.time()
+            tried_any = False
+            min_wait = 999.0
+            for offset in range(n):
+                idx = (_TTS_KEY_IDX + offset) % n
+                key = keys[idx]
+                cd_until = _TTS_COOLDOWN.get((mdl, key), 0.0)
+                if cd_until > now:
+                    min_wait = min(min_wait, cd_until - now)
+                    continue
+                tried_any = True
+                try:
+                    client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+                    resp = client.models.generate_content(
+                        model=mdl,
+                        contents=types.Content(
+                            parts=[
+                                types.Part(
+                                    text=text,
+                                    speech_metadata=types.SpeechMetadata(speaker=preset_key, style=cfg["style"]),
+                                )
+                            ]
                         ),
-                    ),
-                )
-                for part in resp.candidates[0].content.parts:
-                    if part.inline_data and part.inline_data.data:
-                        raw = part.inline_data.data
-                        audio_bytes = base64.b64decode(raw) if isinstance(raw, str) else raw
-                        raw_wav = out_wav.with_suffix(".gemraw.wav")
-                        raw_wav.write_bytes(audio_bytes)
-                        convert_master_wav(raw_wav, out_wav, LOUDNORM_FILTER)
-                        raw_wav.unlink(missing_ok=True)
-                        return True
-            except Exception as e:
-                err_s = str(e)
-                if "429" in err_s or "RESOURCE_EXHAUSTED" in err_s:
-                    _EXHAUSTED_TTS_KEYS.add((mdl, key))
-                print(f"⚠️ Gemini TTS ({mdl}) retry: {err_s[:110]}", flush=True)
+                        config=types.GenerateContentConfig(
+                            response_modalities=["AUDIO"],
+                            speech_config=types.SpeechConfig(
+                                voice_config=types.VoiceConfig(
+                                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=cfg["voice"])
+                                )
+                            ),
+                        ),
+                    )
+                    for part in resp.candidates[0].content.parts:
+                        if part.inline_data and part.inline_data.data:
+                            raw = part.inline_data.data
+                            audio_bytes = base64.b64decode(raw) if isinstance(raw, str) else raw
+                            raw_wav = out_wav.with_suffix(".gemraw.wav")
+                            raw_wav.write_bytes(audio_bytes)
+                            convert_master_wav(raw_wav, out_wav, LOUDNORM_FILTER)
+                            raw_wav.unlink(missing_ok=True)
+                            _TTS_KEY_IDX = (idx + 1) % n
+                            return True
+                except Exception as e:
+                    err_s = str(e)
+                    if "429" in err_s or "RESOURCE_EXHAUSTED" in err_s:
+                        # พักคีย์นี้ 65 วิ (เผื่อติด RPM) แล้ววนไปคีย์อื่นทันที
+                        _TTS_COOLDOWN[(mdl, key)] = time.time() + 65.0
+                    print(f"⚠️ Gemini TTS ({mdl} Key#{idx+1}/{n}) retry: {err_s[:105]}", flush=True)
+
+            # ถ้าทุกคีย์ติดคูลดาวน์และเป็นโหมดคลิปกลาง/ยาว -> รอคูลดาวน์ 1 รอบแล้วลองใหม่
+            if not tried_any and round_try == 0 and min_wait <= 68.0 and ("SHORT" not in DURATION_MODE.upper()):
+                wait_s = min(65.0, max(5.0, min_wait + 1.0))
+                print(f"⏳ ทุกคีย์ติดคูลดาวน์ TTS -> รอ {wait_s:.0f} วิ เพื่อให้คีย์พร้อมใช้งานต่อ...", flush=True)
+                time.sleep(wait_s)
+            else:
+                break
     return False
 
 async def _edge_save_wave(text: str, cfg: dict, mp3_path: Path):
@@ -1540,49 +1584,62 @@ def render_scene_hybrid(scene: dict, script: dict, bg_img: Image.Image, wav_path
     tmp_vid.unlink(missing_ok=True)
 
 
-def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: float = 0.32):
-    n = len(scene_mp4s)
-    if n == 0:
-        raise RuntimeError("No scenes to merge")
+def _xfade_batch(mp4s, durs, out_mp4: Path, fade_dur: float = 0.32):
+    n = len(mp4s)
     if n == 1:
-        Path(scene_mp4s[0]).replace(out_mp4)
-        return durations[0]
-
+        Path(mp4s[0]).replace(out_mp4)
+        return durs[0]
     inputs = []
-    for p in scene_mp4s:
+    for p in mp4s:
         inputs += ["-i", str(p)]
-
     v_filters, a_filters = [], []
     for i in range(n):
         v_filters.append(f"[{i}:v]fps={FPS},settb=AVTB,format=yuv420p[v{i}]")
         a_filters.append(f"[{i}:a]aresample={SR},aformat=sample_fmts=fltp:channel_layouts=mono[a{i}]")
-
     cur_v, cur_a = "v0", "a0"
-    acc_dur = durations[0]
+    acc_dur = durs[0]
     for i in range(1, n):
-        fd = min(fade_dur, durations[i - 1] * 0.30, durations[i] * 0.30)
+        fd = min(fade_dur, durs[i - 1] * 0.30, durs[i] * 0.30)
         offset = max(0.1, acc_dur - fd)
         nxt_v = f"vx{i}" if i < n - 1 else "vout"
         nxt_a = f"ax{i}" if i < n - 1 else "aout"
         v_filters.append(f"[{cur_v}][v{i}]xfade=transition=fade:duration={fd:.3f}:offset={offset:.3f}[{nxt_v}]")
         a_filters.append(f"[{cur_a}][a{i}]acrossfade=d={fd:.3f}:c1=tri:c2=tri[{nxt_a}]")
         cur_v, cur_a = nxt_v, nxt_a
-        acc_dur = offset + durations[i]
-
+        acc_dur = offset + durs[i]
     fc = ";".join(v_filters + a_filters)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error"] + inputs + [
+            "-filter_complex", fc, "-map", "[vout]", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", str(out_mp4),
+        ],
+        check=True,
+    )
+    return acc_dur
+
+
+def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: float = 0.32):
+    n = len(scene_mp4s)
+    if n == 0:
+        raise RuntimeError("No scenes to merge")
     try:
-        subprocess.run(
-            ["ffmpeg", "-y", "-v", "error"] + inputs + [
-                "-filter_complex", fc,
-                "-map", "[vout]", "-map", "[aout]",
-                "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k",
-                str(out_mp4),
-            ],
-            check=True,
-        )
-        print(f"✨ เชื่อมฉากด้วย Smooth Crossfade ({fade_dur}s) สำเร็จ! ความยาวรวม {acc_dur:.1f}s", flush=True)
-        return acc_dur
+        if n <= 8:
+            acc = _xfade_batch(scene_mp4s, durations, out_mp4, fade_dur)
+            print(f"✨ เชื่อม {n} ซีนด้วย Smooth Crossfade สำเร็จ ({acc:.1f}s)", flush=True)
+            return acc
+        # สำหรับคลิปกลาง/ยาว (>8 ซีน): แบ่งรวมทีละ 6 ซีนกัน RAM เต็ม แล้วค่อยเชื่อมแต่ละชุด
+        batch_mp4s, batch_durs = [], []
+        for bi in range(0, n, 6):
+            b_out = out_mp4.with_name(f"batch_{bi//6:02d}.mp4")
+            b_dur = _xfade_batch(scene_mp4s[bi:bi+6], durations[bi:bi+6], b_out, fade_dur)
+            batch_mp4s.append(b_out)
+            batch_durs.append(b_dur)
+        acc = _xfade_batch(batch_mp4s, batch_durs, out_mp4, fade_dur)
+        for bp in batch_mp4s:
+            bp.unlink(missing_ok=True)
+        print(f"✨ เชื่อมคลิปยาว {n} ซีน (แบบ Batch Crossfade) สำเร็จ ({acc:.1f}s)", flush=True)
+        return acc
     except Exception as e:
         print(f"⚠️ xfade fallback -> concat: {e}", flush=True)
         lst = out_mp4.with_suffix(".concat.txt")
@@ -1592,7 +1649,6 @@ def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: floa
             check=True,
         )
         return sum(durations)
-
 
 def synthesize_soft_dharma_bgm(dur_sec: float, out_wav: Path):
     n = int(SR * (dur_sec + 1.0))
@@ -1629,15 +1685,15 @@ def main():
 
     if is_code_or_kw and DHARMA_GAS_URL:
         gas_data = fetch_idea_from_gas(EP_QUERY)
-        script = call_llm_for_script(build_prompt_from_sheet_idea(gas_data))
+        script = generate_full_script_by_duration(gas_data)
     elif EP_QUERY and not is_code_or_kw:
         fake_gas = {"auto_format": "drama_duo", "episode": {"code": "DIRECT", "idea": EP_QUERY, "style": "ละครเพื่อนคุย"}}
-        script = call_llm_for_script(build_prompt_from_sheet_idea(fake_gas))
+        script = generate_full_script_by_duration(fake_gas)
     else:
         script = PILOT_TON_SCRIPT
 
     print(
-        f"🪷 Dharma V3.4 | {script.get('title', 'ธรรมใกล้ใจ')} | "
+        f"🪷 Dharma V3.5 | {script.get('title', 'ธรรมใกล้ใจ')} | "
         f"Mode={ACTIVE_RENDER_MODE} | Style={VISUAL_STYLE} | Voice={VOICE_TONE} ({TTS_ENGINE})",
         flush=True,
     )
@@ -1708,7 +1764,7 @@ def main():
     )
     write_gh_env_multiline("DHARMA_MP4", str(final_mp4))
     write_gh_env_multiline("DHARMA_CAPTION", caption)
-    print(f"✅ Done Dharma V3.4: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
+    print(f"✅ Done Dharma V3.5: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":

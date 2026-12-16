@@ -1,4 +1,4 @@
-name: 🪷 Dharma Studio V3.4 (ไฮบริด CF FLUX + 2.5D -> Telegram)
+name: 🪷 Dharma Studio V3.5 (ไฮบริด CF FLUX + 2.5D -> Telegram)
 
 on:
   workflow_dispatch:
@@ -7,6 +7,14 @@ on:
         description: 'ชื่อตอนในแท็บ คิวผลิตจริง (LATEST = แถวล่าสุด | NEXT = คิวถัดไป | หรือรหัสเช่น EP-01)'
         required: true
         default: 'LATEST'
+      duration_mode:
+        description: '⏱️ ความยาวคลิป (สั้น 1.5 นาที / กลาง 4 นาที / ซีรีส์ยาว 10-15 นาที)'
+        type: choice
+        default: 'SHORT_90S (คลิปสั้น ~1.5 นาที / 8 ซีน)'
+        options:
+          - 'SHORT_90S (คลิปสั้น ~1.5 นาที / 8 ซีน)'
+          - 'MEDIUM_4M (คลิปกลาง ~3-5 นาที / 18 ซีน)'
+          - 'LONG_YT_12M (ซีรีส์ยาว ~10-15 นาที / 42 ซีน)'
       render_mode:
         description: 'โหมดภาพไฮบริด (CF FLUX + 2.5D)'
         type: choice
@@ -73,7 +81,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           pip install -q -U pillow numpy requests edge-tts google-genai
 
-      - name: Generate Dharma Studio V3.4 Hybrid Video (CF FLUX + 2.5D)
+      - name: Generate Dharma Studio V3.5 Hybrid Video (CF FLUX + 2.5D)
         env:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
@@ -101,3 +109,11 @@ jobs:
           PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
           PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
         run: python scripts/send_to_telegram.py
+
+      - name: Upload MP4 Artifact (Backup for Long YouTube Videos >50MB)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dharma-video-output
+          path: "dharma_*.mp4"
+          retention-days: 5
