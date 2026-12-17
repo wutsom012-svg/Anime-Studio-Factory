@@ -681,6 +681,9 @@ def _build_free_first_key_queue(start_idx: int):
 
 
 def call_llm_for_script(full_prompt: str) -> dict:
+    _v77_pre = _v77_load_prebuilt_script_json(os.environ.get('EP_QUERY', ''))
+    if _v77_pre:
+        return _v73_apply_voice_and_style_overrides(_enforce_visual_style_prompts(_v77_pre))
     global _LLM_KEY_IDX
     free_keys, paid_keys = _ordered_gemini_keys()
     if not free_keys and not paid_keys:
@@ -2439,6 +2442,44 @@ def _load_upstream_director_pack(story_mode_key: str) -> tuple[str, str]:
 
     return "\n\n".join(director_chunks), "\n\n".join(camera_chunks)
 # =========================================================================
+
+
+# === V7.7 Direct-JSON Fast-Track (รับบท JSON จากหน้าเว็บ Gemini / ชีต เรนเดอร์ตรงไม่เสียโควตา AI คิดบทซ้ำ) ===
+def _v77_load_prebuilt_script_json(ep_query: str = "") -> dict | None:
+    root = Path(__file__).resolve().parent.parent
+    q = str(ep_query or os.environ.get("EP_QUERY", "")).strip()
+    if not q:
+        return None
+    safe_q = re.sub(r"[^a-zA-Z0-9ก-๙_-]+", "_", q)
+    # 1) เช็กไฟล์ใน scripts_ready/<ep_code>.json บน GitHub Repo ก่อน
+    for fname in (f"{q}.json", f"{safe_q}.json"):
+        cand = root / "scripts_ready" / fname
+        if cand.exists():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("scenes"), list) and data["scenes"]:
+                    print(f"⚡ [V7.7 Fast-Track] โหลดบท JSON สำเร็จรูปจาก {cand.name} ({len(data['scenes'])} ซีน) — ข้าม AI คิดบท เรนเดอร์ทันที!", flush=True)
+                    return data
+            except Exception as e:
+                print(f"⚠️ อ่าน {cand.name} ไม่ได้: {e}", flush=True)
+    # 2) เช็กคอลัมน์ K (script_json) ใน Google Sheet เผื่อส่งลงชีตไว้แล้วสั่งผลิตจากชีต
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if gas_url:
+        try:
+            sep = "&" if "?" in gas_url else "?"
+            r = requests.get(f"{gas_url}{sep}action=get&code={requests.utils.quote(q)}", timeout=20)
+            if r.status_code == 200:
+                meta = r.json()
+                raw_j = str(meta.get("script_json") or "").strip()
+                if raw_j.startswith("{"):
+                    data = json.loads(raw_j)
+                    if isinstance(data, dict) and isinstance(data.get("scenes"), list) and data["scenes"]:
+                        print(f"⚡ [V7.7 Fast-Track] โหลดบท JSON สำเร็จรูปจากชีตตอน {q} ({len(data['scenes'])} ซีน) — ข้าม AI คิดบท เรนเดอร์ทันที!", flush=True)
+                        return data
+        except Exception:
+            pass
+    return None
+# ======================================================================================================
 
 STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
