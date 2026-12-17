@@ -2183,31 +2183,28 @@ CRAYON_STYLE_BIBLE = (
 
 STORY_MODE_PRESETS = {
     "1_ESSAY_STILL_LIFE": {
-        "name": "Crayon Essay: สิ่งของและพื้นที่ว่าง (สีเทียนอนิเมะ ไร้หน้าคน)",
+        "name": "Video Essay / สัญลักษณ์ & ข้อคิด (เลือกสไตล์ภาพอิสระตามเรื่อง)",
         "shots_per_scene": 2,
         "scenes_count": 7,
-        "style_lock": CRAYON_STYLE_BIBLE,
+        "style_lock": "cohesive artistic film still or hand-drawn pastel/crayon anime illustration matching the story mood, warm natural lighting, shallow depth of field, no text, no watermark, vertical 9:16",
         "seeds": [
             "แอปเปิ้ลสีแดงสดบนโต๊ะไม้ริมหน้าต่าง ที่ค่อยๆ เหี่ยวและเปลี่ยนสีตามแสงเวลา (ว่าด้วยสิ่งที่ไม่เคยอยู่เหมือนเดิม)",
             "แก้วกาแฟที่น้ำแข็งละลายหมดแล้วบนโต๊ะทำงาน ตอนที่เรายุ่งจนลืมรสชาติของวันนี้",
             "กล่องพัสดุที่แกะแล้วกองอยู่มุมห้อง กับความสุขที่อยู่ได้ไม่ถึงสามวัน",
             "ไฟรถที่วิ่งผ่านผ้าม่านห้องนอนตอนตีสอง กับบทสนทนาในหัวที่คนพูดเขาหลับไปนานแล้ว",
-            "รองเท้าคู่เดิมหน้าประตูห้อง กับวันที่เราวิ่งตามจังหวะของคนอื่นจนลืมจังหวะก้าวของตัวเอง",
         ],
         "director_brief": (
-            "เขียนบทสไตล์ Video Essay สีเทียนอนิเมะ (คุยกับคนดูเงียบๆ เหมือนพอดแคสต์ก่อนนอน)\n"
-            "- เลือก 'วัตถุสัญลักษณ์ประจำตอน' (Visual Metaphor) 1 อย่าง (เช่น แอปเปิ้ล, น้ำแข็ง, เทียน, แก้วกาแฟ) แล้วเล่าเรื่องผ่านการเปลี่ยนแปลงของมัน\n"
-            "- ห้ามแต่งนิยายนายต้น ห้ามพูดคำว่า 'พระพุทธเจ้าสอนว่า' ห้ามเทศน์ ห้ามใส่ bullet_card\n"
-            "- โครงเรื่อง 3 จังหวะ: ซีน 1-2 เปิดความจริงเล็กๆ ที่คนดูอิน -> ซีน 3-5 ไต่ระดับอารมณ์ -> ซีน 6-7 ประโยคปิดที่คม ลึก และจบสมบูรณ์ (ห้ามจบห้วนๆ)\n"
-            "- ใช้เสียง speaker='narrator' เพียงคนเดียวทั้งเรื่อง ห้ามมีบทผู้ชายพูด 'ครับ' ปนเข้ามา\n"
-            "- ทุกซีนออกแบบ 2 ช็อตภาพสีเทียนที่เล่าผ่าน สิ่งของ แสงเงา หน้าต่าง และพื้นที่ว่าง (ห้ามมีหน้าคนโคลสอัพเด็ดขาด)"
+            "เขียนบทสไตล์ Video Essay / พอดแคสต์ก่อนนอน (ปรับสไตล์ภาพให้เข้ากับเนื้อเรื่องได้อิสระ เช่น สีเทียนอนิเมะ, 35mm ฟิล์ม, หรือสีน้ำอุ่นๆ แต่ต้องคุมโทนเดียวกันทั้งตอน)\n"
+            "- ใช้สัญลักษณ์ (Visual Metaphor) หรือภาพประกอบบทบรรยายที่ลึกซึ้ง (สามารถมีภาพพระสงฆ์ พระพุทธรูป หรือคนในฉากเปรียบเทียบได้ตามความเหมาะสม)\n"
+            "- โครงเรื่องสมบูรณ์ 3 จังหวะ: เปิดฉากจริง -> ไต่ระดับอารมณ์ -> ประโยคปิดท้าย Payoff ที่คมและจบจริง (ห้ามจบห้วน)\n"
+            "- ใช้ speaker='narrator' คนเดียวทั้งเรื่อง"
         ),
     },
     "2_EAVESDROP_CINEMA": {
-        "name": "Crayon Eavesdrop: แอบฟังคนคุย โลเคชันเดียว (มุมหลัง/เงา/มุมพระเจ้า)",
+        "name": "แอบฟังคนคุย โลเคชันเดียว (หลายมุมกล้อง + มุมพระเจ้า)",
         "shots_per_scene": 2,
         "scenes_count": 7,
-        "style_lock": "hand-drawn crayon and oil pastel night anime illustration, warm tungsten streetlamp & deep indigo sky, textured sketchbook paper, candid back-view silhouettes, over-the-shoulder, god's-eye top-down table view, close-up of mugs/hands, NO close-up realistic faces, no text, vertical 9:16",
+        "style_lock": "atmospheric Thai indie cinema or pastel anime night scene, warm tungsten streetlamp & deep twilight tones, multi-angle framing (over-the-shoulder, god's-eye top-down table view, silhouettes, close-up of drinks/hands), no text, no watermark, vertical 9:16",
         "seeds": [
             "ร้านข้าวต้มริมทางตอนเที่ยงคืน: เพื่อนสองคนคุยกันเรื่องงานที่ทำแล้วไม่โต กับคำถามว่าเราเหนื่อยเพื่อใคร",
             "ระเบียงคอนโดหลังฝนหยุดตก: สองเพื่อนสนิทนั่งจิบน้ำเงียบๆ คุยเรื่องคนที่อยากลืมแต่ยังส่องสตอรี่เขาทุกคืน",
@@ -2215,16 +2212,16 @@ STORY_MODE_PRESETS = {
         ],
         "director_brief": (
             "เขียนบทสไตล์ 'แอบฟังคนสองคนคุยกันในโลเคชันเดียวตลอดคลิป'\n"
-            "- ใช้แค่ 2 ตัวละคร (speaker='friend' กับ speaker='ton') โต้ตอบกันจริง (ห้ามใช้ narrator มาแทรก, ห้ามพูดสลับเพศในซีนเดียวกัน)\n"
-            "- บทพูดดิบ จริง เป็นภาษาคนไทยวัยทำงาน ซีนสุดท้ายต้องมี 1 ประโยคเรียบๆ ที่พลิกมุมมองแล้วจบลงอย่างสมบูรณ์\n"
-            "- งานภาพ 2 ช็อต/ซีน สลับมุมสีเทียนในโลเคชันเดิม: มุมมองพระเจ้าถ่ายดิ่งลงโต๊ะ (God's-eye top-down), มุมด้านหลังเงาสองคน, โคลสอัพแก้วน้ำ/ไอร้อน (ห้ามเจนหน้าคนโคลสอัพ)"
+            "- ใช้แค่ 2 ตัวละคร (speaker='friend' กับ speaker='ton') โต้ตอบกันจริง (ห้ามใช้ narrator แทรก)\n"
+            "- ซีนสุดท้ายต้องมี 1 ประโยคเรียบๆ ที่พลิกมุมมองแล้วจบลงอย่างสมบูรณ์\n"
+            "- งานภาพ 2 ช็อต/ซีน สลับมุมกล้องในโลเคชันเดิม (มุมพระเจ้า, มุมข้ามไหล่, มุมหลัง, โคลสอัพแก้วน้ำ) เลี่ยงโคลสอัพหน้าตัวละครหลักซ้ำๆ เพื่อกันหน้าเปลี่ยน"
         ),
     },
     "3_RAW_DIARY_POV": {
-        "name": "Crayon Diary: บันทึกเสียงบุคคลที่ 1 (ดิบ จริง มุมมองสายตา)",
+        "name": "บันทึกเสียงบุคคลที่ 1 (ดิบ จริง มุมมองสายตา)",
         "shots_per_scene": 2,
         "scenes_count": 7,
-        "style_lock": "hand-drawn crayon and pastel first-person POV anime sketchbook art, warm nostalgic Bangkok dusk light, textured paper grain, looking at desk/window/train/shoes/coffee cup, NO human faces, no text, vertical 9:16",
+        "style_lock": "intimate first-person POV 35mm film or warm hand-drawn anime illustration, authentic Bangkok everyday light, quiet nostalgic mood, no text, no watermark, vertical 9:16",
         "seeds": [
             "บันทึกคืนวันอาทิตย์: อาการหวิวๆ ในอกก่อนเช้าวันจันทร์ ทั้งที่ไม่ได้เกลียดงานขนาดนั้น",
             "บันทึกวันที่เงินเดือนออก: ดีใจอยู่สิบนาที ก่อนจะรู้สึกว่างเปล่าแปลกๆ",
@@ -2232,32 +2229,31 @@ STORY_MODE_PRESETS = {
         ],
         "director_brief": (
             "เขียนบทสไตล์ 'ไดอารี่เสียงของคนธรรมดา' ใช้สรรพนาม 'เรา' เล่าตรงไปตรงมา ดิบ จริง ไม่อวยตัวเอง\n"
-            "- ใช้ speaker='narrator' คนเดียวทั้งเรื่อง ห้ามมีบทคนอื่นมาแทรก\n"
-            "- จบแบบมนุษย์จริงที่มีความหวังอุ่นๆ เล็กๆ และประโยคปิดที่สมบูรณ์ (ห้ามจบห้วน)\n"
-            "- งานภาพ 2 ช็อต/ซีน เป็นภาพสีเทียนมุมมองสายตา (First-person POV) ไร้หน้าคน"
+            "- ใช้ speaker='narrator' คนเดียวทั้งเรื่อง จบแบบมนุษย์จริงที่มีความหวังอุ่นๆ เล็กๆ\n"
+            "- งานภาพ 2 ช็อต/ซีน เป็นมุมมองสายตา (POV) และภาพบรรยากาศ/ผู้คนรอบตัวตามธรรมชาติ"
         ),
     },
     "4_RAPID_FRAME_MONTAGE": {
-        "name": "Crayon Montage: สมุดสเก็ตช์ขยับต่อเนื่อง (3 ช็อต/ซีน)",
+        "name": "มอนทาจต่อเนื่อง (3 ช็อต/ซีน สลับจังหวะเร็ว-ช้า)",
         "shots_per_scene": 3,
         "scenes_count": 6,
-        "style_lock": CRAYON_STYLE_BIBLE,
+        "style_lock": "dynamic cohesive 35mm cinema or stylized anime film frames, strong visual progression from shot to shot, rich atmospheric lighting, no text, no watermark, vertical 9:16",
         "seeds": [
             "60 วินาทีของเช้าวันจันทร์: นาฬิกาปลุก -> แก้วกาแฟ -> ชานชาลารถไฟฟ้า -> จอคอม -> แสงเย็นริมหน้าต่าง",
             "ลำดับเวลาของความโกรธ 10 วินาที: หน้าจอแชทสั่น -> ถ้วยชาสั่น -> วางมือถือคว่ำลง -> มองท้องฟ้าเงียบๆ",
             "วันหนึ่งของคนที่แบกทุกอย่างไว้คนเดียว: ถุงของพะรุงพะรัง -> โต๊ะทำงานรก -> ปิดไฟห้อง -> วางทุกอย่างลงแล้วหายใจลึกๆ",
         ],
         "director_brief": (
-            "เขียนบทสไตล์ 'Crayon Sketchbook Montage' ภาพสีเทียนเล่าจังหวะชีวิตต่อเนื่อง\n"
-            "- ทุกซีนมี 3 ช็อตต่อเนื่อง (ห้ามเกิน 3 ช็อต เพื่อไม่ให้ตัดไวจนเวียนหัว) เล่าผ่านวัตถุ แสงเงา และมุมมองเงาคนด้านหลัง (ห้ามเจนหน้าคนโคลสอัพ)\n"
+            "เขียนบทสไตล์ Visual Montage ภาพเล่าจังหวะชีวิตต่อเนื่อง\n"
+            "- ทุกซีนมี 3 ช็อตต่อเนื่อง (เล่าผ่านวัตถุ แสงเงา หรือภาพประกอบบทบรรยายที่สื่ออารมณ์ชัด)\n"
             "- บทพูดสั้น คม กระชับ จบด้วยประโยค Payoff ที่สะเทือนใจและสมบูรณ์ (ใช้ speaker='narrator' คนเดียวทั้งเรื่อง)"
         ),
     },
     "5_OFFICE_CHAOS_SERIES": {
-        "name": "Crayon Sitcom: ซีรีส์ ออฟฟิศป่วนใจ (ตลกร้ายสไตล์อนิเมะสีเทียน)",
+        "name": "ซีรีส์ ออฟฟิศป่วนใจ (ตลกร้าย + ตัวละครประจำ)",
         "shots_per_scene": 2,
         "scenes_count": 7,
-        "style_lock": "expressive hand-drawn crayon and pastel Thai anime sitcom illustration, bright warm Bangkok office interior, stylized simplified anime silhouettes and back-views, god's-eye messy desk view, glowing monitor screen, textured sketchbook paper, no text, vertical 9:16",
+        "style_lock": "expressive modern Thai sitcom film still or lively anime office illustration, vibrant Bangkok office lighting, dynamic camera angles (wide office, god's-eye messy desk, over-the-shoulder monitor), no text, no watermark, vertical 9:16",
         "seeds": [
             "ตอนที่ 1: ประชุมด่วนบ่ายสี่โมงครึ่งวันศุกร์ ของหัวหน้าสายเป๊ะที่พูดว่า 'ขอแค่ 5 นาที' แต่ลากยาวถึงทุ่มครึ่ง",
             "ตอนที่ 2: ศึกแย่งปลั๊กไฟและแอร์ 18 องศา กับเพื่อนร่วมงานสายขี้บ่นที่บ่นจะลาออกทุกวันแต่ไม่เคยออกสักที",
@@ -2266,8 +2262,7 @@ STORY_MODE_PRESETS = {
         "director_brief": (
             "เขียนบทซีรีส์ตลกร้าย 'ออฟฟิศป่วนใจ' มีตัวละคร ต้น (speaker='ton', speaker_name='ต้น') กับ เมย์ (speaker='friend', speaker_name='เมย์') และเสียงในหัว (speaker='narrator')\n"
             "- แยกซีนให้ชัดเจนตามคนพูด ห้ามเอาคำพูดผู้ชายไปใส่ในซีนผู้หญิง\n"
-            "- เล่าให้สนุก ฮา จิกกัดชีวิตมนุษย์เงินเดือน แล้วปิดท้ายด้วยข้อคิดแสบๆ คันๆ แต่อบอุ่น 1 ประโยคที่จบสมบูรณ์\n"
-            "- งานภาพ 2 ช็อต/ซีน สไตล์สีเทียนอนิเมะ มุมกว้างออฟฟิศ/มุมพระเจ้าโต๊ะทำงาน/มุมข้ามไหล่หน้าจอ"
+            "- เล่าให้สนุก ฮา จิกกัดชีวิตมนุษย์เงินเดือน แล้วปิดท้ายด้วยข้อคิดแสบๆ คันๆ แต่อบอุ่น 1 ประโยคที่จบสมบูรณ์"
         ),
     },
 }
@@ -2354,20 +2349,23 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
     shots_n = cfg["shots_per_scene"]
     scenes_n = cfg["scenes_count"]
-    print(f"🎨 [V6.1 Crayon Cinema: {story_mode_key}] {cfg['name']} | {scenes_n} ซีน x {shots_n} ช็อต", flush=True)
+    print(f"🎬 [V6.1.1 Flexible Cinema: {story_mode_key}] {cfg['name']} | {scenes_n} ซีน x {shots_n} ช็อต", flush=True)
     print(f"💡 ไอเดียตั้งต้น: {seed_idea}", flush=True)
 
     pass1_prompt = (
-        "คุณคือผู้กำกับหนังสั้นแอนิเมชันสีเทียน (Crayon Indie Anime) ระดับรางวัล ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป\n"
+        "คุณคือผู้กำกับหนังสั้นระดับรางวัล (ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป)\n"
         f"โจทย์วันนี้: {seed_idea}\n"
         f"โหมดการเล่าเรื่อง: {cfg['name']}\n\n"
         f"แนวทางกำกับเฉพาะโหมดนี้:\n{cfg['director_brief']}\n\n"
-        "กฎเหล็ก Anti-Slop (ห้ามละเมิดเด็ดขาด):\n"
+        "กฎเหล็ก Anti-Slop:\n"
         "1. ห้ามเปิดคลิปด้วยฮุคคลิกเบตปลอมๆ และห้ามบรรยายสิ่งที่ตาเห็นอยู่แล้วแบบทื่อๆ (เช่น 'ประตูปิดลงเบาๆ เสียงล็อกดังแกร๊ก')\n"
         "2. โครงเรื่องต้องสมบูรณ์ครบ 3 จังหวะ (เปิดฉาก -> ไต่ระดับอารมณ์ -> ประโยคปิดท้าย Payoff ที่คม ลึก และจบจริง ห้ามจบห้วน)\n"
         "3. เลือกประโยคพีกที่สุดของเรื่อง 1-2 ประโยค (สั้นไม่เกิน 22 ตัวอักษร) เพื่อขึ้นเป็นตัวอักษรใหญ่กลางจอ (hero_quote)\n"
-        "4. งานภาพทุกช็อตต้องใช้ 'สิ่งของ แสงเงา ด้านหลัง หรือมุมกว้าง' (Visual Metaphor) ห้ามเขียนพรอมพ์ให้เห็นหน้าคนโคลสอัพเด็ดขาด\n"
-        f"5. วางแผน {scenes_n} ซีน ซีนละ {shots_n} ช็อตภาพสีเทียนที่ต่อเรื่องกันอย่างละมุน\n\n"
+        "4. กฎงานภาพแบบยืดหยุ่น:\n"
+        "   - เลือกสไตล์ภาพ 1 สไตล์ที่เข้ากับเรื่องที่สุด (เช่น Crayon/Oil Pastel Anime, 35mm Cinematic Film, หรือ Warm Anime) แล้วคุมโทนเดียวกันทั้งคลิป\n"
+        "   - ถ้าเป็นภาพประกอบบทบรรยาย/สัญลักษณ์ (เช่น พระสงฆ์, พระพุทธรูป, คนในฉากเปรียบเทียบ) เจนหน้าคนหรือโคลสอัพได้เต็มที่\n"
+        "   - เฉพาะตัวละครหลักที่โผล่ซ้ำหลายซีน ให้เน้นมุมหลัง/มุมข้าง/เงา/มือ/สิ่งของ เพื่อกันหน้าตัวละครเพี้ยนข้ามซีน\n"
+        f"5. วางแผน {scenes_n} ซีน ซีนละ {shots_n} ช็อตที่ต่อเรื่องกันอย่างละมุน\n\n"
         "เขียนร่างบทภาพยนตร์ภาษาไทยพูดจริง + ลำดับช็อตออกมาให้ดีที่สุด:"
     )
 
@@ -2375,16 +2373,16 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
     source_material = draft_screenplay if draft_screenplay else f"ไอเดีย: {seed_idea}\nแนวทาง: {cfg['director_brief']}"
 
     pass2_prompt = (
-        "คุณคือ Motion Director แปลงบทภาพยนตร์ด้านล่างนี้เป็น JSON 100% สำหรับเรนเดอร์แนวตั้ง 9:16 สไตล์สีเทียนอนิเมะ\n\n"
+        "คุณคือ Motion Director แปลงบทภาพยนตร์ด้านล่างนี้เป็น JSON 100% สำหรับเรนเดอร์แนวตั้ง 9:16\n\n"
         f"รหัสตอน: {ep_code}\n"
-        f"สไตล์ภาพบังคับท้ายทุกช็อต: {cfg['style_lock']}\n"
+        f"แนวทางสไตล์ภาพ: {cfg['style_lock']}\n"
         f"จำนวนซีน: {scenes_n} ซีน | จำนวนช็อตต่อซีน (shots): {shots_n} ช็อตภาษาอังกฤษต่อทุกซีน\n\n"
         f"บทต้นฉบับ:\n{source_material}\n\n"
         "กฎจัดรูป JSON:\n"
         "1. คงภาษาพูดธรรมชาติและความคมไว้ครบ ใส่ [pause] คั่นทุก 18-32 ตัวอักษร ห้ามใส่ HTML หรือ *\n"
         "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'narrator' (ผู้เล่า), 'ton' (ผู้ชาย), 'friend' (เพื่อน) ห้ามปนบทคนอื่นในซีนผู้เล่า\n"
-        "3. เลือกซีนพีก 1-2 ซีนใส่ช่อง hero_quote (ประโยคเด็ดสั้นๆ ไม่เกิน 22 ตัวอักษร สำหรับขึ้นตัวอักษรใหญ่กลางจอ) ซีนอื่นปล่อย hero_quote เป็น ''\n"
-        f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ เป็นภาพวาดสีเทียน (crayon & oil pastel anime) ที่เน้นวัตถุ/แสงเงา/เงาด้านหลัง ห้ามบรรยายหน้าคนโคลสอัพ และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"
+        "3. เลือกซีนพีก 1-2 ซีนใส่ช่อง hero_quote (ประโยคเด็ดสั้นๆ ไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
+        f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่องตามที่บทต้นฉบับเลือกไว้ (สามารถมีภาพพระสงฆ์ พระพุทธรูป หรือคนในฉากบรรยายได้ปกติ) และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"
         "5. ตั้ง type='story_image', bullet_card=[], sutta_ref='', title สั้นเท่ไม่เกิน 26 ตัวอักษร\n\n"
         "ตอบเป็น JSON รูปแบบนี้เท่านั้น:\n"
         f'{{"episode_code":"{ep_code}","story_mode":"{story_mode_key}","title":"...","sutta_ref":"","disclaimer":"","continuity_summary":"...","hashtags":"#ธรรมใกล้ใจ #หนังสั้น #ข้อคิดชีวิต",'
@@ -2403,8 +2401,6 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
             s = str(sp or "").strip()
             if not s:
                 continue
-            if "crayon" not in s.lower() and "pastel" not in s.lower():
-                s = "hand-drawn crayon and oil pastel anime illustration, textured warm sketchbook paper, " + s
             if "no text" not in s.lower():
                 s += ", no text, no watermark"
             if "9:16" not in s:
