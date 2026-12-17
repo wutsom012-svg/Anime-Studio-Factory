@@ -1,0 +1,42 @@
+name: ✂️ Auto Die-Cut Character Stickers (Free 0 THB)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'assets/characters_raw/**'
+      - '!assets/characters_raw/.gitkeep'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  diecut-characters:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Die-Cut Dependencies (rembg + Pillow)
+        run: |
+          pip install -q pillow numpy requests rembg onnxruntime
+
+      - name: Run Auto Die-Cut & Sticker Border
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/diecut_raw_characters.py
+
+      - name: Commit Die-Cut PNGs to assets/characters/
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add assets/characters/ assets/characters_raw/
+          git diff --cached --quiet || (git commit -m "chore: auto die-cut character stickers [skip ci]" && git push origin HEAD:main)

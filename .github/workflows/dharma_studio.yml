@@ -1,4 +1,4 @@
-name: 🎬 Dharma Studio (Unified V6.6 -> Telegram)
+name: 🎬 Dharma Studio (Unified V6.7 -> Telegram)
 on:
   workflow_dispatch:
     inputs:
@@ -76,8 +76,6 @@ jobs:
         npx playwright install chromium --with-deps
 
         '
-    - name: Auto-Generate & Die-Cut 3-Frame Cast Sprites (assets/characters)
-      run: "NEED_CHAR=0\nfor r in ton friend nen dharma; do\n  for s in '' '_talk' '_step'; do\n    if [ ! -f \"assets/characters/${r}${s}.png\" ]; then NEED_CHAR=1; fi\n  done\ndone\nif [ \"$NEED_CHAR\" = \"1\" ]; then\n  pip install -q rembg onnxruntime || true\n  python scripts/generate_characters_png.py\n  git config user.name 'github-actions[bot]'\n  git config user.email 'github-actions[bot]@users.noreply.github.com'\n  git add assets/characters/*.png || true\n  git diff --cached --quiet || (git commit -m 'chore: auto-generate 3-frame sprite stickers (_talk & _step)' && git push origin HEAD:main || true)\nelse\n  echo '✅ พบสไปรต์ตัวละครครบ 12 ไฟล์ (4 ตัว x 3 เฟรม) ใน assets/characters/ แล้ว (ข้ามการเจน)'\nfi"
     - name: Render via HyperFrames Cinema (HTML5 + GSAP)
       if: startsWith(inputs.render_engine, 'HYPERFRAMES')
       env:

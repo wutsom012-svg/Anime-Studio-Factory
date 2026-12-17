@@ -25,12 +25,10 @@ def _load_character_png_map_json() -> str:
     import base64
     cmap = {}
     cdir = Path("assets/characters")
-    for role in ("ton", "friend", "nen", "dharma"):
-        for suffix in ("", "_talk", "_step"):
-            key = f"{role}{suffix}"
-            p = cdir / f"{key}.png"
-            if p.exists() and p.stat().st_size > 2000:
-                cmap[key] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+    if cdir.exists():
+        for p in sorted(cdir.glob("*.png")):
+            if p.stat().st_size > 2000:
+                cmap[p.stem] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
     return json.dumps(cmap)
 
 HF_FPS = 24
@@ -486,9 +484,11 @@ __FONT_FACES__
       if (baseSrc) {
         const stepSrc = (CHAR_PNG_MAP && CHAR_PNG_MAP[kind + "_step"]) || "";
         const talkSrc = (CHAR_PNG_MAP && CHAR_PNG_MAP[kind + "_talk"]) || "";
+        const blinkSrc = (CHAR_PNG_MAP && CHAR_PNG_MAP[kind + "_blink"]) || "";
         let imgs = `<img class="sprite-frame sp-base" src="${baseSrc}" style="opacity:1;" />`;
         if (stepSrc) imgs += `<img class="sprite-frame sp-step" src="${stepSrc}" style="opacity:0;" />`;
         if (talkSrc) imgs += `<img class="sprite-frame sp-talk" src="${talkSrc}" style="opacity:0;" />`;
+        if (blinkSrc) imgs += `<img class="sprite-frame sp-blink" src="${blinkSrc}" style="opacity:0;z-index:5;" />`;
         return `<div class="actor-bob sprite-stack">${imgs}<div class="emote-pop">✨</div></div>`;
       }
       return makeWalkCharSvg(kind) + `<div class="emote-pop">✨</div>`;
@@ -560,6 +560,7 @@ __FONT_FACES__
         const bob = act.querySelector(".actor-bob");
         const spBase = act.querySelector(".sp-base");
         const spStep = act.querySelector(".sp-step");
+        const spBlink = act.querySelector(".sp-blink");
         const phase = ai * 0.24;
 
         if (spBase) {
@@ -577,6 +578,12 @@ __FONT_FACES__
               const showStep = (s % 2 === 1);
               tl.set(spBase, { opacity: showStep ? 0 : 1 }, st);
               tl.set(spStep, { opacity: showStep ? 1 : 0 }, st);
+            }
+          }
+          if (spBlink) {
+            for (let bt = 1.8 + ai * 1.1; bt < DATA.total_dur - 0.3; bt += 3.6) {
+              tl.set(spBlink, { opacity: 1 }, bt);
+              tl.set(spBlink, { opacity: 0 }, bt + 0.14);
             }
           }
         } else {

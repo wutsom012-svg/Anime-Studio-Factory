@@ -73,7 +73,8 @@ def _split_keys(raw: str) -> list[str]:
     return out
 
 def _get_keys() -> tuple[list[str], list[str]]:
-    paid = _split_keys(os.environ.get("DHARMA_LLM_KEY", "")) + _split_keys(os.environ.get("GEMINI_PAID_KEY", ""))
+    allow_paid = str(os.environ.get("ALLOW_PAID_IMAGE_GEN", "")).strip().lower() in ("1", "true", "yes")
+    paid = (_split_keys(os.environ.get("DHARMA_LLM_KEY", "")) + _split_keys(os.environ.get("GEMINI_PAID_KEY", ""))) if allow_paid else []
     paid = list(dict.fromkeys(paid))
     free = [k for k in _split_keys(os.environ.get("GEMINI_API_KEYS", "")) if k not in paid]
     return paid, free
