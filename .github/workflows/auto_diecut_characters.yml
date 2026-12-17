@@ -25,7 +25,7 @@ jobs:
 
       - name: Install Die-Cut Dependencies (rembg + Pillow)
         run: |
-          pip install -q pillow numpy requests rembg onnxruntime
+          pip install -q pillow numpy requests rembg onnxruntime scipy
 
       - name: Run Auto Die-Cut & Sticker Border
         env:

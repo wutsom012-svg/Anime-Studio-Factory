@@ -444,7 +444,93 @@ __FONT_FACES__
     .sub-block { position: absolute; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; opacity: 0; visibility: hidden; }
     .sub-speaker { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; background: rgba(20, 18, 16, 0.56); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(240, 200, 120, 0.45); font-size: 16px; font-weight: 500; letter-spacing: 1px; color: #f8d692; margin-bottom: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
     .sub-text { font-size: 28px; line-height: 1.38; font-weight: 500; color: #fffbf4; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); word-break: keep-all; }
+      /* === V7.4 Studio Thai Typography & Zero-Overlap Walk Layout === */
+    body {
+      font-family: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Kanit', sans-serif !important;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body.walk-mode #cards-layer {
+      top: 108px !important;
+      bottom: auto !important;
+      align-items: flex-start !important;
+      justify-content: flex-start !important;
+      padding-top: 0 !important;
+    }
+    body.walk-mode .bullet-card,
+    body.walk-mode .summary-card,
+    body.walk-mode #cards-layer > div {
+      max-height: 390px !important;
+      padding: 18px 22px !important;
+      margin-top: 0 !important;
+    }
+    /* ยกตัวละครขึ้นเหนือซับไตเติล (bottom: 350px -> รองเท้าสูงกว่ากล่องซับชัดเจน!) */
+    body.walk-mode #walk-stage {
+      bottom: 350px !important;
+      z-index: 20 !important;
+    }
+    body.walk-mode .walk-actor {
+      width: 205px !important;
+      height: 265px !important;
+    }
+    /* ล็อกกล่องซับไตเติลให้อยู่ใต้รองเท้าตัวละคร และสูงกว่าขอบล่าง TikTok/Reels */
+    body.walk-mode #caption-layer,
+    body.walk-mode #sub-layer,
+    body.walk-mode #sub-wrap,
+    body.walk-mode #subtitle-layer,
+    body.walk-mode #subtitle-wrap,
+    body.walk-mode .sub-box,
+    body.walk-mode .subtitle-box {
+      bottom: 145px !important;
+      top: auto !important;
+      z-index: 40 !important;
+      padding-left: 26px !important;
+      padding-right: 26px !important;
+    }
+    /* แก้ฟอนต์ไทยแปลก: paint-order: stroke fill ทำให้เส้นขอบออกด้านนอก ไม่กินเนื้อสระ/วรรณยุกต์ */
+    #sub-line,
+    #sub-text,
+    #subtitle-text,
+    .caption-text,
+    .sub-text,
+    .subtitle-text {
+      font-family: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Kanit', sans-serif !important;
+      font-weight: 600 !important;
+      font-size: 31px !important;
+      line-height: 1.54 !important;
+      letter-spacing: 0.015em !important;
+      color: #ffffff !important;
+      paint-order: stroke fill !important;
+      -webkit-text-stroke: 4.5px rgba(14, 18, 28, 0.92) !important;
+      text-shadow: 0 4px 14px rgba(0, 0, 0, 0.72) !important;
+      background: rgba(12, 16, 24, 0.56) !important;
+      backdrop-filter: blur(8px) !important;
+      -webkit-backdrop-filter: blur(8px) !important;
+      padding: 12px 22px !important;
+      border-radius: 18px !important;
+      border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      display: inline-block !important;
+      max-width: 92% !important;
+    }
+    #speaker-pill,
+    #spk-badge,
+    .speaker,
+    .speaker-badge,
+    .speaker-pill,
+    .speaker_name,
+    .sub-speaker {
+      font-family: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Kanit', sans-serif !important;
+      font-weight: 600 !important;
+      font-size: 20px !important;
+      letter-spacing: 0.02em !important;
+      padding: 5px 18px !important;
+      margin-bottom: 10px !important;
+      background: rgba(24, 28, 38, 0.88) !important;
+      color: #f6e7c8 !important;
+      border: 1px solid rgba(246, 231, 200, 0.35) !important;
+    }
   </style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" />
 </head>
 <body>
   <div id="stage" data-composition-id="ep_stage" data-start="0" data-duration="__DUR__" data-width="__W__" data-height="__H__">

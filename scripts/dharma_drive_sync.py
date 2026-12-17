@@ -188,7 +188,12 @@ def sync_episode_to_sheet_v7(
     if not gas_url:
         return {}
 
-    ep_code = str(script_data.get("episode_code") or "").strip() or "EP-AUTO"
+    from datetime import datetime, timezone, timedelta
+    _src_m = str(os.environ.get("SCRIPT_SOURCE", "")).strip().upper()
+    ep_code = str(script_data.get("episode_code") or "").strip()
+    if _src_m == "RANDOM" or not ep_code or ep_code.startswith(("EP-AUTO", "PILOT", "V62-", "DHARMA_")) :
+        ep_code = "RND-" + datetime.now(timezone(timedelta(hours=7))).strftime("%m%d-%H%M")
+        script_data["episode_code"] = ep_code
     drive_url = upload_episode_images_to_drive(ep_code, image_paths or []) if image_paths else ""
 
     payload = {
