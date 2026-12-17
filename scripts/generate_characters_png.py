@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,23 @@ CAST_PROMPTS = {
     ),
 }
 
+VARIANT_INSTRUCTIONS = {
+    "talk": (
+        "Using this EXACT same character, identical face, hair, outfit, colors, art style, proportions, and scale: "
+        "create the TALKING animation frame. Keep the exact same head position and body size, "
+        "but open the mouth cheerfully as if speaking mid-sentence and gently raise one hand in an expressive talking gesture. "
+        "Full body visible from head to feet, isolated centered on a completely flat pure solid white background (#FFFFFF), "
+        "no white sticker outline, no floor shadow, no text, no watermark."
+    ),
+    "step": (
+        "Using this EXACT same character, identical face, hair, outfit, colors, art style, proportions, and scale: "
+        "create the WALKING STRIDE animation frame. Keep the exact same happy closed-mouth smile and head size, "
+        "but show the opposite leg stepping forward and arms gently swinging in a cute relaxed walking pose. "
+        "Full body visible from head to feet, isolated centered on a completely flat pure solid white background (#FFFFFF), "
+        "no white sticker outline, no floor shadow, no text, no watermark."
+    ),
+}
+
 def _split_keys(raw: str) -> list[str]:
     if not raw:
         return []
@@ -60,51 +78,75 @@ def _get_keys() -> tuple[list[str], list[str]]:
     free = [k for k in _split_keys(os.environ.get("GEMINI_API_KEYS", "")) if k not in paid]
     return paid, free
 
-def _gen_with_gemini_image(prompt: str, keys: list[str]) -> bytes | None:
+def _prep_ref_jpeg_b64(png_path: Path) -> str:
+    im = Image.open(png_path).convert("RGBA")
+    white_bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+    comp = Image.alpha_composite(white_bg, im).convert("RGB")
+    buf = io.BytesIO()
+    comp.save(buf, format="JPEG", quality=94)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+def _gen_with_gemini_image(prompt: str, keys: list[str], ref_png: Path | None = None) -> bytes | None:
     models = [
         ("gemini-2.5-flash-image", "generateContent"),
         ("gemini-2.0-flash-exp-image-generation", "generateContent"),
-        ("imagen-3.0-generate-002", "predict"),
     ]
+    if ref_png is None:
+        models.append(("imagen-3.0-generate-002", "predict"))
+
+    ref_b64 = _prep_ref_jpeg_b64(ref_png) if (ref_png and ref_png.exists()) else None
+
     for key in keys:
         tail = key[-4:] if len(key) >= 4 else "????"
         for mdl, mode in models:
-            try:
-                if mode == "generateContent":
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
-                    r = requests.post(
-                        url,
-                        json={
-                            "contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
-                        },
-                        timeout=90,
-                    )
-                    if r.status_code == 200:
-                        for c in (r.json().get("candidates") or []):
-                            for part in (c.get("content", {}).get("parts") or []):
-                                idata = part.get("inlineData") or part.get("inline_data")
-                                if idata and idata.get("data"):
-                                    print(f"🎨 [{mdl} | ...{tail}] เจนตัวละครสำเร็จ!", flush=True)
-                                    return base64.b64decode(idata["data"])
+            for attempt in range(2):
+                try:
+                    if mode == "generateContent":
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+                        parts = []
+                        if ref_b64:
+                            parts.append({"inlineData": {"mimeType": "image/jpeg", "data": ref_b64}})
+                        parts.append({"text": prompt})
+                        r = requests.post(
+                            url,
+                            json={
+                                "contents": [{"parts": parts}],
+                                "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
+                            },
+                            timeout=100,
+                        )
+                        if r.status_code == 200:
+                            for c in (r.json().get("candidates") or []):
+                                for part in (c.get("content", {}).get("parts") or []):
+                                    idata = part.get("inlineData") or part.get("inline_data")
+                                    if idata and idata.get("data"):
+                                        tag = "img2img" if ref_b64 else "txt2img"
+                                        print(f"🎨 [{mdl} | {tag} | ...{tail}] เจนสำเร็จ!", flush=True)
+                                        return base64.b64decode(idata["data"])
+                        else:
+                            print(f"⚠️ [{mdl} | ...{tail}] HTTP {r.status_code}: {r.text[:120]}", flush=True)
+                            if r.status_code in (500, 502, 503, 504) and attempt == 0:
+                                time.sleep(4)
+                                continue
+                        break
                     else:
-                        print(f"⚠️ [{mdl} | ...{tail}] HTTP {r.status_code}: {r.text[:120]}", flush=True)
-                else:
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:predict?key={key}"
-                    r = requests.post(
-                        url,
-                        json={"instances": [{"prompt": prompt}], "parameters": {"sampleCount": 1, "aspectRatio": "3:4"}},
-                        timeout=90,
-                    )
-                    if r.status_code == 200:
-                        preds = r.json().get("predictions") or []
-                        if preds and preds[0].get("bytesBase64Encoded"):
-                            print(f"🎨 [{mdl} | ...{tail}] เจนตัวละครสำเร็จ!", flush=True)
-                            return base64.b64decode(preds[0]["bytesBase64Encoded"])
-                    else:
-                        print(f"⚠️ [{mdl} | ...{tail}] HTTP {r.status_code}: {r.text[:120]}", flush=True)
-            except Exception as e:
-                print(f"⚠️ [{mdl} | ...{tail}] error: {str(e)[:90]}", flush=True)
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:predict?key={key}"
+                        r = requests.post(
+                            url,
+                            json={"instances": [{"prompt": prompt}], "parameters": {"sampleCount": 1, "aspectRatio": "3:4"}},
+                            timeout=90,
+                        )
+                        if r.status_code == 200:
+                            preds = r.json().get("predictions") or []
+                            if preds and preds[0].get("bytesBase64Encoded"):
+                                print(f"🎨 [{mdl} | ...{tail}] เจนสำเร็จ!", flush=True)
+                                return base64.b64decode(preds[0]["bytesBase64Encoded"])
+                        else:
+                            print(f"⚠️ [{mdl} | ...{tail}] HTTP {r.status_code}: {r.text[:120]}", flush=True)
+                        break
+                except Exception as e:
+                    print(f"⚠️ [{mdl} | ...{tail}] error: {str(e)[:90]}", flush=True)
+                    break
     return None
 
 def _gen_with_cloudflare(prompt: str) -> bytes | None:
@@ -134,10 +176,10 @@ def _gen_with_cloudflare(prompt: str) -> bytes | None:
                 if "application/json" in r.headers.get("content-type", ""):
                     b64 = r.json().get("result", {}).get("image")
                     if b64:
-                        print(f"🎨 [CF FLUX Acc#{idx+1}] เจนตัวละครสำเร็จ!", flush=True)
+                        print(f"🎨 [CF FLUX Acc#{idx+1}] เจนสำเร็จ!", flush=True)
                         return base64.b64decode(b64)
                 elif len(r.content) > 5000:
-                    print(f"🎨 [CF FLUX Acc#{idx+1}] เจนตัวละครสำเร็จ!", flush=True)
+                    print(f"🎨 [CF FLUX Acc#{idx+1}] เจนสำเร็จ!", flush=True)
                     return r.content
         except Exception as e:
             print(f"⚠️ [CF Acc#{idx+1}] error: {str(e)[:80]}", flush=True)
@@ -184,7 +226,7 @@ def die_cut_and_sticker(raw_bytes: bytes) -> Image.Image:
         cut = _flood_fill_remove_bg(im, tol=44)
 
     arr = np.array(cut)
-    arr[arr[:, :, 3] < 24, 3] = 0
+    arr[arr[:, :, 3] < 28, 3] = 0
     cut = Image.fromarray(arr, "RGBA")
     bbox = cut.getbbox()
     if bbox:
@@ -207,23 +249,43 @@ def die_cut_and_sticker(raw_bytes: bytes) -> Image.Image:
 def main():
     paid, free = _get_keys()
     paid_tails = [f"...{k[-4:]}" for k in paid]
-    print(f"🔑 [CharGen] Paid ({len(paid)}): {paid_tails} | Free ({len(free)})", flush=True)
+    print(f"🔑 [CharGen V6.6] Paid ({len(paid)}): {paid_tails} | Free ({len(free)})", flush=True)
+    all_keys = paid + free
     created = 0
-    for role, prompt in CAST_PROMPTS.items():
-        out_path = OUT_DIR / f"{role}.png"
-        if out_path.exists() and out_path.stat().st_size > 10_000 and not FORCE_REGEN:
-            print(f"✅ มีสติกเกอร์ {out_path} แล้ว (ข้าม)", flush=True)
-            continue
-        print(f"🎭 กำลังเจน + ไดคัทตัวละคร: {role} ...", flush=True)
-        raw = _gen_with_gemini_image(prompt, paid + free) or _gen_with_cloudflare(prompt)
-        if not raw:
-            print(f"⚠️ เจนตัวละคร {role} ไม่สำเร็จ (ใช้ SVG สำรอง)", flush=True)
-            continue
-        sticker = die_cut_and_sticker(raw)
-        sticker.save(out_path, "PNG", optimize=True)
-        print(f"💾 บันทึก {out_path} ({sticker.size[0]}x{sticker.size[1]}) สำเร็จ!", flush=True)
-        created += 1
-    print(f"🏁 คลังตัวละครพร้อมใช้งาน (สร้างใหม่ {created} ตัว)", flush=True)
+
+    for role, base_prompt in CAST_PROMPTS.items():
+        base_path = OUT_DIR / f"{role}.png"
+        if not (base_path.exists() and base_path.stat().st_size > 10_000 and not FORCE_REGEN):
+            print(f"🎭 กำลังเจนตัวละครหลัก: {role}.png ...", flush=True)
+            raw = _gen_with_gemini_image(base_prompt, all_keys) or _gen_with_cloudflare(base_prompt)
+            if raw:
+                sticker = die_cut_and_sticker(raw)
+                sticker.save(base_path, "PNG", optimize=True)
+                print(f"💾 บันทึก {base_path} ({sticker.size[0]}x{sticker.size[1]}) สำเร็จ!", flush=True)
+                created += 1
+            else:
+                print(f"⚠️ เจน {role}.png ไม่สำเร็จ", flush=True)
+                continue
+        else:
+            print(f"✅ มีต้นฉบับ {base_path} แล้ว", flush=True)
+
+        # สร้างเฟรมแอนิเมชัน 2 เฟรมต่อตัว (_talk.png และ _step.png) ด้วย Image-to-Image จากต้นฉบับ
+        for vname, vprompt in VARIANT_INSTRUCTIONS.items():
+            vpath = OUT_DIR / f"{role}_{vname}.png"
+            if vpath.exists() and vpath.stat().st_size > 10_000 and not FORCE_REGEN:
+                print(f"✅ มีเฟรม {vpath} แล้ว (ข้าม)", flush=True)
+                continue
+            print(f"🎬 กำลังเจนเฟรม {vname.upper()} (img2img จาก {role}.png): {vpath} ...", flush=True)
+            raw_v = _gen_with_gemini_image(vprompt, all_keys, ref_png=base_path)
+            if not raw_v:
+                print(f"⚠️ เจน {vpath} ไม่สำเร็จ (ระบบจะใช้เฟรมหลักแทนชั่วคราว)", flush=True)
+                continue
+            v_sticker = die_cut_and_sticker(raw_v)
+            v_sticker.save(vpath, "PNG", optimize=True)
+            print(f"💾 บันทึกเฟรม {vpath} ({v_sticker.size[0]}x{v_sticker.size[1]}) สำเร็จ!", flush=True)
+            created += 1
+
+    print(f"🏁 คลังสไปรต์ตัวละคร V6.6 พร้อมใช้งาน (สร้างใหม่ {created} ไฟล์)", flush=True)
 
 if __name__ == "__main__":
     main()

@@ -26,9 +26,11 @@ def _load_character_png_map_json() -> str:
     cmap = {}
     cdir = Path("assets/characters")
     for role in ("ton", "friend", "nen", "dharma"):
-        p = cdir / f"{role}.png"
-        if p.exists() and p.stat().st_size > 2000:
-            cmap[role] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+        for suffix in ("", "_talk", "_step"):
+            key = f"{role}{suffix}"
+            p = cdir / f"{key}.png"
+            if p.exists() and p.stat().st_size > 2000:
+                cmap[key] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
     return json.dumps(cmap)
 
 HF_FPS = 24
@@ -327,6 +329,34 @@ __FONT_FACES__
       position: absolute; width: 6px; height: 6px; border-radius: 50%;
       background: radial-gradient(circle, rgba(255,244,214,0.95), rgba(255,220,150,0));
     }
+    /* V6.6 Sprite-Swap Stack + Hero Quote Upper Safe Zone in WALK_ mode */
+    .sprite-stack { position: relative; width: 100%; height: 100%; transform-origin: center bottom; }
+    .sprite-frame {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; object-position: bottom center;
+      filter: drop-shadow(0 12px 18px rgba(0,0,0,0.34));
+      will-change: opacity;
+    }
+    body.walk-mode #hero-quote-layer,
+    body.walk-mode #hero-layer,
+    body.walk-mode .hero-quote-box,
+    body.walk-mode .hero-quote-wrap,
+    body.walk-mode .hero-quote,
+    body.walk-mode #hero-quote {
+      top: 135px !important;
+      bottom: auto !important;
+      transform: none !important;
+    }
+    /* V6.6 Dynamic Hero Override */
+    body.walk-mode #hero-layer,
+    body.walk-mode #hero-quote,
+    body.walk-mode #hero-quote-layer,
+    body.walk-mode .hero-quote,
+    body.walk-mode .hero-quote-box,
+    body.walk-mode .hero-quote-wrap,
+    body.walk-mode .hero_quote {
+      top: 135px !important; bottom: auto !important;
+    }
     #cards-layer { position: absolute; top: 230px; left: 42px; width: 558px; z-index: 22; pointer-events: none; }
     .glass-card {
       position: absolute; top: 0; left: 0; width: 100%; padding: 24px 26px 22px;
@@ -452,9 +482,14 @@ __FONT_FACES__
     const CHAR_PNG_MAP = __CHAR_PNG_MAP__;
     const EMOTE_BY_MOOD = { tense: '💢', sad: '💧', calm: '✨', warm: '✨', epiphany: '💡', question: '❓' };
     function renderWalkActorHtml(kind) {
-      const pngSrc = CHAR_PNG_MAP && CHAR_PNG_MAP[kind];
-      if (pngSrc) {
-        return `<div class="actor-bob" style="width:100%;height:100%;transform-origin:center bottom;"><img class="walk-png" src="${pngSrc}" /><div class="emote-pop">✨</div></div>`;
+      const baseSrc = CHAR_PNG_MAP && CHAR_PNG_MAP[kind];
+      if (baseSrc) {
+        const stepSrc = (CHAR_PNG_MAP && CHAR_PNG_MAP[kind + "_step"]) || "";
+        const talkSrc = (CHAR_PNG_MAP && CHAR_PNG_MAP[kind + "_talk"]) || "";
+        let imgs = `<img class="sprite-frame sp-base" src="${baseSrc}" style="opacity:1;" />`;
+        if (stepSrc) imgs += `<img class="sprite-frame sp-step" src="${stepSrc}" style="opacity:0;" />`;
+        if (talkSrc) imgs += `<img class="sprite-frame sp-talk" src="${talkSrc}" style="opacity:0;" />`;
+        return `<div class="actor-bob sprite-stack">${imgs}<div class="emote-pop">✨</div></div>`;
       }
       return makeWalkCharSvg(kind) + `<div class="emote-pop">✨</div>`;
     }
@@ -508,6 +543,7 @@ __FONT_FACES__
     }
 
     if (isWalkMode && walkStage) {
+      document.body.classList.add("walk-mode");
       walkStage.style.display = "flex";
       leftActor = document.createElement("div");
       leftActor.className = "walk-actor";
@@ -522,34 +558,44 @@ __FONT_FACES__
       const steps = Math.ceil(DATA.total_dur / stepDur);
       [leftActor, rightActor].forEach((act, ai) => {
         const bob = act.querySelector(".actor-bob");
-        const ll = act.querySelector(".leg-l");
-        const lr = act.querySelector(".leg-r");
-        const al = act.querySelector(".arm-l");
-        const ar = act.querySelector(".arm-r");
-        const phase = ai * 0.25;
-        const pngImg = act.querySelector(".walk-png");
-        if (pngImg) {
-          const bDur = 1.6;
-          const bCount = Math.ceil(DATA.total_dur / bDur);
-          for (let s = 0; s < bCount; s++) {
-            const st = s * bDur + phase;
+        const spBase = act.querySelector(".sp-base");
+        const spStep = act.querySelector(".sp-step");
+        const phase = ai * 0.24;
+
+        if (spBase) {
+          // V6.6: เลิกบีบแกน scaleX/scaleY (ภาพไม่เบี้ยว 100%) ใช้สลับเฟรมก้าวเดิน + เด้งขึ้นลงเบาๆ
+          const strideDur = 0.56;
+          const strideCount = Math.ceil(DATA.total_dur / strideDur);
+          for (let s = 0; s < strideCount; s++) {
+            const st = s * strideDur + phase;
             if (st >= DATA.total_dur) break;
-            tl.to(pngImg, { scaleY: 1.028, scaleX: 0.988, duration: bDur * 0.5, ease: "sine.inOut" }, st);
-            tl.to(pngImg, { scaleY: 1.0, scaleX: 1.0, duration: bDur * 0.5, ease: "sine.inOut" }, st + bDur * 0.5);
+            if (bob) {
+              tl.to(bob, { y: -7, rotation: (s % 2 === 0 ? -1.4 : 1.4), duration: strideDur * 0.5, ease: "sine.out" }, st);
+              tl.to(bob, { y: 0, rotation: 0, duration: strideDur * 0.5, ease: "sine.in" }, st + strideDur * 0.5);
+            }
+            if (spStep) {
+              const showStep = (s % 2 === 1);
+              tl.set(spBase, { opacity: showStep ? 0 : 1 }, st);
+              tl.set(spStep, { opacity: showStep ? 1 : 0 }, st);
+            }
           }
         } else {
-        for (let s = 0; s < steps; s++) {
-          const st = s * stepDur + phase;
-          if (st >= DATA.total_dur) break;
-          if (bob) {
-            tl.to(bob, { y: -7, duration: stepDur * 0.5, ease: "sine.out" }, st);
-            tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
+          const ll = act.querySelector(".leg-l");
+          const lr = act.querySelector(".leg-r");
+          const al = act.querySelector(".arm-l");
+          const ar = act.querySelector(".arm-r");
+          for (let s = 0; s < steps; s++) {
+            const st = s * stepDur + phase;
+            if (st >= DATA.total_dur) break;
+            if (bob) {
+              tl.to(bob, { y: -7, duration: stepDur * 0.5, ease: "sine.out" }, st);
+              tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
+            }
+            if (ll) tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
+            if (lr) tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
+            if (al) tl.to(al, { rotation: (s % 2 === 0 ? -16 : 16), duration: stepDur, ease: "sine.inOut" }, st);
+            if (ar) tl.to(ar, { rotation: (s % 2 === 0 ? 16 : -16), duration: stepDur, ease: "sine.inOut" }, st);
           }
-          if (ll) tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
-          if (lr) tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
-          if (al) tl.to(al, { rotation: (s % 2 === 0 ? -16 : 16), duration: stepDur, ease: "sine.inOut" }, st);
-          if (ar) tl.to(ar, { rotation: (s % 2 === 0 ? 16 : -16), duration: stepDur, ease: "sine.inOut" }, st);
-        }
         }
       });
     }
@@ -576,24 +622,40 @@ __FONT_FACES__
           const mouth = talkAct.querySelector(".mouth");
           const bobEl = talkAct.querySelector(".actor-bob");
           const emoteEl = talkAct.querySelector(".emote-pop");
+          const spBase = talkAct.querySelector(".sp-base");
+          const spStep = talkAct.querySelector(".sp-step");
+          const spTalk = talkAct.querySelector(".sp-talk");
+
           if (emoteEl) {
             const em = EMOTE_BY_MOOD[sc.mood] || "✨";
             tl.set(emoteEl, { textContent: em }, scStart);
             tl.fromTo(emoteEl, { opacity: 0, scale: 0.4, y: 12 }, { opacity: 1, scale: 1.12, y: -6, duration: 0.35, ease: "back.out(2)" }, scStart + 0.1);
             tl.to(emoteEl, { opacity: 0, y: -22, duration: 0.35, ease: "power2.in" }, scStart + Math.min(scDur - 0.15, 2.2));
           }
-          const beats = Math.max(2, Math.floor(scDur / 0.34));
+
+          // V6.6: สลับเฟรมอ้าปาก+ยกมือพูด (_talk.png) และเด้งรับจังหวะโดยไม่บิด scaleX/scaleY
+          const beats = Math.max(2, Math.floor(scDur / 0.28));
           for (let b = 0; b < beats; b++) {
-            const bt = scStart + b * 0.34;
-            if (bt + 0.17 < scStart + scDur) {
-              if (mouth) tl.to(mouth, { attr: { ry: (b % 2 === 0 ? 6.2 : 2.5) }, duration: 0.14, ease: "none" }, bt);
+            const bt = scStart + b * 0.28;
+            if (bt + 0.14 < scStart + scDur) {
+              const isOpen = (b % 2 === 0);
+              if (mouth) tl.to(mouth, { attr: { ry: isOpen ? 6.2 : 2.5 }, duration: 0.12, ease: "none" }, bt);
+              if (spTalk) {
+                tl.set(spTalk, { opacity: isOpen ? 1 : 0 }, bt);
+                if (spBase) tl.set(spBase, { opacity: isOpen ? 0 : 1 }, bt);
+                if (spStep) tl.set(spStep, { opacity: 0 }, bt);
+              }
               if (bobEl) {
-                tl.to(bobEl, { scaleX: b % 2 === 0 ? 1.045 : 0.965, scaleY: b % 2 === 0 ? 0.955 : 1.045, rotation: b % 2 === 0 ? -2.0 : 2.0, y: b % 2 === 0 ? -10 : -2, duration: 0.17, ease: "sine.inOut" }, bt);
+                tl.to(bobEl, { y: isOpen ? -11 : -2, rotation: isOpen ? -1.8 : 1.4, duration: 0.14, ease: "sine.inOut" }, bt);
               }
             }
           }
           if (mouth) tl.set(mouth, { attr: { ry: 2.5 } }, scStart + scDur);
-          if (bobEl) tl.to(bobEl, { scaleX: 1, scaleY: 1, rotation: 0, y: 0, duration: 0.2 }, scStart + scDur);
+          if (spTalk) {
+            tl.set(spTalk, { opacity: 0 }, scStart + scDur);
+            if (spBase) tl.set(spBase, { opacity: 1 }, scStart + scDur);
+          }
+          if (bobEl) tl.to(bobEl, { y: 0, rotation: 0, duration: 0.18 }, scStart + scDur);
         }
       }
 
