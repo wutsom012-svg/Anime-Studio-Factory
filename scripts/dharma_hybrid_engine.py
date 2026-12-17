@@ -618,10 +618,39 @@ def _enforce_visual_style_prompts(data: dict) -> dict:
 _LLM_KEY_IDX = 0
 
 
-def _ordered_gemini_keys():
-    """โหมดประหยัดเครดิต (Free-First, Paid-Backup): วนใช้คีย์ฟรีก่อนทั้งหมด -> เก็บคีย์ Paid เป็นตัวสำรองสุดท้ายการันตีผ่าน 100%"""
-    paid_keys = parse_api_keys(DHARMA_LLM_KEY)
-    free_keys = [k for k in parse_api_keys(GEMINI_FREE_KEYS_RAW) if k not in paid_keys]
+_API_KEY_DIAG_PRINTED = False
+
+def _ordered_gemini_keys() -> tuple[list[str], list[str]]:
+    global _API_KEY_DIAG_PRINTED
+    def _parse_keys(raw: str) -> list[str]:
+        if not raw:
+            return []
+        res = []
+        for chunk in str(raw).replace("\r", "\n").replace("\n", ",").split(","):
+            k = chunk.strip().strip('"').strip("'")
+            if k and k not in res:
+                res.append(k)
+        return res
+
+    # 1) อ่านคีย์ Paid (DHARMA_LLM_KEY) ก่อนเสมอ กันโดนคีย์ฟรีกลืนตอนกรองซ้ำ
+    raw_paid = os.environ.get("DHARMA_LLM_KEY", "") or os.environ.get("GEMINI_PAID_KEY", "")
+    paid_keys = _parse_keys(raw_paid)
+
+    # 2) อ่านคีย์ฟรี แล้วคัดคีย์ที่ซ้ำกับ Paid ออก
+    raw_free = ",".join([
+        os.environ.get("GEMINI_API_KEYS", ""),
+        os.environ.get("GEMINI_FREE_KEYS", ""),
+        os.environ.get("GEMINI_API_KEY", ""),
+    ])
+    free_keys = [k for k in _parse_keys(raw_free) if k not in paid_keys]
+
+    if not _API_KEY_DIAG_PRINTED:
+        _API_KEY_DIAG_PRINTED = True
+        free_tails = ", ".join(f"...{k[-4:]}" for k in free_keys) if free_keys else "NONE"
+        paid_tails = ", ".join(f"...{k[-4:]}" for k in paid_keys) if paid_keys else "NONE (env ว่าง)"
+        print(f"🔑 [API Check] Free ({len(free_keys)}): [{free_tails}]", flush=True)
+        print(f"💳 [API Check] Paid DHARMA_LLM_KEY ({len(paid_keys)}): [{paid_tails}]", flush=True)
+
     return free_keys, paid_keys
 
 

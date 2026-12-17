@@ -20,6 +20,17 @@ import dharma_hybrid_engine as core
 
 HF_W = 720
 HF_H = 1280
+
+def _load_character_png_map_json() -> str:
+    import base64
+    cmap = {}
+    cdir = Path("assets/characters")
+    for role in ("ton", "friend", "nen", "dharma"):
+        p = cdir / f"{role}.png"
+        if p.exists() and p.stat().st_size > 2000:
+            cmap[role] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+    return json.dumps(cmap)
+
 HF_FPS = 24
 
 
@@ -278,7 +289,9 @@ __FONT_FACES__
       z-index: 18; pointer-events: none; display: none;
       align-items: flex-end; justify-content: center; gap: 38px;
     }
-    .walk-actor { width: 175px; height: 255px; transform-origin: center bottom; }
+    .walk-actor { position: relative; width: 225px; height: 305px; transform-origin: center bottom; }
+    .walk-png { width: 100%; height: 100%; object-fit: contain; object-position: bottom center; transform-origin: center bottom; filter: drop-shadow(0 12px 18px rgba(0,0,0,0.34)); }
+    .emote-pop { position: absolute; top: -18px; right: 12px; font-size: 44px; opacity: 0; transform: scale(0.4); filter: drop-shadow(0 4px 10px rgba(0,0,0,0.4)); pointer-events: none; }
     .walk-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 4px #ffffff) drop-shadow(0 0 2px #ffffff) drop-shadow(0 12px 18px rgba(0,0,0,0.32)); }
 
     /* Layer 4.6: Surreal Dharma Art (Letterbox + Double Exposure) */
@@ -436,6 +449,15 @@ __FONT_FACES__
 
     const walkStage = document.getElementById("walk-stage");
     let leftActor = null, rightActor = null;
+    const CHAR_PNG_MAP = __CHAR_PNG_MAP__;
+    const EMOTE_BY_MOOD = { tense: '💢', sad: '💧', calm: '✨', warm: '✨', epiphany: '💡', question: '❓' };
+    function renderWalkActorHtml(kind) {
+      const pngSrc = CHAR_PNG_MAP && CHAR_PNG_MAP[kind];
+      if (pngSrc) {
+        return `<div class="actor-bob" style="width:100%;height:100%;transform-origin:center bottom;"><img class="walk-png" src="${pngSrc}" /><div class="emote-pop">✨</div></div>`;
+      }
+      return makeWalkCharSvg(kind) + `<div class="emote-pop">✨</div>`;
+    }
     function makeWalkCharSvg(kind) {
       const cfg = {
         nen:    { shirt: "#ee8f34", accent: "#d6721a", pants: "#cf6c16", hair: "none",    stroke: "#4a2c18", skin: "#ffe4c8" },
@@ -489,10 +511,10 @@ __FONT_FACES__
       walkStage.style.display = "flex";
       leftActor = document.createElement("div");
       leftActor.className = "walk-actor";
-      leftActor.innerHTML = makeWalkCharSvg(isNenCast ? "nen" : "friend");
+      leftActor.innerHTML = renderWalkActorHtml(isNenCast ? "nen" : "friend");
       rightActor = document.createElement("div");
       rightActor.className = "walk-actor";
-      rightActor.innerHTML = makeWalkCharSvg(isNenCast ? "dharma" : "ton");
+      rightActor.innerHTML = renderWalkActorHtml(isNenCast ? "dharma" : "ton");
       walkStage.appendChild(leftActor);
       walkStage.appendChild(rightActor);
 
@@ -505,15 +527,29 @@ __FONT_FACES__
         const al = act.querySelector(".arm-l");
         const ar = act.querySelector(".arm-r");
         const phase = ai * 0.25;
+        const pngImg = act.querySelector(".walk-png");
+        if (pngImg) {
+          const bDur = 1.6;
+          const bCount = Math.ceil(DATA.total_dur / bDur);
+          for (let s = 0; s < bCount; s++) {
+            const st = s * bDur + phase;
+            if (st >= DATA.total_dur) break;
+            tl.to(pngImg, { scaleY: 1.028, scaleX: 0.988, duration: bDur * 0.5, ease: "sine.inOut" }, st);
+            tl.to(pngImg, { scaleY: 1.0, scaleX: 1.0, duration: bDur * 0.5, ease: "sine.inOut" }, st + bDur * 0.5);
+          }
+        } else {
         for (let s = 0; s < steps; s++) {
           const st = s * stepDur + phase;
           if (st >= DATA.total_dur) break;
-          tl.to(bob, { y: -7, duration: stepDur * 0.5, ease: "sine.out" }, st);
-          tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
-          tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
-          tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
+          if (bob) {
+            tl.to(bob, { y: -7, duration: stepDur * 0.5, ease: "sine.out" }, st);
+            tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
+          }
+          if (ll) tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
+          if (lr) tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
           if (al) tl.to(al, { rotation: (s % 2 === 0 ? -16 : 16), duration: stepDur, ease: "sine.inOut" }, st);
           if (ar) tl.to(ar, { rotation: (s % 2 === 0 ? 16 : -16), duration: stepDur, ease: "sine.inOut" }, st);
+        }
         }
       });
     }
@@ -538,14 +574,26 @@ __FONT_FACES__
         const talkAct = isLeftSpk ? leftActor : (isRightSpk ? rightActor : null);
         if (talkAct) {
           const mouth = talkAct.querySelector(".mouth");
-          const beats = Math.max(2, Math.floor(scDur / 0.24));
+          const bobEl = talkAct.querySelector(".actor-bob");
+          const emoteEl = talkAct.querySelector(".emote-pop");
+          if (emoteEl) {
+            const em = EMOTE_BY_MOOD[sc.mood] || "✨";
+            tl.set(emoteEl, { textContent: em }, scStart);
+            tl.fromTo(emoteEl, { opacity: 0, scale: 0.4, y: 12 }, { opacity: 1, scale: 1.12, y: -6, duration: 0.35, ease: "back.out(2)" }, scStart + 0.1);
+            tl.to(emoteEl, { opacity: 0, y: -22, duration: 0.35, ease: "power2.in" }, scStart + Math.min(scDur - 0.15, 2.2));
+          }
+          const beats = Math.max(2, Math.floor(scDur / 0.34));
           for (let b = 0; b < beats; b++) {
-            const bt = scStart + b * 0.24;
-            if (bt + 0.12 < scStart + scDur) {
-              tl.to(mouth, { attr: { ry: (b % 2 === 0 ? 6.2 : 2.5) }, duration: 0.12, ease: "none" }, bt);
+            const bt = scStart + b * 0.34;
+            if (bt + 0.17 < scStart + scDur) {
+              if (mouth) tl.to(mouth, { attr: { ry: (b % 2 === 0 ? 6.2 : 2.5) }, duration: 0.14, ease: "none" }, bt);
+              if (bobEl) {
+                tl.to(bobEl, { scaleX: b % 2 === 0 ? 1.045 : 0.965, scaleY: b % 2 === 0 ? 0.955 : 1.045, rotation: b % 2 === 0 ? -2.0 : 2.0, y: b % 2 === 0 ? -10 : -2, duration: 0.17, ease: "sine.inOut" }, bt);
+              }
             }
           }
-          tl.set(mouth, { attr: { ry: 2.5 } }, scStart + scDur);
+          if (mouth) tl.set(mouth, { attr: { ry: 2.5 } }, scStart + scDur);
+          if (bobEl) tl.to(bobEl, { scaleX: 1, scaleY: 1, rotation: 0, y: 0, duration: 0.2 }, scStart + scDur);
         }
       }
 
@@ -805,7 +853,7 @@ def main():
 
     scene_meta_raw = clamp_global_subtitles(scene_meta_raw)
     html_code = build_hyperframes_html(script, scene_meta_raw, total_dur, resolved_mode, has_local_fonts)
-    (project_dir / "index.html").write_text(html_code, encoding="utf-8")
+    (project_dir / "index.html").write_text(html_code.replace("__CHAR_PNG_MAP__", _load_character_png_map_json()), encoding="utf-8")
 
     safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "hf")).lower() or "hf"
     final_mp4 = f"dharma_hf_{safe_code}.mp4"
