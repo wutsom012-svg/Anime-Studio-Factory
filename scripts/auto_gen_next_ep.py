@@ -1,3 +1,23 @@
+
+# === V7.0 Paid-First Gemini Key Injector ===
+def _v7_apply_paid_first_keys():
+    import os
+    paid = (os.environ.get("DHARMA_LLM_KEY") or "").strip()
+    if not paid:
+        return
+    prio = str(os.environ.get("KEY_PRIORITY", "PAID_FIRST")).strip().upper()
+    existing = [k.strip() for k in (os.environ.get("GEMINI_API_KEYS") or "").replace("\n", ",").split(",") if k.strip() and k.strip() != paid]
+    if prio == "PAID_FIRST":
+        os.environ["GEMINI_API_KEYS"] = ",".join([paid] + existing)
+        os.environ["GEMINI_API_KEY"] = paid
+        print(f"💳 [V7.0 Paid-First] ใช้คีย์ Paid (...{paid[-4:]}) ก่อน + คีย์ฟรีสำรอง {len(existing)} คีย์", flush=True)
+    else:
+        os.environ["GEMINI_API_KEYS"] = ",".join(existing + [paid])
+        print(f"🔑 [V7.0 Free-First] ใช้คีย์ฟรี {len(existing)} คีย์ก่อน + Paid สำรอง (...{paid[-4:]})", flush=True)
+
+_v7_apply_paid_first_keys()
+# ===========================================
+
 import os
 import re
 import sys

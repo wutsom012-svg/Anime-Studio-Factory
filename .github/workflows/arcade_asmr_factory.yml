@@ -1,0 +1,222 @@
+name: 🎮 Arcade & ASMR Factory (Math + Physics + Cooking)
+on:
+  workflow_dispatch:
+    inputs:
+      niche_mode:
+        description: เลือกสายคอนเทนต์ที่จะผลิต (Math / Physics / Cooking)
+        type: choice
+        required: true
+        default: PHYSICS_GAME
+        options:
+        - MATH_BATTLE
+        - PHYSICS_GAME
+        - COOKING_ASMR
+      key_priority:
+        description: ลำดับคีย์ AI (PAID_FIRST = ใช้ตัวจ่ายก่อนจบไว)
+        type: choice
+        required: false
+        default: PAID_FIRST
+        options:
+        - PAID_FIRST
+        - FREE_FIRST
+      matchup:
+        description: เลือกคู่ดวลคณิตศาสตร์ (RANDOM = สุ่มคู่)
+        type: choice
+        default: RANDOM
+        options:
+        - RANDOM
+        - 2N_VS_PRIME2
+        - X2_VS_PLUS25
+        - FIB_VS_SQUARES
+        - 3N_VS_N3
+        required: false
+      telegram_target:
+        description: กลุ่ม Telegram ปลายทาง
+        type: choice
+        default: PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
+        options:
+        - PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
+        - YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)
+        - ANIME (ส่งเข้ากลุ่ม Animerender)
+        required: false
+      physics_prompt:
+        description: Prompt ไอเดียเกมฟิสิกส์ที่อยากให้ Hydrogen สร้าง (เว้นว่าง = ให้ Hydrogen สุ่มคิดเกมเอง)
+        required: false
+        default: ''
+      game_style:
+        description: แนวเกมฟิสิกส์ (ใช้เมื่อเว้นว่างช่อง Prompt)
+        type: choice
+        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        options:
+        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        - RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)
+        - BOUNCING_RING (แนวลูกบอลเด้งหนีวงแหวนหมุน/แตกกระจาย)
+        - BATTLE_ARENA (แนวลูกบอลสู้กัน/ลดเลือด/อัปเกรดอาวุธ)
+        - MULTIPLY_DROP (แนวด่านคูณจำนวน x2 / ตกทะลุด่านพิน)
+        - SCALE_SIMULATION (แนวจำลองสเกล/พับกระดาษ/คณิตศาสตร์อวกาศ)
+        required: false
+      duration_sec:
+        description: ความยาวคลิป (วินาที)
+        type: choice
+        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        options:
+        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        - '20'
+        - '30'
+        - '45'
+        - '60'
+        required: false
+      aspect_ratio:
+        description: สัดส่วนภาพ (9:16 สำหรับ TikTok/Reels/Shorts)
+        type: choice
+        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        options:
+        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        - '9:16'
+        - '16:9'
+        required: false
+permissions:
+  contents: write
+jobs:
+  run_math_battle:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Install FFmpeg, Fonts & Python Deps
+      run: 'sudo apt-get update -qq
+
+        sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+        pip install pillow numpy requests
+
+        '
+    - name: Generate 60fps 9:16 Math Battle MP4 + Marimba Audio
+      env:
+        MATCHUP: ${{ github.event.inputs.matchup || 'RANDOM' }}
+      run: python scripts/generate_math_battle.py
+    - name: Send Math Battle MP4 to Telegram
+      env:
+        VIDEO_FILE: ${{ env.BATTLE_MP4 }}
+        CUSTOM_CAPTION: ${{ env.BATTLE_CAPTION }}
+        ASPECT_RATIO: '9:16'
+        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}
+        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+      run: python scripts/send_to_telegram.py
+    if: ${{ github.event.inputs.niche_mode == 'MATH_BATTLE' }}
+    env:
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'PAID_FIRST' }}
+  run_physics_game:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Install Playwright Chromium, FFmpeg & Thai Fonts
+      run: 'sudo apt-get update -qq
+
+        sudo apt-get install -y -qq ffmpeg fonts-tlwg-waree fonts-tlwg-loma
+
+        pip install playwright requests
+
+        playwright install --with-deps chromium
+
+        '
+    - name: Resolve & Save Physics Defaults
+      env:
+        DEFAULT_PROFILE: physics
+        IN_GAME_STYLE: ${{ github.event.inputs.game_style || '' }}
+        IN_DURATION_SEC: ${{ github.event.inputs.duration_sec || '' }}
+        IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '' }}
+        IN_TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || '' }}
+        IN_DEFAULT_ACTION: ${{ github.event.inputs.default_action || 'RUN_ONLY' }}
+      run: python scripts/resolve_defaults.py
+    - name: Commit Updated Physics Defaults
+      if: env.SHOULD_SAVE_DEFAULTS == 'true'
+      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\nif ! git diff --cached --quiet; then\n  git commit -m \"chore: update physics defaults from GitHub Actions UI\"\n  git push\nfi\n"
+    - name: Generate & Render Physics Simulation via gemini-4-hydrogen
+      if: env.SKIP_RUN != 'true'
+      env:
+        GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        GEMINI_MODEL: gemini-4-hydrogen
+        PHYSICS_PROMPT: ${{ github.event.inputs.physics_prompt || '' }}
+        GAME_STYLE: ${{ env.EFF_GAME_STYLE }}
+        DURATION_SEC: ${{ env.EFF_DURATION_SEC }}
+        ASPECT_RATIO: ${{ env.EFF_ASPECT_RATIO }}
+      run: python scripts/physics_hydrogen_render.py
+    - name: Send Physics MP4 to Telegram
+      if: env.SKIP_RUN != 'true'
+      env:
+        VIDEO_FILE: ${{ env.PHYSICS_MP4 }}
+        CUSTOM_CAPTION: ${{ env.PHYSICS_CAPTION }}
+        ASPECT_RATIO: ${{ env.EFF_ASPECT_RATIO }}
+        TELEGRAM_TARGET: ${{ env.EFF_TELEGRAM_TARGET }}
+        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+      run: python scripts/send_to_telegram.py
+    if: ${{ github.event.inputs.niche_mode == 'PHYSICS_GAME' }}
+    env:
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'PAID_FIRST' }}
+  run_cooking_asmr:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Install FFmpeg & Requests
+      run: 'sudo apt-get update -qq
+
+        sudo apt-get install -y -qq ffmpeg
+
+        pip install requests
+
+        '
+    - name: Download from Google Drive via GAS & Stitch with ASMR + Cozy BGM
+      env:
+        JOB_ID: ${{ github.event.inputs.job_id || '' }}
+        CLIP_ORDER: ${{ github.event.inputs.clip_order || 'NORMAL' }}
+        GAS_DRIVE_URL: ${{ github.event.inputs.gas_drive_url || secrets.GAS_DRIVE_URL }}
+        GAS_URL: ${{ secrets.GAS_URL }}
+        MENU_TITLE: ${{ github.event.inputs.menu_title || '3D Cozy Cooking ASMR' }}
+        ASMR_EQ: ${{ github.event.inputs.asmr_eq || 'true' }}
+        COZY_BGM: ${{ github.event.inputs.cozy_bgm || 'true' }}
+        CLEANUP_AFTER: ${{ github.event.inputs.cleanup_after || 'false' }}
+      run: python scripts/stitch_cooking_asmr.py
+    - name: Send Finished Cooking MP4 to Telegram
+      env:
+        VIDEO_FILE: ${{ env.COOKING_MP4 }}
+        CUSTOM_CAPTION: ${{ env.COOKING_CAPTION }}
+        ASPECT_RATIO: ${{ env.COOKING_ASPECT }}
+        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}
+        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+      run: python scripts/send_to_telegram.py
+    if: ${{ github.event.inputs.niche_mode == 'COOKING_ASMR' }}
+    env:
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'PAID_FIRST' }}

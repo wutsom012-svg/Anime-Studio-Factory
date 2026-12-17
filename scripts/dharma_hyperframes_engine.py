@@ -61,6 +61,20 @@ def _gatekeep_cast_before_render(script_data: dict, mode_key: str) -> None:
     except Exception as e:
         print(f"⚠️ Cast Gatekeeper check skipped: {e}", flush=True)
 
+
+def _v7_sync_drive_and_sheet(script_data: dict, mode_key: str, img_files: list, status_label: str = "ผลิตแล้ว"):
+    try:
+        from dharma_drive_sync import sync_episode_to_sheet_v7
+        sync_episode_to_sheet_v7(
+            script_data=script_data,
+            story_mode=mode_key,
+            status=status_label,
+            image_paths=img_files,
+            idea_text=str(os.environ.get("EP_QUERY", "") or script_data.get("title", "")),
+        )
+    except Exception as e:
+        print(f"⚠️ V7 Drive/Sheet sync skipped: {e}", flush=True)
+
 HF_FPS = 24
 
 
@@ -938,6 +952,11 @@ def main():
     resolved_mode = str(script.get("story_mode") or sm_key)
     print(f"🎬 HyperFrames Cinema V6.2 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
     _gatekeep_cast_before_render(script, script.get("story_mode") or script.get("mode") or os.environ.get("STORY_MODE", ""))
+    _exec_stage = str(os.environ.get('EXECUTION_STAGE', 'FULL_VIDEO')).strip().upper()
+    if _exec_stage == 'SCRIPT_ONLY_REVIEW':
+        _v7_sync_drive_and_sheet(script, str(script.get('story_mode') or os.environ.get('STORY_MODE', '')), [], status_label='รอผู้รู้รีเช็ก')
+        print('📝 [SCRIPT_ONLY_REVIEW] บันทึกบทพูด + หลักธรรม + JSON ลงชีตครบ 13 คอลัมน์แล้ว (หยุดก่อนเรนเดอร์ตามสั่ง)', flush=True)
+        return
 
     scene_wavs = []
     scene_durs = []
@@ -1027,6 +1046,10 @@ def main():
     core.write_gh_env_multiline("DHARMA_MP4", final_mp4)
     core.write_gh_env_multiline("DHARMA_CAPTION", caption)
     print(f"✅ [HyperFrames Project Ready] _hf_project/index.html ({total_dur:.1f}s | {len(scene_meta_raw)} ซีน) -> {final_mp4}", flush=True)
+    import time as _v7_time
+    _now_ts = _v7_time.time()
+    _ep_imgs = sorted([p for root in (Path("."), Path("/tmp")) if root.exists() for p in root.rglob("*.jpg") if "assets" not in p.parts and "node_modules" not in p.parts and (_now_ts - p.stat().st_mtime) < 1200])[:35]
+    _v7_sync_drive_and_sheet(script, str(script.get("story_mode") or os.environ.get("STORY_MODE", "")), _ep_imgs, status_label="ผลิตแล้ว")
 
 
 if __name__ == "__main__":

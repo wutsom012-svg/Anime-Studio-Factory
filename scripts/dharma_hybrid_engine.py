@@ -74,6 +74,7 @@ STYLE_PROMPT_SUFFIX = {
     "warm_anime_25d": "warm cozy 2D Thai anime illustration, soft golden bokeh lighting, Studio Ghibli clean aesthetic, crisp details, no text, no watermark, vertical 9:16",
     "minimal_watercolor": "flat 2D illustration with soft watercolor texture, warm beige and muted teal minimalist palette, gentle natural light, no text, no watermark, vertical 9:16",
     "cinematic_drama": "cinematic 2D anime film still, dramatic rim lighting, atmospheric depth of field, rich color grading, no text, no watermark, vertical 9:16",
+    "ancient_indian_buddhist": "serene authentic ancient Indian Buddhist era anime documentary illustration, teakwood pavilion, sacred Bodhi tree, golden natural light, matte natural skin tone, serene austere natural face, strictly NO lipstick, NO pink glossy lips, NO rosy cheeks, NO Chinese lanterns, NO red pillars, no text, no watermark, vertical 9:16",
     "flat_vector_story": "clean modern flat vector editorial illustration, soft cream and pastel tones, crisp composition, no text, no watermark, vertical 9:16",
 }
 
@@ -688,7 +689,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
         print("⚠️ คำเตือน: ไม่พบคีย์ Paid (DHARMA_LLM_KEY) — จะใช้ได้เฉพาะคีย์ฟรี", flush=True)
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 5 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
-    FREE_BUDGET_SEC = 300.0
+    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 300.0
     free_models = [("gemini-4-hydrogen", 90), ("gemini-3.8-flash", 70)]
     paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 70), ("gemini-flash-latest", 60)]
 
@@ -2241,7 +2242,104 @@ CRAYON_STYLE_BIBLE = (
     "NO realistic human faces, NO close-up human portraits, NO deformed hands, NO text, NO watermark, vertical 9:16"
 )
 
+
+# === V7.2 + V7.3 Reference Grounding & Thai Control Sheet Helpers ===
+def _v73_get_control_cfg() -> dict:
+    try:
+        from dharma_drive_sync import fetch_sheet_control_settings
+        return fetch_sheet_control_settings()
+    except Exception:
+        return {}
+
+def _v72_fetch_sheet_grounding(ep_query: str = "") -> dict:
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        return {}
+    try:
+        sep = "&" if "?" in gas_url else "?"
+        q = str(ep_query or "").strip()
+        url = f"{gas_url}{sep}action=get&code={requests.utils.quote(q)}" if q else f"{gas_url}{sep}action=next"
+        r = requests.get(url, timeout=25)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("ok") and data.get("found"):
+                print(f"📚 [V7.2 Sheet+Ref] โหลดตอน {data.get('episode_code')} | อ้างอิง: {data.get('sutta_ref') or '-'}", flush=True)
+                return data
+    except Exception as e:
+        print(f"⚠️ [V7.2 Sheet+Ref] ดึงข้อมูลไม่สำเร็จ: {str(e)[:90]}", flush=True)
+    return {}
+
+def _v72_enrich_seed_with_grounding(seed_idea: str, ep_query: str = "") -> tuple[str, dict]:
+    meta = _v72_fetch_sheet_grounding(ep_query)
+    if not meta:
+        return seed_idea, {}
+    parts = [seed_idea.strip()] if str(seed_idea or "").strip() else []
+    if meta.get("idea") and meta["idea"] not in str(seed_idea or ""):
+        parts.append(f"ข้อมูลตอนจากปฏิทิน: {meta['idea']}")
+    if meta.get("dharma_principle"):
+        parts.append(f"หลักธรรมหลักที่กำหนด: {meta['dharma_principle']}")
+    if meta.get("sutta_ref"):
+        parts.append(f"พระสูตร/รหัสอ้างอิงที่กำหนด: {meta['sutta_ref']}")
+    if meta.get("ref_grounding"):
+        parts.append(
+            "=== แหล่งอ้างอิงจริงจากคลังพระไตรปิฎกและงานวิจัย (STRICT GROUNDING: ยึดชื่อพระสูตรและขอบเขตธรรมนี้ 100% ห้ามแต่งเล่มมั่ว) ===\n"
+            + str(meta["ref_grounding"])
+        )
+    return "\n".join(parts), meta
+
+def _v73_apply_voice_and_style_overrides(script_data: dict) -> dict:
+    cfg = _v73_get_control_cfg()
+    v_ov = str(cfg.get("voice_override") or "AUTO").strip()
+    if v_ov and v_ov.upper() != "AUTO":
+        for sc in (script_data.get("scenes") or []):
+            sc["voice_preset"] = v_ov
+        print(f"🎙️ [V7.3 Voice Override] บังคับใช้เสียงพากย์จากชีต: {v_ov}", flush=True)
+    return script_data
+# ====================================================================
+
 STORY_MODE_PRESETS = {
+    "TRIPITAKA_SERIES": {
+        "name": "ซีรีส์พระไตรปิฎก (เรียงตั้งแต่ต้นยันท้าย + ระบุเล่ม/ข้อพระไตรปิฎกชัดเจน)",
+        "shots_per_scene": 2,
+        "scenes_count": 7,
+        "allow_bullet_card": True,
+        "style_lock": "serene authentic ancient Indian Buddhist era anime documentary illustration, teakwood open pavilion, sacred Bodhi tree, soft golden sunlight, matte natural skin tone, serene austere natural face, muted understated natural lip color, strictly NO lipstick, NO pink glossy lips, NO makeup, NO rosy cheeks, NO Chinese lanterns, NO red pillars, NO East Asian pagoda, no text, no watermark, vertical 9:16",
+        "seeds": [
+            "บทที่ 1 พระวินัยปิฎก (ปฐมสมโพธิและปฐมเทศนา): ปัญจวัคคีย์กับธัมมจักกัปปวัตตนสูตร ทางสายกลาง (มัชฌิมาปฏิปทา) และอริยสัจ 4",
+            "บทที่ 2 พระวินัยปิฎก (มหาขันธกะ): เรื่องพระยสกุลบุตร ผู้เบื่อหน่ายความสุขจอมปลอม จนได้ฟังอนุปุพพีกถา",
+            "บทที่ 3 พระสุตตันตปิฎก (ทีฆนิกาย - สิงคาลกสูตร): ทิศ 6 และอบายมุข 6 คู่มือครองเรือนที่ทันสมัยตลอดกาล",
+            "บทที่ 4 พระสุตตันตปิฎก (มัชฌิมนิกาย - กาลามสูตร): หลัก 10 ประการที่ไม่ควรปลงใจเชื่อเพียงเพราะฟังตามๆ กันมา",
+            "บทที่ 5 พระสุตตันตปิฎก (ขุททกนิกาย - ธรรมบท): เรื่องพระจักขุบาล กับพุทธพจน์ 'ธรรมทั้งหลายมีใจเป็นหัวหน้า มีใจเป็นใหญ่'",
+            "บทที่ 6 พระสุตตันตปิฎก (สังยุตตนิกาย - กสิภารทวาชสูตร): ชาวนาถามพระพุทธเจ้าว่าท่านไถนาอย่างไร พระองค์ทรงตอบว่าศรัทธาเป็นพืช ความเพียรเป็นฝน ปัญญาเป็นแอกและไถ",
+        ],
+        "director_brief": (
+            "เขียนบทซีรีส์สารคดีพระไตรปิฎกที่ถูกต้องแม่นยำตามหลักพระไตรปิฎกเถรวาท ฟังสนุก เข้าใจง่าย แต่ยังคงความเคารพและความถูกต้องทางวิชาการ 100%:\n"
+            "- บังคับระบุฟิลด์ 'dharma_principle' (ชื่อหลักธรรมสำคัญชัดเจน) และ 'sutta_ref' (ระบุชื่อพระสูตร/ปิฎก/นิกาย/เล่มที่อ้างอิงจริง ห้ามมั่วเล่ม)\n"
+            "- ใช้เสียง speaker='narrator', speaker_name='ธรรมใกล้ใจ', voice_preset='narrator_warm' เล่าเรื่องอย่างสุขุม นุ่มลึก มีจังหวะหยุดหายใจเป็นธรรมชาติ\n"
+            "- โครงสร้าง: เปิดด้วยฉากเหตุการณ์จริงในพุทธกาล -> ปูเหตุปัจจัยที่เกิดเรื่อง -> พระพุทธพจน์/หลักธรรมหัวใจสำคัญ -> วิธีนำมาใช้ในชีวิตประจำวันปัจจุบัน + สรุป 3-4 ข้อในการ์ดซีนท้าย\n"
+            "- กฎเหล็กงานภาพพุทธกาล: ห้ามวาดพระพุทธเจ้าพนมมือไหว้ใคร ห้ามพระสงฆ์/พระพุทธเจ้าปากชมพูหรือแก้มแดง ใช้สถาปัตยกรรมอินเดียโบราณเท่านั้น ห้ามมีโคมแดงจีนหรือเจดีย์จีนเด็ดขาด"
+        ),
+    },
+    "HOOK_TRIPITAKA": {
+        "name": "ฮุคเรื่องสนุก ตบเข้าหลักธรรมพระไตรปิฎก (Story Hook -> Dharma Twist)",
+        "shots_per_scene": 2,
+        "scenes_count": 7,
+        "allow_bullet_card": True,
+        "style_lock": "expressive modern Thai 2D cinematic anime storytelling illustration, rich atmospheric lighting, warm golden and deep indigo contrast, relatable Bangkok contemporary life blending smoothly into calm golden Buddhist wisdom visual metaphors, clean crisp anime art, no text, no watermark, vertical 9:16",
+        "seeds": [
+            "เปิดเรื่องสุดฮา: เพื่อนที่ชอบโพสต์อวดชีวิตหรูในโซเชียลแต่เบื้องหลังยืมเงินทุกคน -> หักมุมเข้าหลัก 'สันโดษ 3' และ 'ทิฏฐธัมมิกัตถสังวัตตนิกธรรม 4' ในอังคุตตรนิกาย",
+            "เปิดเรื่องชวนลุ้น: หัวหน้างานที่คุมอารมณ์ไม่ได้ ด่าลูกน้องกลางห้องประชุมจนทีมลาออกยกแผง -> ตบเข้า 'อักโกสกสูตร' (พระพุทธเจ้าเปรียบคำด่าเหมือนอาหารที่ถ้าเราไม่รับก็คืนเจ้าของ)",
+            "เปิดเรื่องใกล้ตัว: คนที่คิดวนเรื่องอดีตตอนตีสองจนนอนไม่หลับ ทั้งที่เหตุการณ์จบไป 3 ปีแล้ว -> ตบเข้า 'ภัทเทกรัตตสูตร' (ไม่ตามนึกถึงอดีต ไม่พะวงอนาคต) ในมัชฌิมนิกาย",
+            "เปิดเรื่องตลกร้าย: คนที่วิ่งซื้อคอร์สพัฒนาตัวเอง 10 คอร์สแต่ไม่เคยลงมือทำสักอย่าง -> ตบเข้า 'อิทธิบาท 4' และ 'ปธาน 4' ในสังยุตตนิกาย",
+        ],
+        "director_brief": (
+            "เขียนบทสไตล์ 'ฮุคเรื่องสนุก ชวนหยุดนิ้วดู 3 วิแรก -> เล่าเรื่องร่วมสมัยสนุกมีสีสัน -> หักมุมตบเข้าหลักธรรมจริงจากพระไตรปิฎกแบบเนียนกริบ':\n"
+            "- ซีน 1-2: เปิดด้วยเหตุการณ์ร่วมสมัยที่สนุก ขบขัน หรือชวนลุ้น (ใช้ speaker='friend'/'ton' หรือ 'narrator' เล่าแบบมีพลัง)\n"
+            "- ซีน 3-5: เผยจุดพลิกผันแล้วเชื่อมเข้าเรื่องราว/พุทธพจน์จากพระไตรปิฎกตรงเป๊ะ ระบุทั้ง 'dharma_principle' และ 'sutta_ref' ชัดเจนเพื่อให้ผู้รู้ตรวจเช็กย้อนหลังได้\n"
+            "- ซีน 6-7: สรุปข้อคิดที่เอาไปใช้ได้จริงทันทีวันนี้ + bullet_card 3-4 ข้อสั้นคม"
+        ),
+    },
+
     "SURREAL_DHARMA_ART": {
         "name": "Surreal Dharma Art (กรอบ Letterbox ดำ + ซ้อนภาพ Double Exposure + ซับขาวคลีน)",
         "shots_per_scene": 1,
@@ -2419,7 +2517,7 @@ def _call_llm_raw_text(prompt: str) -> str:
         return ""
 
     # V6.8: Pass 1 ให้เวลาคีย์ฟรีสูงสุด 300 วิ (5 นาที) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
-    FREE_BUDGET_SEC = 300.0
+    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 300.0
     t_start = time.time()
     if free_keys:
         nf = len(free_keys)
@@ -2545,9 +2643,9 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         "3. เลือกซีนพีก 1-2 ซีนใส่ช่อง hero_quote (ประโยคเด็ดสั้นๆ ไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
         f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"
         f"{card_rule_p2}\n"
-        "6. title สั้นเท่ไม่เกิน 26 ตัวอักษร\n\n"
+        "6. title สั้นเท่ไม่เกิน 26 ตัวอักษร และต้องใส่ dharma_principle (ชื่อหลักธรรม) + sutta_ref (อ้างอิงพระไตรปิฎกจริง ห้ามเว้นว่าง) ทุกตอนเพื่อให้ผู้รู้ตรวจเช็กย้อนหลังได้\n\n"
         "ตอบเป็น JSON รูปแบบนี้เท่านั้น:\n"
-        f'{{"episode_code":"{ep_code}","story_mode":"{story_mode_key}","title":"...","sutta_ref":"","disclaimer":"","continuity_summary":"...","hashtags":"#ธรรมใกล้ใจ #ข้อคิดชีวิต #หนังสั้น",'
+        f'{{"episode_code":"{ep_code}","story_mode":"{story_mode_key}","title":"...","dharma_principle":"ชื่อหลักธรรมสำคัญของตอนนี้ (ต้องระบุเสมอ)","sutta_ref":"ชื่อพระสูตร/พระไตรปิฎกอ้างอิงจริง เช่น สิงคาลกสูตร ทีฆนิกาย เล่ม 11","disclaimer":"","continuity_summary":"...","hashtags":"#ธรรมใกล้ใจ #ข้อคิดชีวิต #หนังสั้น",'
         '"scenes":[{"id":1,"type":"story_image","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"none","mood":"warm","text":"... [pause] ...","hero_quote":"","caption_pop":"","bullet_card":[],"bg_prompt":"...","shots":["shot 1 ..., no text, no watermark, vertical 9:16","shot 2 ..., no text, no watermark, vertical 9:16"],"video_prompt":""}]}'
     )
 

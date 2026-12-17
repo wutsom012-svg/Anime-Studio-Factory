@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+import base64
+import json
+import os
+import subprocess
+from pathlib import Path
+import requests
+
+_SETTINGS_CACHE: dict | None = None
+
+
+def fetch_sheet_control_settings(force_refresh: bool = False) -> dict:
+    global _SETTINGS_CACHE
+    if _SETTINGS_CACHE is not None and not force_refresh:
+        return _SETTINGS_CACHE
+
+    defaults = {
+        "script_source": "SHEET",
+        "ep_query": "",
+        "execution_stage": "FULL_VIDEO",
+        "story_mode": "FROM_ROW",
+        "visual_style": "DEFAULT",
+        "voice_override": "AUTO",
+        "custom_extra_prompt": "",
+        "key_priority": "FREE_FIRST",
+        "send_telegram": True,
+        "upload_drive_mode": "MP4_AND_IMAGES",
+    }
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        _SETTINGS_CACHE = defaults
+        return defaults
+
+    try:
+        sep = "&" if "?" in gas_url else "?"
+        r = requests.get(f"{gas_url}{sep}action=get_settings", timeout=20)
+        if r.status_code == 200:
+            data = r.json()
+            if data.get("ok") and isinstance(data.get("settings"), dict):
+                merged = dict(defaults)
+                merged.update(data["settings"])
+                _SETTINGS_CACHE = merged
+                lbl = merged.get("labels_th") or {}
+                print(
+                    f"🎛️ [V7.3 Sheet Settings] โหมด={lbl.get('mode') or merged['story_mode']} | "
+                    f"ภาพ={lbl.get('style') or merged['visual_style']} | "
+                    f"เสียง={lbl.get('voice') or merged['voice_override']} | "
+                    f"คีย์={merged['key_priority']} | TG={merged['send_telegram']} | Drive={merged['upload_drive_mode']}",
+                    flush=True,
+                )
+                return merged
+    except Exception as e:
+        print(f"⚠️ โหลดตั้งค่าจากแท็บ 🎛️ ตั้งค่าการผลิต ไม่สำเร็จ (ใช้ค่าเริ่มต้น): {str(e)[:90]}", flush=True)
+
+    _SETTINGS_CACHE = defaults
+    return defaults
+
+
+def build_human_spoken_script(script_data: dict) -> str:
+    lines = []
+    for idx, sc in enumerate(script_data.get("scenes") or [], 1):
+        spk = str(sc.get("speaker_name") or sc.get("speaker") or "ผู้เล่า").strip()
+        vp = str(sc.get("voice_preset") or "").strip()
+        txt = str(sc.get("text") or sc.get("narration") or "").replace("[pause]", " / ").strip()
+        if txt:
+            tag = f"{spk} ({vp})" if vp else spk
+            lines.append(f"[{idx}] {tag}: {txt}")
+    return "\n".join(lines)
+
+
+def build_voices_summary(script_data: dict) -> str:
+    seen = []
+    for sc in (script_data.get("scenes") or []):
+        spk = str(sc.get("speaker_name") or sc.get("speaker") or "").strip()
+        vp = str(sc.get("voice_preset") or "").strip()
+        item = f"{spk}:{vp}" if (spk and vp) else (vp or spk)
+        if item and item not in seen:
+            seen.append(item)
+    return ", ".join(seen)
+
+
+def upload_episode_images_to_drive(episode_code: str, image_paths: list) -> str:
+    cfg = fetch_sheet_control_settings()
+    if str(cfg.get("upload_drive_mode", "MP4_AND_IMAGES")).upper() == "OFF":
+        print("ℹ️ ปิดการเก็บรูปลง Drive ตามตั้งค่าในชีต", flush=True)
+        return ""
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        return ""
+
+    folder_url = ""
+    uploaded = 0
+    seen_paths = set()
+    for p_raw in image_paths:
+        p = Path(p_raw)
+        if not p.exists() or not p.is_file() or p.stat().st_size < 1500:
+            continue
+        rp = str(p.resolve())
+        norm = rp.replace("\\", "/")
+        if rp in seen_paths or "assets/characters" in norm or "node_modules" in norm:
+            continue
+        seen_paths.add(rp)
+        ext = p.suffix.lower()
+        mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        try:
+            r = requests.post(
+                gas_url,
+                json={
+                    "action": "upload_episode_image",
+                    "episode_code": episode_code,
+                    "filename": p.name,
+                    "mime_type": mime,
+                    "base64": b64,
+                },
+                timeout=60,
+            )
+            if r.status_code == 200 and r.json().get("ok"):
+                folder_url = r.json().get("folder_url") or folder_url
+                uploaded += 1
+        except Exception as e:
+            print(f"⚠️ อัปโหลดรูป {p.name} ขึ้น Drive ไม่สำเร็จ: {str(e)[:80]}", flush=True)
+
+    if uploaded:
+        print(f"☁️ อัปโหลดรูปประกอบตอน {episode_code} ขึ้น Drive แล้ว {uploaded} รูป -> {folder_url}", flush=True)
+    return folder_url
+
+
+def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path) -> str:
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    p = Path(mp4_path)
+    if not gas_url or not p.exists():
+        return ""
+
+    send_p = p
+    size_mb = p.stat().st_size / (1024 * 1024)
+    if size_mb > 25.0:
+        print(f"🗜️ คลิปขนาด {size_mb:.1f} MB (เกิน 25 MB สำหรับ GAS Drive) -> บีบเบาๆ 9:16 ก่อนอัปขึ้น Drive...", flush=True)
+        shrunk = p.with_name("drive_upload_9x16.mp4")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(p),
+                "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "26",
+                "-maxrate", "1800k", "-bufsize", "3600k",
+                "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", str(shrunk),
+            ],
+            check=True,
+        )
+        send_p = shrunk
+        size_mb = send_p.stat().st_size / (1024 * 1024)
+
+    print(f"☁️ กำลังอัปโหลดคลิป MP4 ({size_mb:.2f} MB) ขึ้น Google Drive (Dharma_Finished_Videos/{episode_code}.mp4)...", flush=True)
+    b64 = base64.b64encode(send_p.read_bytes()).decode("ascii")
+    try:
+        r = requests.post(
+            gas_url,
+            json={
+                "action": "upload_episode_video",
+                "episode_code": episode_code,
+                "filename": f"{episode_code}.mp4",
+                "base64": b64,
+            },
+            timeout=180,
+        )
+        if r.status_code == 200:
+            j = r.json()
+            if j.get("ok"):
+                url = j.get("file_url") or ""
+                print(f"✅ อัปโหลดคลิป MP4 ขึ้น Google Drive สำเร็จ: {url}", flush=True)
+                return url
+            print(f"⚠️ GAS ตอบกลับตอนอัปโหลด MP4: {j}", flush=True)
+        else:
+            print(f"⚠️ อัปโหลด MP4 ขึ้น Drive HTTP {r.status_code}: {r.text[:140]}", flush=True)
+    except Exception as e:
+        print(f"⚠️ อัปโหลด MP4 ขึ้น Drive error: {str(e)[:120]}", flush=True)
+    return ""
+
+
+def sync_episode_to_sheet_v7(
+    script_data: dict,
+    story_mode: str = "",
+    status: str = "ผลิตแล้ว",
+    image_paths: list | None = None,
+    idea_text: str = "",
+) -> dict:
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        return {}
+
+    ep_code = str(script_data.get("episode_code") or "").strip() or "EP-AUTO"
+    drive_url = upload_episode_images_to_drive(ep_code, image_paths or []) if image_paths else ""
+
+    payload = {
+        "action": "log_dharma_episode",
+        "episode_code": ep_code,
+        "status": status,
+        "story_mode": story_mode or str(script_data.get("story_mode") or ""),
+        "idea": idea_text or str(script_data.get("title") or ""),
+        "title": str(script_data.get("title") or ""),
+        "dharma_principle": str(script_data.get("dharma_principle") or script_data.get("principle") or ""),
+        "sutta_ref": str(script_data.get("sutta_ref") or ""),
+        "spoken_script": build_human_spoken_script(script_data),
+        "voices_cast": build_voices_summary(script_data),
+        "review_status": "รอตรวจ",
+        "script_json": json.dumps(script_data, ensure_ascii=False),
+        "drive_folder_url": drive_url,
+        "continuity_summary": str(script_data.get("continuity_summary") or script_data.get("title") or ""),
+    }
+    try:
+        r = requests.post(gas_url, json=payload, timeout=45)
+        print(f"📊 ซิงก์ชีต V7.3 (A-M + JSON + หลักธรรม + Drive) ตอน {ep_code}: HTTP {r.status_code}", flush=True)
+        requests.post(gas_url, json={"action": "cleanup_checked_drive_folders"}, timeout=25)
+        return r.json() if r.status_code == 200 else {}
+    except Exception as e:
+        print(f"⚠️ ซิงก์ชีต V7.3 ไม่สำเร็จ: {str(e)[:100]}", flush=True)
+        return {}
