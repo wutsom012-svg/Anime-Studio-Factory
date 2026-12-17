@@ -2297,6 +2297,66 @@ def _v73_apply_voice_and_style_overrides(script_data: dict) -> dict:
     return script_data
 # ====================================================================
 
+
+# === Repo-First Prompt & Cinematography Loader ===
+def _load_repo_prompt_pack(story_mode_key: str) -> tuple[str, str]:
+    root = Path(__file__).resolve().parent.parent
+    craft_txt = ""
+    cam_txt = ""
+    try:
+        cp = root / "prompts/viral_story_craft.md"
+        if cp.exists():
+            craft_txt = cp.read_text(encoding="utf-8").strip()
+    except Exception:
+        pass
+
+    try:
+        bp_path = root / "prompts/cinematography_bible.json"
+        if bp_path.exists():
+            bible = json.loads(bp_path.read_text(encoding="utf-8"))
+            cg = bible.get("camera_grammar") or {}
+            rules = "\n".join(f"- {r}" for r in (bible.get("anti_slop_visual_rules") or []))
+            if story_mode_key.startswith("WALK_"):
+                cam_txt = (
+                    "=== กฎงานภาพโหมดเดิน (WALK) จาก prompts/cinematography_bible.json ===\n"
+                    "- ฉากหลังต้องเป็นทางเดิน/สวน/ถนน/วัดที่ว่างเปล่าไร้ผู้คน 100% แต่ต้องสลับมุมแสง, ระยะ Perspective, และบรรยากาศทุกซีนให้มีชีวิต\n"
+                    f"{rules}"
+                )
+            else:
+                cam_txt = (
+                    "=== คัมภีร์มุมกล้องจาก prompts/cinematography_bible.json (บังคับใช้ทุกซีน!) ===\n"
+                    f"- กฎการสลับระยะกล้อง: {bible.get('shot_progression_rule', '')}\n"
+                    "- มุมกล้องเปิดคลิป (Hook): " + " | ".join(cg.get("HOOK_IMPACT", [])[:3]) + "\n"
+                    "- มุมกล้องช่วงบีบอารมณ์ (Tension): " + " | ".join(cg.get("EMOTIONAL_TENSION", [])[:3]) + "\n"
+                    "- มุมกล้องช่วงคลี่คลาย/ธรรมะ (Reframe): " + " | ".join(cg.get("DHARMA_REFRAME", [])[:3]) + "\n"
+                    f"{rules}"
+                )
+    except Exception:
+        pass
+
+    bp_id = str(os.environ.get("BLUEPRINT_ID", "")).strip()
+    if bp_id:
+        bp_file = root / "blueprints" / (bp_id if bp_id.endswith(".json") else f"{bp_id}.json")
+        if bp_file.exists():
+            try:
+                bp = json.loads(bp_file.read_text(encoding="utf-8"))
+                shots_s = "\n".join(
+                    f"  * ซีน {s.get('scene_no')}: [{s.get('time_range')}] {s.get('beat_role')} | กล้อง: {s.get('camera_angle_en')} ({s.get('camera_motion')}) | แสง: {s.get('lighting_en')}"
+                    for s in (bp.get("shot_recipe") or [])
+                )
+                craft_txt = (
+                    f"🧬 [REPO BLUEPRINT: {bp.get('blueprint_title_th', bp_id)}]\n"
+                    f"- สูตรฮุค 0-3 วิ: {bp.get('hook_formula_th', '')}\n"
+                    f"- คำสั่งผู้กำกับ: {bp.get('director_brief_th', '')}\n"
+                    f"- ตารางมุมกล้องต้นแบบ:\n{shots_s}\n\n" + craft_txt
+                )
+                print(f"🧬 [Repo Blueprint] โหลดสูตร {bp_file.name} สำเร็จ!", flush=True)
+            except Exception as e:
+                print(f"⚠️ โหลด Blueprint {bp_id} ไม่สำเร็จ: {e}", flush=True)
+
+    return craft_txt, cam_txt
+# =================================================
+
 STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
                       'shots_per_scene': 2,
@@ -2771,6 +2831,13 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         "5. ตั้ง type='story_image', bullet_card=[], sutta_ref='', title สั้นเท่ไม่เกิน 26 ตัวอักษร"
     )
 
+    _repo_craft_txt, _repo_cam_txt = _load_repo_prompt_pack(story_mode_key)
+    if _repo_craft_txt:
+        seed_idea = str(seed_idea) + "\n\n" + _repo_craft_txt[:2200]
+    if _repo_cam_txt:
+        cfg = dict(cfg)
+        cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n" + _repo_cam_txt
+
     pass1_prompt = (
         "คุณคือผู้กำกับและนักเขียนบทหนังสั้นระดับรางวัล (GDH x Netflix Documentary — ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป)\n"
         + f"โจทย์ตั้งต้นวันนี้: {seed_idea}\n"
@@ -2801,7 +2868,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         + ("1. คงภาษาพูดคุยธรรมชาติ จังหวะไวและคม คุมความยาว text ซีนละ 65-125 ตัวอักษร ใส่ [pause] เฉพาะจังหวะจบประโยคยาว (ทุก 45-65 ตัวอักษร) ห้ามใส่ HTML หรือ *\n" if story_mode_key.startswith("WALK_") else "1. คงภาษาพูดธรรมชาติและความคม คุมความยาว text ซีนละ 70-135 ตัวอักษร ใส่ [pause] คั่นทุก 24-38 ตัวอักษร ห้ามใส่ HTML หรือ *\n")
         + ("2. แยก speaker ให้ตรงตัวละครโหมดเณรน้อย: เณรน้อยใช้ speaker='nen', speaker_name='เณรน้อย', voice_preset='friend_excited' | พี่ธรรมใช้ speaker='dharma', speaker_name='พี่ธรรม', voice_preset='narrator_warm' ห้ามปนบท 2 คนในซีนเดียว\n" if story_mode_key == "WALK_NEN_DHARMA" else "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'friend' (เพื่อน/เมย์ ใช้ voice_preset='friend_excited'), 'ton' (ต้น ใช้ voice_preset='ton_smug'), 'narrator' (ผู้เล่า ใช้ voice_preset='narrator_warm') ห้ามปนบท 2 คนในซีนเดียว\n")
         + "3. เลือกซีนพีก 1-2 ซีนใส่ hero_quote (สั้นคมไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
-        + (f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, horizontal 16:9 composition'\n" if story_mode_key == "SURREAL_DHARMA_ART" else f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n")
+        + (f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, horizontal 16:9 composition'\n" if story_mode_key == "SURREAL_DHARMA_ART" else f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ (แต่ละช็อตต้องระบุ [Camera Shot/Angle + Lens + Subject/Action + Lighting] ไม่ซ้ำมุมกล้องติดกัน) คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n")
         + f"{card_rule_p2}"
         + "   (ถ้ามี bullet_card แต่ละข้อต้องสั้นกระชับไม่เกิน 36 ตัวอักษร เพื่อให้การ์ดอ่านง่ายและไม่ล้นกรอบ)\n"
         + "6. title สั้นคมชวนหยุดนิ้วไม่เกิน 26 ตัวอักษร และต้องใส่ dharma_principle (ชื่อหลักธรรมสำคัญ) + sutta_ref (ชื่อพระสูตร/พระไตรปิฎกอ้างอิงจริง ห้ามแต่งเล่มมั่ว ห้ามเว้นว่าง) ทุกตอนเพื่อให้ผู้รู้ตรวจเช็กย้อนหลังได้\n\n"

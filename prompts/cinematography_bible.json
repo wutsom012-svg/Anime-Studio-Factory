@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "shot_progression_rule": "ห้ามใช้มุมกล้องหรือระยะภาพซ้ำกัน 2 ช็อตติดเด็ดขาด! ต้องสลับจังหวะเหมือนผู้กำกับหนังจริง: [Shot 1: ECU Macro Prop / Dutch Angle / Dynamic Hook] -> [Shot 2: Wide Establishing / Environmental Space] -> [Shot 3: Over-the-Shoulder (OTS) / Side Profile] -> [Shot 4: Top-Down 90° God's-Eye หรือ Low-Angle Silhouette] -> [Shot 5: Visual Metaphor / Poetic Symbolism] -> [Final Shot: Slow Pull-Back Wide Horizon / Breathing Negative Space]",
+  "camera_grammar": {
+    "HOOK_IMPACT": [
+      "extreme close-up macro shot (85mm f/1.4 shallow depth of field), razor-sharp foreground detail with melted bokeh background",
+      "subtle 10-degree Dutch tilt medium shot, dramatic chiaroscuro rim lighting creating instant visual tension",
+      "low-angle hero silhouette looking up against glowing twilight sky, cinematic anamorphic lens flare",
+      "first-person POV tight frame looking down at hands gripping a phone screen glowing in a dark room"
+    ],
+    "EMOTIONAL_TENSION": [
+      "over-the-shoulder (OTS) 50mm shot framing subject slightly off-center using rule of thirds, moody tungsten practical lights",
+      "top-down 90-degree god's-eye flat-lay shot looking straight down at messy desk/table showing isolation and weight",
+      "side-profile medium close-up through rain-streaked glass window with reflections layered over the frame",
+      "long-lens 135mm compressed background shot showing a lone figure small amidst bustling blurred Bangkok city lights"
+    ],
+    "DHARMA_REFRAME": [
+      "symmetrical wide establishing shot with generous breathing negative space, warm golden hour sunlight piercing through leaves",
+      "poetic visual metaphor macro shot (rippling water settling into mirror-still reflection / glowing incense smoke curling into golden sunbeam / single lotus petal landing on dark water)",
+      "serene low-horizon wide angle capturing vast sky and quiet open temple courtyard, soft atmospheric mist",
+      "gentle pull-back wide shot revealing calm warm lantern light and peaceful stillness"
+    ]
+  },
+  "lighting_palettes": {
+    "bangkok_indie_gdh": "warm tungsten practical lamps contrasting with deep twilight blue shadows, soft 35mm Kodak Portra film grain, natural motivated window light",
+    "ancient_buddhist_doc": "sacred golden morning sunbeams filtering through Bodhi leaves, warm earthy sandstone and teakwood tones, serene austere matte natural skin tone, strictly NO pink lips, NO makeup, NO Chinese lanterns, NO red pillars",
+    "zen_surreal_a24": "high-contrast deep obsidian dark background with single sculpted rim of warm gold and indigo moonlight, poetic floating dust motes",
+    "ghibli_walk_pastel": "lush hand-painted gouache and watercolor daylight, dappled tree shadows across completely empty deserted pathway, soft cumulus clouds"
+  },
+  "anti_slop_visual_rules": [
+    "SHOW DON'T TELL: ห้ามวาดภาพทื่อๆ ตามคำพูดตรงตัว (เช่น พูดคำว่า 'เครียด' ห้ามวาดคนเอามือกุมหัวตรงๆ -> ให้วาดเป็นภาพโคลสอัพแก้วกาแฟเย็นชืดกับหน้าจอโน้ตบุ๊กที่เปิดค้าง 20 แท็บตอนตีสอง)",
+    "ZERO GENERIC POSES: ห้ามวาดคนยืนหน้าตรงยิ้มแข็งๆ มองกล้อง ให้ใช้มุมข้าง มุมหลัง มือ แสงเงา หรือวัตถุแทนอารมณ์",
+    "CONTINUITY LOCK: ทุกช็อตในตอนเดียวกันต้องใช้โทนสี (Color Palette) และพื้นผิวภาพ (Art Medium) ชุดเดียวกัน 100%"
+  ]
+}
