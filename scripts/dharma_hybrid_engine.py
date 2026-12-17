@@ -2348,9 +2348,9 @@ def _extract_rea_image_prompting(prompting_yaml_path: Path) -> str:
         data = _yaml.safe_load(prompting_yaml_path.read_text(encoding="utf-8", errors="ignore")) or {}
         models = data.get("models") or {}
         picked = []
-        for pref in ("flux", "seedream", "imagen", "nano", "gpt-image"):
+        for pref in ("flux-3", "nano-banana", "seedream", "gpt-image", "flux"):
             for k, v in models.items():
-                if pref in k.lower() and isinstance(v, dict):
+                if pref in k.lower() and "video" not in k.lower() and isinstance(v, dict):
                     parts = []
                     for field in ("structure", "camera", "negatives", "pitfalls", "length"):
                         val = v.get(field)
