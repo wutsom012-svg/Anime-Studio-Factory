@@ -124,6 +124,32 @@ def build_jcut_master_audio(scene_wavs: list, scene_durs: list, mode_key: str, o
     return starts, total_dur
 
 
+def clamp_global_subtitles(scenes_meta: list) -> list:
+    """กันซับซ้อนทับกันข้ามบรรทัดและข้ามซีน 100% (Audit Gate)"""
+    flat = []
+    for sc_i, sc in enumerate(scenes_meta):
+        st0 = sc["start"]
+        sc_end = st0 + sc["dur"]
+        for sub in sc.get("subtitles", []):
+            gs = st0 + sub["s"]
+            ge = min(sc_end - 0.08, st0 + sub["e"])
+            flat.append([sc_i, gs, ge, sub["text"]])
+    for i in range(len(flat) - 1):
+        max_end = flat[i + 1][1] - 0.12
+        if flat[i][2] > max_end:
+            flat[i][2] = max(flat[i][1] + 0.18, max_end)
+    for sc in scenes_meta:
+        sc["subtitles"] = []
+    for sc_i, gs, ge, txt in flat:
+        st0 = scenes_meta[sc_i]["start"]
+        scenes_meta[sc_i]["subtitles"].append({
+            "s": round(max(0.0, gs - st0), 3),
+            "e": round(max(0.20, ge - st0), 3),
+            "text": txt,
+        })
+    return scenes_meta
+
+
 def build_hyperframes_html(script: dict, timeline_scenes: list, total_dur: float, mode_key: str, has_local_fonts: bool) -> str:
     title_safe = html_lib.escape(core.sanitize_display_text(script.get("title") or "ธรรมใกล้ใจ"))
     is_montage = "MONTAGE" in str(mode_key or "").upper()
@@ -175,6 +201,24 @@ __FONT_FACES__
     .clip { position: absolute; inset: 0; overflow: hidden; }
     .scene-inner { position: absolute; inset: 0; opacity: 0; visibility: hidden; will-change: transform, opacity, clip-path, filter; }
     .shot-img { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; will-change: transform, filter; }
+    #paper-frame {
+      position: absolute; inset: 0; z-index: 9; pointer-events: none;
+      box-shadow: inset 0 0 0 10px rgba(249, 243, 232, 0.12), inset 0 0 70px rgba(24, 18, 12, 0.42);
+    }
+    #hero-quote-layer {
+      position: absolute; inset: 0; z-index: 24; pointer-events: none;
+      display: flex; align-items: center; justify-content: center; padding: 0 54px;
+    }
+    .hq-box {
+      position: absolute; max-width: 600px; text-align: center; opacity: 0; visibility: hidden;
+      padding: 20px 26px; border-radius: 18px; background: rgba(16, 14, 12, 0.46);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .hq-text {
+      font-size: 38px; line-height: 1.32; font-weight: 700; color: #fffaf0;
+      text-shadow: 0 4px 22px rgba(0, 0, 0, 0.85);
+    }
+    .hq-underline { display: block; width: 160px; height: 10px; margin: 12px auto 0; }
     #mood-grade {
       position: absolute; inset: 0; z-index: 5; pointer-events: none;
       mix-blend-mode: soft-light; opacity: 0.35;
@@ -267,6 +311,8 @@ __FONT_FACES__
       <div class="ot-main">__TITLE__</div>
       <div class="ot-line ot-line-bot"></div>
     </div>
+    <div id="paper-frame"></div>
+    <div id="hero-quote-layer"></div>
     <div id="cards-layer"></div>
     <div id="sub-layer"></div>
   </div>
@@ -313,7 +359,10 @@ __FONT_FACES__
       const scDur = sc.dur;
       const shots = sc.shots && sc.shots.length ? sc.shots : [];
       const nShots = Math.max(1, shots.length);
-      const shotDur = scDur / nShots;
+      const weights = nShots === 2 ? (scIdx % 2 === 0 ? [0.60, 0.40] : [0.40, 0.60])
+                    : nShots === 3 ? [0.44, 0.26, 0.30]
+                    : Array(nShots).fill(1 / nShots);
+      let accOffset = 0;
 
       tl.set("#mood-grade", { background: MOOD_BG[sc.mood] || MOOD_BG.calm }, scStart);
 
@@ -329,8 +378,10 @@ __FONT_FACES__
         clip.appendChild(inner);
         shotsLayer.appendChild(clip);
 
-        const sStart = scStart + shIdx * shotDur;
+        const shotDur = scDur * (weights[shIdx] || (1 / nShots));
+        const sStart = scStart + accOffset;
         const sEnd = sStart + shotDur;
+        accOffset += shotDur;
         const isFirstEver = (scIdx === 0 && shIdx === 0);
         const moveType = (globalShotCounter++) % 4;
         const transDur = DATA.is_montage ? 0.16 : 0.42;
@@ -417,6 +468,20 @@ __FONT_FACES__
         tl.to(card, { y: -12, autoAlpha: 0, duration: 0.35, ease: "power2.in" }, Math.max(scStart + 0.8, scStart + scDur - 0.38));
       }
 
+      const hqLayer = document.getElementById("hero-quote-layer");
+      if (sc.hero_quote && sc.hero_quote.trim() && hqLayer) {
+        const hq = document.createElement("div");
+        hq.className = "hq-box";
+        hq.innerHTML = `<div class="hq-text">${sc.hero_quote}</div><svg class="hq-underline" viewBox="0 0 160 10"><path d="M4 6 Q 80 1, 156 6" fill="none" stroke="#f0c878" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="160" stroke-dashoffset="160"/></svg>`;
+        hqLayer.appendChild(hq);
+        const pathEl = hq.querySelector("path");
+        const hqStart = scStart + Math.min(0.6, scDur * 0.15);
+        const hqEnd = Math.max(hqStart + 1.4, scStart + scDur - 0.45);
+        tl.fromTo(hq, { y: 26, scale: 0.94, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.55, ease: "power3.out" }, hqStart);
+        if (pathEl) tl.to(pathEl, { strokeDashoffset: 0, duration: 0.65, ease: "power2.out" }, hqStart + 0.18);
+        tl.to(hq, { y: -14, autoAlpha: 0, duration: 0.38, ease: "power2.in" }, hqEnd);
+      }
+
       const spkName = sc.speaker_name || "";
       (sc.subtitles || []).forEach((sub) => {
         const block = document.createElement("div");
@@ -497,7 +562,7 @@ def main():
         script = core.resolve_script_by_source({})
 
     resolved_mode = str(script.get("story_mode") or sm_key)
-    print(f"🎬 HyperFrames Cinema V6.0 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
+    print(f"🎬 HyperFrames Crayon V6.1 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
 
     scene_wavs = []
     scene_durs = []
@@ -540,6 +605,7 @@ def main():
                 "mood": str(sc.get("mood") or "calm").lower(),
                 "speaker": spk_key,
                 "speaker_name": spk_name,
+                "hero_quote": core.sanitize_display_text(sc.get("hero_quote") or "")[:36],
                 "caption_pop": core.sanitize_display_text(sc.get("caption_pop") or ""),
                 "bullet_card": [core.sanitize_display_text(b) for b in (sc.get("bullet_card") or []) if str(b).strip()],
                 "shots": rel_shots,
@@ -552,6 +618,7 @@ def main():
     for sc_m, st in zip(scene_meta_raw, starts):
         sc_m["start"] = round(st, 3)
 
+    scene_meta_raw = clamp_global_subtitles(scene_meta_raw)
     html_code = build_hyperframes_html(script, scene_meta_raw, total_dur, resolved_mode, has_local_fonts)
     (project_dir / "index.html").write_text(html_code, encoding="utf-8")
 
