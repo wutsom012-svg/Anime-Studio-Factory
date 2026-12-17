@@ -495,10 +495,10 @@ def mark_done_in_gas(gas_data: dict, script: dict):
 def resolve_duration_plan(mode_str: str):
     m = str(mode_str or "").upper()
     if "LONG" in m or "12M" in m or "15M" in m:
-        return "LONG_YT_12M", 7, 6   # 7 บท x 6 ซีน = 42 ซีน (~10-15 นาที)
+        return "LONG_YT_12M", 7, 6   # 7 บท x 6 ซีน = 42 ซีน (~10-16 นาที)
     if "MEDIUM" in m or "4M" in m:
-        return "MEDIUM_4M", 3, 6     # 3 บท x 6 ซีน = 18 ซีน (~3.5-5 นาที)
-    return "SHORT_90S", 1, 8         # 1 บท x 8 ซีน = 8 ซีน (~1.5 นาที)
+        return "MEDIUM_4M", 3, 6     # 3 บท x 6 ซีน = 18 ซีน (~3.5-6 นาที)
+    return "SHORT_90S", 1, 8         # 1 บท x 8 ซีน = 8 ซีน (~1.6 นาที)
 
 
 TON_CHAR_ANCHOR = (
@@ -688,10 +688,10 @@ def call_llm_for_script(full_prompt: str) -> dict:
     if not paid_keys:
         print("⚠️ คำเตือน: ไม่พบคีย์ Paid (DHARMA_LLM_KEY) — จะใช้ได้เฉพาะคีย์ฟรี", flush=True)
 
-    # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 5 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
-    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 300.0
-    free_models = [("gemini-4-hydrogen", 90), ("gemini-3.8-flash", 70)]
-    paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 70), ("gemini-flash-latest", 60)]
+    # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
+    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
+    free_models = [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120)]
+    paid_models = [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120), ("gemini-flash-latest", 90)]
 
     t_start = time.time()
     last_err = ""
@@ -706,7 +706,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
-                    print(f"⏱️ ครบโควต้าคีย์ฟรี 5 นาที ({elapsed:.0f} วิ) -> ตัดเข้าคีย์ Paid ตอนท้าย!", flush=True)
+                    print(f"⏱️ ครบโควต้าคีย์ฟรี 6 นาที ({elapsed:.0f} วิ) -> ตัดเข้าคีย์ Paid ตอนท้าย!", flush=True)
                     break
                 eff_timeout = max(20, min(req_timeout, int(remain)))
                 fi = _LLM_KEY_IDX % nf
@@ -714,7 +714,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
                 _LLM_KEY_IDX = (fi + 1) % nf
                 tag = f"Free#{fi+1}/{nf} R{rnd+1}"
                 try:
-                    print(f"⏳ [FREE {elapsed:.0f}/300s] {mdl} [{tag}] เขียนบท JSON... (timeout {eff_timeout}s)", flush=True)
+                    print(f"⏳ [FREE {elapsed:.0f}/{int(FREE_BUDGET_SEC)}s] {mdl} [{tag}] เขียนบท JSON... (timeout {eff_timeout}s)", flush=True)
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
                     r = requests.post(
                         url,
@@ -2497,7 +2497,7 @@ STORY_MODE_PRESETS = {
         "scenes_count": 7,
         "style_lock": "expressive modern Thai sitcom film still or lively anime office illustration, vibrant Bangkok office lighting, dynamic camera angles (wide office, god's-eye messy desk, over-the-shoulder monitor), no text, no watermark, vertical 9:16",
         "seeds": [
-            "ตอนที่ 1: ประชุมด่วนบ่ายสี่โมงครึ่งวันศุกร์ ของหัวหน้าสายเป๊ะที่พูดว่า 'ขอแค่ 5 นาที' แต่ลากยาวถึงทุ่มครึ่ง",
+            "ตอนที่ 1: ประชุมด่วนบ่ายสี่โมงครึ่งวันศุกร์ ของหัวหน้าสายเป๊ะที่พูดว่า 'ขอแค่ 6 นาที' แต่ลากยาวถึงทุ่มครึ่ง",
             "ตอนที่ 2: ศึกแย่งปลั๊กไฟและแอร์ 18 องศา กับเพื่อนร่วมงานสายขี้บ่นที่บ่นจะลาออกทุกวันแต่ไม่เคยออกสักที",
             "ตอนที่ 3: วันเงินเดือนออกในออฟฟิศ — ช่วงเช้าสั่งชานมแก้วละร้อยห้าสิบ ตกบ่ายชวนกันหารค่าข้าวกล่อง",
         ],
@@ -2516,8 +2516,8 @@ def _call_llm_raw_text(prompt: str) -> str:
     if not free_keys and not paid_keys:
         return ""
 
-    # V6.8: Pass 1 ให้เวลาคีย์ฟรีสูงสุด 300 วิ (5 นาที) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
-    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 300.0
+    # V6.8: Pass 1 ให้เวลาคีย์ฟรีสูงสุด 300 วิ (6 นาที) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
+    FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
     t_start = time.time()
     if free_keys:
         nf = len(free_keys)
@@ -2525,11 +2525,11 @@ def _call_llm_raw_text(prompt: str) -> str:
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-4-hydrogen", 90), ("gemini-3.8-flash", 70)]:
+            for mdl, req_timeout in [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
-                    print(f"⏱️ Pass1 ครบโควต้าฟรี 5 นาที ({elapsed:.0f} วิ) -> ตัดเข้าคีย์ Paid!", flush=True)
+                    print(f"⏱️ Pass1 ครบโควต้าฟรี 6 นาที ({elapsed:.0f} วิ) -> ตัดเข้าคีย์ Paid!", flush=True)
                     break
                 eff_timeout = max(20, min(req_timeout, int(remain)))
                 fi = _LLM_KEY_IDX % nf
@@ -2558,7 +2558,7 @@ def _call_llm_raw_text(prompt: str) -> str:
                 except Exception as e:
                     print(f"💥 [Pass 1 SYSTEM ERROR] {mdl} [{tag}] -> {str(e)[:80]}", flush=True)
 
-    for mdl, req_timeout in [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 70), ("gemini-flash-latest", 60)]:
+    for mdl, req_timeout in [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120), ("gemini-flash-latest", 90)]:
         for pk in paid_keys:
             tag = f"PAID ...{pk[-4:]}"
             try:
