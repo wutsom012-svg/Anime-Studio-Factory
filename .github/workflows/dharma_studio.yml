@@ -82,7 +82,7 @@ jobs:
 
         sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
 
-        pip install -q requests pillow numpy edge-tts google-genai
+        pip install pyyaml -q requests pillow numpy edge-tts google-genai
 
         mkdir -p _fonts
 

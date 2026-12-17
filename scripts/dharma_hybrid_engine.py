@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import base64
 import io
@@ -2298,31 +2299,128 @@ def _v73_apply_voice_and_style_overrides(script_data: dict) -> dict:
 # ====================================================================
 
 
-# === OFFICIAL UPSTREAM PROMPT & CINEMATOGRAPHY LOADER ===
+# === OFFICIAL UPSTREAM PROMPT & CINEMATOGRAPHY LOADER (V7.6 PRECISION) ===
+def _extract_md_sections(md_text: str, heading_prefixes: tuple[str, ...], max_per_sec: int = 900) -> str:
+    sections = []
+    cur_head = None
+    cur_buf = []
+    for ln in md_text.splitlines():
+        if ln.startswith(("# ", "## ", "### ")):
+            if cur_head and any(cur_head.startswith(p) for p in heading_prefixes):
+                body = "\n".join(cur_buf).strip()
+                if body:
+                    sections.append(f"{cur_head}\n{body[:max_per_sec]}")
+            cur_head = ln.strip()
+            cur_buf = []
+        else:
+            cur_buf.append(ln)
+    if cur_head and any(cur_head.startswith(p) for p in heading_prefixes):
+        body = "\n".join(cur_buf).strip()
+        if body:
+            sections.append(f"{cur_head}\n{body[:max_per_sec]}")
+    return "\n\n".join(sections)
+
+
+def _extract_rea_vocab_en(vocab_path: Path) -> str:
+    try:
+        src = vocab_path.read_text(encoding="utf-8", errors="ignore")
+        tree = ast.parse(src)
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name) and t.id == "PAIRS":
+                        pairs = ast.literal_eval(node.value)
+                        en_words = [en for _, en in pairs]
+                        return (
+                            "Controlled Camera Vocabulary (from rea-video/aspects/vocab.py — choose varied terms, never repeat same shot twice):\n"
+                            "- Shot Sizes: " + ", ".join(en_words[:6]) + "\n"
+                            "- Camera Angles: " + ", ".join(en_words[6:12]) + "\n"
+                            "- Camera Moves / Feel: " + ", ".join(en_words[12:])
+                        )
+    except Exception:
+        pass
+    return ""
+
+
+def _extract_rea_image_prompting(prompting_yaml_path: Path) -> str:
+    try:
+        import yaml as _yaml
+        data = _yaml.safe_load(prompting_yaml_path.read_text(encoding="utf-8", errors="ignore")) or {}
+        models = data.get("models") or {}
+        picked = []
+        for pref in ("flux", "seedream", "imagen", "nano", "gpt-image"):
+            for k, v in models.items():
+                if pref in k.lower() and isinstance(v, dict):
+                    parts = []
+                    for field in ("structure", "camera", "negatives", "pitfalls", "length"):
+                        val = v.get(field)
+                        if val:
+                            sval = "; ".join(str(x) for x in val[:3]) if isinstance(val, list) else str(val).strip()
+                            parts.append(f"{field}: {sval[:260]}")
+                    if parts:
+                        picked.append(f"[{k}] " + " | ".join(parts))
+                    if len(picked) >= 2:
+                        break
+            if len(picked) >= 2:
+                break
+        if picked:
+            return "=== UPSTREAM IMAGE MODEL PROMPTING GUIDE (rea-video/capabilities/prompting.yaml) ===\n" + "\n".join(picked)
+    except Exception:
+        pass
+    return ""
+
+
 def _load_upstream_director_pack(story_mode_key: str) -> tuple[str, str]:
     root = Path(__file__).resolve().parent.parent
     vendor = root / "vendor"
     director_chunks, camera_chunks = [], []
 
+    # 1) 62656456/ai-storyboard-director-v5.2 — ดึงเฉพาะ 6 หมวดทองคำ (ไม่ดึงรูปแบบเอาต์พุตมาชน JSON ของเรา)
     asd_md = vendor / "ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md"
     if asd_md.exists():
-        director_chunks.append("=== UPSTREAM DIRECTOR SPEC (ai-storyboard-director-v5.2) ===\n" + asd_md.read_text(encoding="utf-8", errors="ignore")[:2800].strip())
+        raw_asd = asd_md.read_text(encoding="utf-8", errors="ignore")
+        dir_core = _extract_md_sections(
+            raw_asd,
+            ("## 二、", "## 四、", "## 七、", "## 八、"),
+            max_per_sec=680,
+        )
+        if dir_core:
+            director_chunks.append("=== UPSTREAM DIRECTOR CRAFT (ai-storyboard-director-v5.2: Editing, Transitions, Vertical Short Pacing, 6 Iron Laws) ===\n" + dir_core)
 
-    rv_vocab = vendor / "rea-video/rea_video/aspects/vocab.py"
-    if rv_vocab.exists() and not story_mode_key.startswith("WALK_"):
-        camera_chunks.append("=== UPSTREAM CAMERA & LIGHTING VOCAB (rea-video) ===\n" + rv_vocab.read_text(encoding="utf-8", errors="ignore")[:2200].strip())
+        cam_core = _extract_md_sections(
+            raw_asd,
+            ("## 五、", "### 受控词表"),
+            max_per_sec=750,
+        )
+        if cam_core and not story_mode_key.startswith("WALK_"):
+            camera_chunks.append("=== UPSTREAM VISUAL EXPRESSION & CONTROLLED TERMS (ai-storyboard-director-v5.2) ===\n" + cam_core)
 
-    rv_prompting = vendor / "rea-video/rea_video/capabilities/prompting.yaml"
-    if rv_prompting.exists() and not story_mode_key.startswith("WALK_"):
-        camera_chunks.append("=== UPSTREAM PROMPTING RULES (rea-video) ===\n" + rv_prompting.read_text(encoding="utf-8", errors="ignore")[:2000].strip())
+    # 2) JuneYaooo/rea-video — คำศัพท์กล้องจาก vocab.py + กฎโมเดลภาพ FLUX จาก prompting.yaml
+    if not story_mode_key.startswith("WALK_"):
+        rv_vocab = vendor / "rea-video/rea_video/aspects/vocab.py"
+        if rv_vocab.exists():
+            vtxt = _extract_rea_vocab_en(rv_vocab)
+            if vtxt:
+                camera_chunks.append(vtxt)
 
+        rv_prompting = vendor / "rea-video/rea_video/capabilities/prompting.yaml"
+        if rv_prompting.exists():
+            ptxt = _extract_rea_image_prompting(rv_prompting)
+            if ptxt:
+                camera_chunks.append(ptxt)
+
+    # 3) imooooc/video-to-prompt — กฎเขียน prose มุมกล้องแบบ human director
     v2p_ts = vendor / "video-to-prompt/app/lib/prompt-template.ts"
     if v2p_ts.exists():
         ts_txt = v2p_ts.read_text(encoding="utf-8", errors="ignore")
         m_rules = re.search(r"Content rules:.*?Example for", ts_txt, re.DOTALL)
         if m_rules:
-            camera_chunks.append("=== UPSTREAM DIRECTOR PROSE RULES (video-to-prompt) ===\n" + m_rules.group(0).replace("Example for", "").strip())
+            camera_chunks.append(
+                "=== UPSTREAM DIRECTOR PROSE RULES (imooooc/video-to-prompt) ===\n"
+                + m_rules.group(0).replace("Example for", "").strip()
+            )
 
+    # 4) Blueprint จากคลิปตัวอย่างที่ดูดเก็บไว้ใน blueprints/ (ถ้าระบุ BLUEPRINT_FILE / BLUEPRINT_ID)
     bp_env = str(os.environ.get("BLUEPRINT_FILE", "") or os.environ.get("BLUEPRINT_ID", "")).strip()
     if bp_env:
         cand = root / "blueprints" / bp_env
@@ -2332,10 +2430,15 @@ def _load_upstream_director_pack(story_mode_key: str) -> tuple[str, str]:
                     cand = root / "blueprints" / f"{bp_env}{ext}"
                     break
         if cand.exists():
-            director_chunks.insert(0, f"=== REFERENCE VIDEO BLUEPRINT ({cand.name}) ===\n" + cand.read_text(encoding="utf-8", errors="ignore")[:3200].strip())
+            director_chunks.insert(
+                0,
+                f"=== REFERENCE VIDEO BLUEPRINT ({cand.name} — ล็อกจังหวะ/มุมกล้อง/สไตล์นี้ 100% แล้วเปลี่ยนเนื้อหาเป็นธรรมะของเรา) ===\n"
+                + cand.read_text(encoding="utf-8", errors="ignore")[:3200].strip(),
+            )
+            print(f"🧬 [Upstream Blueprint] โหลดสูตรจาก {cand.name} สำเร็จ!", flush=True)
 
     return "\n\n".join(director_chunks), "\n\n".join(camera_chunks)
-# ========================================================
+# =========================================================================
 
 STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
