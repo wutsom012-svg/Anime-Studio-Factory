@@ -34,6 +34,7 @@ def _load_character_png_map_json() -> str:
 
 def _gatekeep_cast_before_render(script_data: dict, mode_key: str) -> None:
     """ถ้าเป็นตัวละครเดิมที่มีครบ -> รันต่อปกติ | ถ้ามีตัวละครใหม่ -> ส่งลงชีต + แจ้ง Telegram แล้วหยุดรอ"""
+    import os, re, sys
     mode_u = str(mode_key or "").upper()
     if not (mode_u.startswith("WALK_") or "JONG" in mode_u):
         return
@@ -894,7 +895,7 @@ def main():
 
     resolved_mode = str(script.get("story_mode") or sm_key)
     print(f"🎬 HyperFrames Cinema V6.2 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
-    _gatekeep_cast_before_render(script, story_mode_key)
+    _gatekeep_cast_before_render(script, script.get("story_mode") or script.get("mode") or os.environ.get("STORY_MODE", ""))
 
     scene_wavs = []
     scene_durs = []
