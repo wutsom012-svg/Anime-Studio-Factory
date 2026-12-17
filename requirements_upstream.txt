@@ -1,0 +1,4 @@
+# Official upstream packages
+google-genai
+scenedetect[opencv]
+faster-whisper
