@@ -2,14 +2,31 @@ name: 🎬 Dharma Studio (V7.3 -> Thai Sheet Control + Drive MP4 + Telegram)
 on:
   workflow_dispatch:
     inputs:
-      story_mode:
-        description: 🎬 1. แนวคลิป
+      script_source:
+        description: แหล่งที่มาของบท (SHEET = ดึงจากชีต/ปฏิทิน | RANDOM = สุ่ม)
         type: choice
-        default: 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
+        required: false
+        default: SHEET
         options:
-        - 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
-        - HOOK_TRIPITAKA
+        - SHEET
+        - RANDOM
+        - RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)
+        - SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)
+        - SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)
+      story_mode:
+        description: โหมดการเล่าเรื่อง
+        type: choice
+        required: false
+        default: AUTO_RANDOM
+        options:
+        - AUTO_RANDOM
         - TRIPITAKA_SERIES
+        - HOOK_TRIPITAKA
+        - WALK_TON_FRIEND
+        - WALK_NEN_DHARMA
+        - SURREAL_DHARMA_ART
+        - CLASSIC_STORY_PREMIUM
+        - 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
         - 'WALK_NEN_DHARMA (ใหม่ 2.5D: เณรน้อยกับพี่ธรรมเดินคุยธรรมะ/พระสูตร)'
         - 'WALK_TON_FRIEND (ใหม่ 2.5D: ต้นกับเพื่อนเดินคุยกัน)'
         - 'CLASSIC_STORY_PREMIUM (แนะนำ: เรื่องสนุก+การ์ด 4 ข้อ ภาพยนตร์ไร้สติกเกอร์)'
@@ -20,15 +37,19 @@ on:
         - 4_RAPID_FRAME_MONTAGE (เฟรมรัวๆ 5 ภาพ/ซีน สตอรี่บอร์ด)
         - 5_OFFICE_CHAOS_SERIES (ซีรีส์ ออฟฟิศป่วนใจ)
         - CLASSIC_25D (โหมดเดิม ต้น+เพื่อน สติกเกอร์ขยับปาก)
-      script_source:
-        description: 📝 2. แหล่งเนื้อเรื่อง
+      execution_stage:
+        description: ขั้นตอนการทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
         type: choice
-        default: RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)
+        required: false
+        default: FULL_VIDEO
         options:
-        - SHEET
-        - RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)
-        - SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)
-        - SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)
+        - FULL_VIDEO
+        - SCRIPT_ONLY_REVIEW
+      ep_query:
+        description: รหัสตอนเฉพาะ (เช่น 2570-01-01 หรือว่างไว้เพื่อดึงตอนถัดไป)
+        type: string
+        required: false
+        default: ''
       ep_code:
         description: 📌 3. รหัสตอน หรือพิมพ์ไอเดียเอง (ถ้าสุ่มไม่ต้องแก้)
         required: false
@@ -40,18 +61,6 @@ on:
         options:
         - 'HYPERFRAMES_GSAP (ใหม่: HTML5 + GSAP ภาพยนตร์ + เสียงบรรยากาศ)'
         - 'FAST_PIL (เดิม: เรนเดอร์ไว + รองรับสติกเกอร์ขยับปาก 2.5D)'
-      execution_stage:
-        description: ขั้นตอน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เจนบทลงชีตให้ผู้รู้รีเช็กก่อน)
-        type: choice
-        required: false
-        default: FULL_VIDEO
-        options:
-        - FULL_VIDEO
-        - SCRIPT_ONLY_REVIEW
-      ep_query:
-        description: รหัสตอนเฉพาะ (เช่น 2570-01-01 หรือว่างไว้เพื่อดึงตอนถัดไป)
-        required: false
-        default: ''
 jobs:
   render-dharma:
     runs-on: ubuntu-latest
@@ -195,5 +204,6 @@ jobs:
       EP_QUERY: ${{ github.event.inputs.ep_query || '' }}
       EXECUTION_STAGE: ${{ github.event.inputs.execution_stage || 'FULL_VIDEO' }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+      STORY_MODE: ${{ github.event.inputs.story_mode || 'AUTO_RANDOM' }}
 permissions:
   contents: write
