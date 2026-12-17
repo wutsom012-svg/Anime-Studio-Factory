@@ -2230,7 +2230,7 @@ STORY_MODE_PRESETS = {
         "shots_per_scene": 1,
         "scenes_count": 7,
         "allow_bullet_card": True,
-        "style_lock": "2D hand-drawn pastel and watercolor Thai temple pathway and peaceful garden background, warm golden morning light, Bodhi tree and soft clouds, Studio Ghibli serene mood, clean uncluttered lower third for walking characters, NO people, NO monks, no text, vertical 9:16",
+        "style_lock": "2D hand-drawn pastel and watercolor Thai temple pathway and peaceful garden background, warm golden morning light, Bodhi tree and soft clouds, Studio Ghibli serene mood, completely empty deserted pathway, vacant peaceful scenery, pure uninhabited background art, clean open foreground road, no text, vertical 9:16",
         "seeds": [
             "เณรน้อยเดินตามพี่ธรรมในลานวัดตอนเช้า: เณรถามว่าทำไมคนเราถึงชอบเก็บเรื่องเมื่อวานมาทุกข์วันนี้ -> พี่ธรรมยกอุปมาพระสูตรเรื่องลูกศรสองดอก",
             "เณรน้อยกับพี่ธรรมเดินริมสระบัว: เณรสงสัยเรื่องความโกรธที่คุมไม่อยู่ -> พี่ธรรมเล่าเรื่องการถือถ่านไฟแดงด้วยภาษาง่ายๆ อบอุ่น",
@@ -2250,7 +2250,7 @@ STORY_MODE_PRESETS = {
         "shots_per_scene": 1,
         "scenes_count": 7,
         "allow_bullet_card": True,
-        "style_lock": "2D hand-drawn pastel and watercolor anime side-view street/park/cafe walkway background, Studio Ghibli warm afternoon light, wide horizontal panoramic feel, clean uncluttered lower third for walking characters, NO people, NO characters, no text, vertical 9:16",
+        "style_lock": "2D hand-drawn pastel and watercolor anime side-view street/park/cafe walkway background, Studio Ghibli warm afternoon light, wide horizontal panoramic feel, completely empty deserted street walkway, vacant cozy neighborhood scenery, pure uninhabited background art, clean open foreground road, no text, vertical 9:16",
         "seeds": [
             "เดินกลับบ้านหลังเลิกงาน: เพื่อนถามต้นว่าทำไมช่วงนี้ดูเงียบๆ -> ต้นเล่าเรื่องความกดดันที่ต้องเก่งตลอดเวลา -> 3 ข้อคิดวางใจ",
             "เดินเล่นสวนสาธารณะตอนเย็น: เพื่อนบ่นเรื่องเปรียบเทียบชีวิตกับคนอื่นในโซเชียล -> ต้นชวนมองจังหวะชีวิตตัวเอง",
@@ -2479,7 +2479,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         "1. ห้ามเปิดคลิปด้วยฮุคคลิกเบตปลอมๆ และห้ามบรรยายสิ่งที่ตาเห็นอยู่แล้วแบบทื่อๆ\n"
         "2. โครงเรื่องต้องสมบูรณ์ครบ 3 จังหวะ (เปิดฉากสนุก/อิน -> ไต่ระดับอารมณ์ -> ปิดท้ายคม ลึก และจบจริง ห้ามจบห้วน)\n"
         f"{card_rule_p1}"
-        "4. กฎงานภาพแบบยืดหยุ่น: คุมสไตล์ภาพเดียวกันทั้งคลิป (ภาพประกอบบทบรรยาย/อารมณ์/พระสงฆ์/คนเศร้า เจนหน้าคนได้เต็มที่ ส่วนตัวละครหลักที่โผล่ซ้ำหลายซีนให้เน้นมุมข้าง/มุมหลัง/มือ/แสงเงาเพื่อกันหน้าเพี้ยน)\n"
+        + ("4. กฎงานภาพโหมดเดิน (WALK): ทุกช็อตต้องบรรยายเฉพาะ ทิวทัศน์/ทางเดิน/ต้นไม้/ตึก/แสงแดด ที่ว่างเปล่าไร้ผู้คน 100% ห้ามบรรยายคน มือ หรือการเดินในพรอมพ์ภาพเด็ดขาด\n" if story_mode_key.startswith("WALK_") else "4. กฎงานภาพแบบยืดหยุ่น: คุมสไตล์ภาพเดียวกันทั้งคลิป (ภาพประกอบบทบรรยาย/อารมณ์/พระสงฆ์/คนเศร้า เจนหน้าคนได้เต็มที่ ส่วนตัวละครหลักที่โผล่ซ้ำหลายซีนให้เน้นมุมข้าง/มุมหลัง/มือ/แสงเงาเพื่อกันหน้าเพี้ยน)\n") +
         f"5. วางแผน {scenes_n} ซีน ซีนละ {shots_n} ช็อตที่ต่อเรื่องกันอย่างละมุน\n\n"
         "เขียนร่างบทภาพยนตร์ภาษาไทยพูดจริง + ลำดับช็อตออกมาให้ดีที่สุด:"
     )
@@ -2494,7 +2494,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         f"จำนวนซีน: {scenes_n} ซีน | จำนวนช็อตต่อซีน (shots): {shots_n} ช็อตภาษาอังกฤษต่อทุกซีน\n\n"
         f"บทต้นฉบับ:\n{source_material}\n\n"
         "กฎจัดรูป JSON:\n"
-        "1. คงภาษาพูดธรรมชาติและความคมไว้ครบ ใส่ [pause] คั่นทุก 18-32 ตัวอักษร ห้ามใส่ HTML หรือ *\n"
+        + ("1. คงภาษาพูดคุยธรรมชาติ จังหวะไวและมีชีวิตชีวา ใส่ [pause] เฉพาะจังหวะจบประโยคยาวๆ (ทุก 45-65 ตัวอักษร) ห้ามเว้นถี่เกินไปจนเสียงเนือย ห้ามใส่ HTML หรือ *\n" if story_mode_key.startswith("WALK_") else "1. คงภาษาพูดธรรมชาติและความคมไว้ครบ ใส่ [pause] คั่นทุก 24-38 ตัวอักษร ห้ามใส่ HTML หรือ *\n") +
         "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'friend' (เพื่อนใช้ voice_preset='friend_excited'), 'ton' (ต้นใช้ voice_preset='ton_smug'), 'narrator' (ผู้เล่าใช้ 'narrator_warm') ห้ามปนบท 2 คนในซีนเดียว\n"
         "3. เลือกซีนพีก 1-2 ซีนใส่ช่อง hero_quote (ประโยคเด็ดสั้นๆ ไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
         f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"

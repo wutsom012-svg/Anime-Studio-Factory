@@ -279,7 +279,7 @@ __FONT_FACES__
       align-items: flex-end; justify-content: center; gap: 38px;
     }
     .walk-actor { width: 175px; height: 255px; transform-origin: center bottom; }
-    .walk-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 10px 16px rgba(0,0,0,0.35)); }
+    .walk-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 4px #ffffff) drop-shadow(0 0 2px #ffffff) drop-shadow(0 12px 18px rgba(0,0,0,0.32)); }
 
     /* Layer 4.6: Surreal Dharma Art (Letterbox + Double Exposure) */
     body.surreal-mode { background: #000000 !important; }
@@ -437,16 +437,52 @@ __FONT_FACES__
     const walkStage = document.getElementById("walk-stage");
     let leftActor = null, rightActor = null;
     function makeWalkCharSvg(kind) {
-      if (kind === "nen") {
-        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="34" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="12" height="44" rx="6" fill="#d9822b" stroke="#4a2c11" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="12" height="44" rx="6" fill="#c46f1d" stroke="#4a2c11" stroke-width="2.5"/></g><path d="M58 118 Q90 106 122 118 L130 204 Q90 212 50 204 Z" fill="#e68a2e" stroke="#4a2c11" stroke-width="3"/><path d="M62 122 L120 172 L116 204 L54 198 Z" fill="#d4761c" opacity="0.65"/><circle cx="90" cy="76" r="34" fill="#ffe2c2" stroke="#4a2c11" stroke-width="3"/><g class="eyes"><circle cx="78" cy="74" r="3.6" fill="#2c1d11"/><circle cx="102" cy="74" r="3.6" fill="#2c1d11"/></g><circle cx="71" cy="82" r="4.5" fill="#f5a29c" opacity="0.55"/><circle cx="109" cy="82" r="4.5" fill="#f5a29c" opacity="0.55"/><ellipse class="mouth" cx="90" cy="90" rx="6" ry="2.6" fill="#8c3b2b"/></g></svg>`;
-      }
-      if (kind === "dharma") {
-        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="38" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="46" rx="6" fill="#46576b" stroke="#222a33" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="46" rx="6" fill="#374657" stroke="#222a33" stroke-width="2.5"/></g><path d="M54 114 Q90 102 126 114 L132 200 Q90 208 48 200 Z" fill="#f7f1e3" stroke="#3c342b" stroke-width="3"/><path d="M84 114 L96 114 L96 200 L84 200 Z" fill="#e5d7be"/><circle cx="90" cy="68" r="33" fill="#ffdfc0" stroke="#3c342b" stroke-width="3"/><path d="M56 64 Q60 32 90 32 Q120 32 124 64 Q108 50 90 50 Q72 50 56 64 Z" fill="#3a3028"/><g class="eyes"><circle cx="79" cy="68" r="3.4" fill="#2c1d11"/><circle cx="101" cy="68" r="3.4" fill="#2c1d11"/></g><ellipse class="mouth" cx="90" cy="83" rx="6" ry="2.4" fill="#8c3b2b"/></g></svg>`;
-      }
-      if (kind === "friend") {
-        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="36" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="45" rx="6" fill="#3c4b64" stroke="#1f2736" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="45" rx="6" fill="#2e3a4f" stroke="#1f2736" stroke-width="2.5"/></g><path d="M54 116 Q90 104 126 116 L132 198 Q90 206 48 198 Z" fill="#e89958" stroke="#3c2614" stroke-width="3"/><circle cx="90" cy="70" r="34" fill="#ffe1c4" stroke="#3c2614" stroke-width="3"/><path d="M55 66 Q58 28 92 30 Q124 32 126 66 Q110 48 90 50 Q70 50 55 66 Z" fill="#2d2622"/><g class="eyes"><circle cx="79" cy="70" r="3.6" fill="#221a16"/><circle cx="101" cy="70" r="3.6" fill="#221a16"/></g><ellipse class="mouth" cx="90" cy="85" rx="6.5" ry="2.8" fill="#8c3b2b"/></g></svg>`;
-      }
-      return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="36" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="45" rx="6" fill="#354252" stroke="#1b222b" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="45" rx="6" fill="#283240" stroke="#1b222b" stroke-width="2.5"/></g><path d="M54 116 Q90 104 126 116 L132 198 Q90 206 48 198 Z" fill="#5e879c" stroke="#1e2d36" stroke-width="3"/><circle cx="90" cy="70" r="34" fill="#ffe0c2" stroke="#1e2d36" stroke-width="3"/><path d="M54 64 Q60 30 90 30 Q120 30 126 64 Q108 46 90 48 Q72 48 54 64 Z" fill="#262428"/><g class="eyes"><circle cx="79" cy="70" r="3.5" fill="#1e1b20"/><circle cx="101" cy="70" r="3.5" fill="#1e1b20"/></g><ellipse class="mouth" cx="90" cy="85" rx="6" ry="2.5" fill="#8c3b2b"/></g></svg>`;
+      const cfg = {
+        nen:    { shirt: "#ee8f34", accent: "#d6721a", pants: "#cf6c16", hair: "none",    stroke: "#4a2c18", skin: "#ffe4c8" },
+        dharma: { shirt: "#f8f2e6", accent: "#e5d7be", pants: "#5b6d82", hair: "#3d332c", stroke: "#3a3028", skin: "#ffe0c2" },
+        friend: { shirt: "#f29d5b", accent: "#dc7e3a", pants: "#4b5e7a", hair: "#332924", stroke: "#38261a", skin: "#ffe3c6" },
+        ton:    { shirt: "#6b9ab0", accent: "#507d94", pants: "#3f4f63", hair: "#2b282e", stroke: "#23303a", skin: "#ffe1c4" },
+      }[kind] || { shirt: "#6b9ab0", accent: "#507d94", pants: "#3f4f63", hair: "#2b282e", stroke: "#23303a", skin: "#ffe1c4" };
+
+      const hairSvg = cfg.hair === "none"
+        ? `<path d="M74 44 Q86 38 96 42" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" opacity="0.65"/>`
+        : `<path d="M48 76 C46 34, 134 34, 132 76 C122 58, 108 56, 90 57 C72 58, 58 58, 48 76 Z" fill="${cfg.hair}" stroke="${cfg.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
+           <path d="M68 42 Q82 36 96 40" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.28"/>`;
+
+      const robeAccent = kind === "nen"
+        ? `<path d="M56 130 Q90 154 124 140 L122 196 Q90 208 58 196 Z" fill="${cfg.accent}" opacity="0.72"/>`
+        : `<path d="M76 124 Q90 134 104 124" fill="none" stroke="${cfg.accent}" stroke-width="4" stroke-linecap="round"/>`;
+
+      return `<svg viewBox="0 0 180 260" class="walk-svg">
+        <ellipse cx="90" cy="244" rx="38" ry="9" fill="rgba(0,0,0,0.22)"/>
+        <g class="actor-bob">
+          <g class="leg-l" style="transform-origin:74px 194px">
+            <path d="M66 192 C64 214, 66 228, 74 234 C82 238, 86 232, 84 216 L82 192 Z" fill="${cfg.pants}" stroke="${cfg.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
+          </g>
+          <g class="leg-r" style="transform-origin:106px 194px">
+            <path d="M98 192 L96 216 C94 232, 98 238, 106 234 C114 228, 116 214, 114 192 Z" fill="${cfg.pants}" stroke="${cfg.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
+          </g>
+          <g class="arm-l" style="transform-origin:56px 136px">
+            <path d="M58 134 C42 144, 38 166, 46 178 C52 184, 60 178, 62 164 Z" fill="${cfg.shirt}" stroke="${cfg.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
+          </g>
+          <g class="arm-r" style="transform-origin:124px 136px">
+            <path d="M122 134 C138 144, 142 166, 134 178 C128 184, 120 178, 118 164 Z" fill="${cfg.shirt}" stroke="${cfg.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
+          </g>
+          <path d="M56 130 C56 112, 124 112, 124 130 C130 156, 130 184, 122 198 C108 208, 72 208, 58 198 C50 184, 50 156, 56 130 Z" fill="${cfg.shirt}" stroke="${cfg.stroke}" stroke-width="3.5" stroke-linejoin="round"/>
+          ${robeAccent}
+          <ellipse cx="90" cy="80" rx="43" ry="40" fill="${cfg.skin}" stroke="${cfg.stroke}" stroke-width="3.5"/>
+          <circle cx="47" cy="84" r="7" fill="${cfg.skin}" stroke="${cfg.stroke}" stroke-width="3"/>
+          <circle cx="133" cy="84" r="7" fill="${cfg.skin}" stroke="${cfg.stroke}" stroke-width="3"/>
+          ${hairSvg}
+          <g class="eyes">
+            <circle cx="74" cy="82" r="5.2" fill="#2b1e16"/><circle cx="72.4" cy="80.2" r="1.9" fill="#ffffff"/>
+            <circle cx="106" cy="82" r="5.2" fill="#2b1e16"/><circle cx="104.4" cy="80.2" r="1.9" fill="#ffffff"/>
+          </g>
+          <ellipse cx="63" cy="92" rx="6.5" ry="3.8" fill="#f79ca0" opacity="0.58"/>
+          <ellipse cx="117" cy="92" rx="6.5" ry="3.8" fill="#f79ca0" opacity="0.58"/>
+          <ellipse class="mouth" cx="90" cy="97" rx="6.5" ry="2.8" fill="#9c4238"/>
+        </g>
+      </svg>`;
     }
 
     if (isWalkMode && walkStage) {
@@ -466,6 +502,8 @@ __FONT_FACES__
         const bob = act.querySelector(".actor-bob");
         const ll = act.querySelector(".leg-l");
         const lr = act.querySelector(".leg-r");
+        const al = act.querySelector(".arm-l");
+        const ar = act.querySelector(".arm-r");
         const phase = ai * 0.25;
         for (let s = 0; s < steps; s++) {
           const st = s * stepDur + phase;
@@ -474,6 +512,8 @@ __FONT_FACES__
           tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
           tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
           tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
+          if (al) tl.to(al, { rotation: (s % 2 === 0 ? -16 : 16), duration: stepDur, ease: "sine.inOut" }, st);
+          if (ar) tl.to(ar, { rotation: (s % 2 === 0 ? 16 : -16), duration: stepDur, ease: "sine.inOut" }, st);
         }
       });
     }
