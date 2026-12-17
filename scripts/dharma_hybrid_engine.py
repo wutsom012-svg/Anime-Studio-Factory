@@ -2182,6 +2182,67 @@ CRAYON_STYLE_BIBLE = (
 )
 
 STORY_MODE_PRESETS = {
+    "SURREAL_DHARMA_ART": {
+        "name": "Surreal Dharma Art (กรอบ Letterbox ดำ + ซ้อนภาพ Double Exposure + ซับขาวคลีน)",
+        "shots_per_scene": 1,
+        "scenes_count": 6,
+        "allow_bullet_card": False,
+        "style_lock": "ethereal surreal fine art photography, poetic double exposure aesthetic, deep indigo and warm golden light on pure dark background, blooming lotus petals, drifting dreamy clouds, glowing golden dust, serene contemplative indie art film mood, NO modern people, no text, no watermark, horizontal 16:9 composition",
+        "seeds": [
+            "ความไม่เที่ยงของทุกสรรพสิ่ง (อนิจจัง): ดอกไม้ที่เบ่งบานเต็มที่ในยามเช้า ย่อมร่วงโรยคืนสู่ดินในยามเย็น ไม่มีสิ่งใดให้ยึดมั่นถือมั่น",
+            "ความสงบที่แท้จริงไม่ได้เกิดจากการหนีโลก แต่เกิดจากการเห็นใจตัวเองที่กำลังกระเพื่อม แล้วปล่อยให้มันนิ่งลงเองดุจผิวน้ำใส",
+            "ลมหายใจเข้าคือการเริ่มต้นใหม่ ลมหายใจออกคือการวางอดีตลงอย่างอ่อนโยน ชีวิตมีอยู่จริงเพียงชั่วขณะนี้เท่านั้น",
+            "แอปเปิ้ลสีแดงสดที่ค่อยๆ เปลี่ยนสีตามกาลเวลา: สิ่งที่เรารักและหวงแหนที่สุด ล้วนกำลังสอนบทเรียนเรื่องการปล่อยวางให้เราอยู่เงียบๆ",
+        ],
+        "director_brief": (
+            "เขียนบทธรรมะ/กวีนิพนธ์สั้นๆ ที่ภาษาสละสลวย ลึกซึ้ง สงบ และมีศิลปะ (ห้ามเขียนสไตล์โค้ชชีวิต ห้ามพูดคำคลิกเบต ห้ามใส่ bullet_card):\n"
+            "- ใช้เสียง speaker='narrator', voice_preset='narrator_warm' คนเดียวตลอดทั้งเรื่อง พูดช้า ชัด นุ่มลึก มีจังหวะเว้นหายใจ [pause] ทุก 15-25 ตัวอักษร\n"
+            "- ความยาวรวมประมาณ 55-70 วินาที (6 ซีน) จบด้วยประโยคธรรมะสั้นๆ ที่ทิ้งความนิ่งสงบไว้ในใจ\n"
+            "- งานภาพ 1 ช็อต/ซีน:\n"
+            "  * ซีน 1 (Centerpiece หลัก): ต้องเป็นภาพวัตถุศิลปะเดี่ยวๆ บนพื้นหลังสีดำสนิท (เช่น 'serene blue-tinted stone Buddha head sculpture centered on pure black background, delicate glowing butterfly resting near the cheek, surreal fine art') เพื่อให้ระบบตรึงไว้เป็นเลเยอร์ซ้อน Double Exposure\n"
+            "  * ซีน 2-6 (เลเยอร์ซ้อน): เป็นภาพดอกไม้บาน-ร่วง, ก้อนเมฆเคลื่อนผ่านแสงอาทิตย์, ผิวน้ำสะท้อนแสงดาว, หรือกลีบดอกไม้ปลิวบนพื้นหลังเข้ม เพื่อให้ซ้อนทะลุวัตถุหลักได้อย่างงดงาม"
+        ),
+    },
+    "WALK_NEN_DHARMA": {
+        "name": "Walk & Talk 2.5D: เณรน้อยกับพี่ธรรมเดินคุยธรรมะ (พระสูตร + ข้อคิดอบอุ่น)",
+        "shots_per_scene": 1,
+        "scenes_count": 7,
+        "allow_bullet_card": True,
+        "style_lock": "2D hand-drawn pastel and watercolor Thai temple pathway and peaceful garden background, warm golden morning light, Bodhi tree and soft clouds, Studio Ghibli serene mood, clean uncluttered lower third for walking characters, NO people, NO monks, no text, vertical 9:16",
+        "seeds": [
+            "เณรน้อยเดินตามพี่ธรรมในลานวัดตอนเช้า: เณรถามว่าทำไมคนเราถึงชอบเก็บเรื่องเมื่อวานมาทุกข์วันนี้ -> พี่ธรรมยกอุปมาพระสูตรเรื่องลูกศรสองดอก",
+            "เณรน้อยกับพี่ธรรมเดินริมสระบัว: เณรสงสัยเรื่องความโกรธที่คุมไม่อยู่ -> พี่ธรรมเล่าเรื่องการถือถ่านไฟแดงด้วยภาษาง่ายๆ อบอุ่น",
+            "เณรน้อยกับพี่ธรรมเดินใต้ต้นโพธิ์ยามเย็น: เณรถามว่าความสุขที่แท้จริงต้องรอให้รวยก่อนไหม -> พี่ธรรมชี้ให้ดูความสงบตรงหน้า",
+        ],
+        "director_brief": (
+            "เขียนบทสไตล์ 'Walk-and-Talk 2.5D' เณรน้อยเดินคุยธรรมะกับพี่ธรรมในลานวัด/ธรรมชาติ:\n"
+            "- เณรน้อย (speaker='friend', speaker_name='เณรน้อย', voice_preset='friend_excited') ช่างสงสัย ถามคำถามตรงใจคนยุคใหม่ ฟังแล้วน่ารัก\n"
+            "- พี่ธรรม (speaker='ton', speaker_name='พี่ธรรม', voice_preset='narrator_warm') ตอบด้วยน้ำเสียงอบอุ่น ใจดี ยกพระสูตรหรือนิทานธรรมะมาอธิบายให้เข้าใจง่าย ไม่เทศน์น่าเบื่อ\n"
+            "- ซีน 6: ใส่ bullet_card 3-4 ข้อสรุปธรรมะสั้นๆ + caption_pop\n"
+            "- ซีน 7: ปิดท้ายอบอุ่นใจ จบสมบูรณ์\n"
+            "- งานภาพ 1 ช็อต/ซีน เป็นฉากหลัง 2D วาดมือลานวัด/สวน/ริมน้ำ ห้ามมีคนหรือพระในฉากหลัง"
+        ),
+    },
+    "WALK_TON_FRIEND": {
+        "name": "Walk & Talk 2.5D: ต้นกับเพื่อนเดินคุยกัน (ชีวิตการทำงาน + ข้อคิด)",
+        "shots_per_scene": 1,
+        "scenes_count": 7,
+        "allow_bullet_card": True,
+        "style_lock": "2D hand-drawn pastel and watercolor anime side-view street/park/cafe walkway background, Studio Ghibli warm afternoon light, wide horizontal panoramic feel, clean uncluttered lower third for walking characters, NO people, NO characters, no text, vertical 9:16",
+        "seeds": [
+            "เดินกลับบ้านหลังเลิกงาน: เพื่อนถามต้นว่าทำไมช่วงนี้ดูเงียบๆ -> ต้นเล่าเรื่องความกดดันที่ต้องเก่งตลอดเวลา -> 3 ข้อคิดวางใจ",
+            "เดินเล่นสวนสาธารณะตอนเย็น: เพื่อนบ่นเรื่องเปรียบเทียบชีวิตกับคนอื่นในโซเชียล -> ต้นชวนมองจังหวะชีวิตตัวเอง",
+            "เดินไปซื้อกาแฟตอนเช้า: เพื่อนหัวร้อนเพราะโดนคนในที่ทำงานแซะ -> ต้นช่วยเบรกอารมณ์ด้วยมุมมองง่ายๆ ที่ฟังแล้วหายโกรธ",
+        ],
+        "director_brief": (
+            "เขียนบทสไตล์ 'Walk-and-Talk 2.5D' ต้นกับเพื่อนเดินคุยกันไปเรื่อยๆ กลางทาง:\n"
+            "- ซีน 1-2: เพื่อน (speaker='friend', speaker_name='เพื่อน', voice_preset='friend_excited') กับ ต้น (speaker='ton', speaker_name='ต้น', voice_preset='ton_smug') เดินคุยโต้ตอบกันสนุกๆ ภาษาคนไทยจริง\n"
+            "- ซีน 3-5: สลับกันคุยไต่ระดับเข้าสู่แก่นเรื่อง (ห้ามปน 2 คนในซีนเดียวกัน)\n"
+            "- ซีน 6: ซีนสรุปข้อคิด 3-4 ข้อสั้นๆ ใส่ใน bullet_card + ตั้ง caption_pop เป็นหัวข้อ\n"
+            "- ซีน 7: ปิดท้ายอุ่นๆ จบสมบูรณ์\n"
+            "- งานภาพ 1 ช็อต/ซีน เป็นฉากหลัง 2D วาดมือสไตล์อนิเมะพาสเทล ห้ามมีคนในฉากหลัง"
+        ),
+    },
     "CLASSIC_STORY_PREMIUM": {
         "name": "Classic Story Premium (เพื่อนคุยกับต้น + เรื่องเล่าไต่ระดับ + การ์ดสรุป 4 ข้อ ไร้สติกเกอร์)",
         "shots_per_scene": 2,
@@ -2448,6 +2509,12 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
 def _parse_story_mode_key(raw_mode: str) -> str:
     u = str(raw_mode or "CLASSIC_STORY_PREMIUM").upper()
+    if "SURREAL" in u:
+        return "SURREAL_DHARMA_ART"
+    if "WALK_NEN" in u or "NEN_DHARMA" in u:
+        return "WALK_NEN_DHARMA"
+    if "WALK_TON" in u or "WALK_AND_TALK" in u:
+        return "WALK_TON_FRIEND"
     if "CLASSIC_STORY_PREMIUM" in u or "PREMIUM" in u:
         return "CLASSIC_STORY_PREMIUM"
     if "LEGACY" in u or "CLASSIC_25D" in u:

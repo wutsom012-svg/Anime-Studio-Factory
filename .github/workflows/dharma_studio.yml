@@ -1,4 +1,4 @@
-name: 🎬 Dharma Studio (Unified V6.2 -> Telegram)
+name: 🎬 Dharma Studio (Unified V6.4 -> Telegram)
 
 on:
   workflow_dispatch:
@@ -6,8 +6,11 @@ on:
       story_mode:
         description: '🎬 1. แนวคลิป'
         type: choice
-        default: 'CLASSIC_STORY_PREMIUM (แนะนำ: เรื่องสนุก+การ์ด 4 ข้อ ภาพยนตร์ไร้สติกเกอร์)'
+        default: 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
         options:
+          - 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
+          - 'WALK_NEN_DHARMA (ใหม่ 2.5D: เณรน้อยกับพี่ธรรมเดินคุยธรรมะ/พระสูตร)'
+          - 'WALK_TON_FRIEND (ใหม่ 2.5D: ต้นกับเพื่อนเดินคุยกัน)'
           - 'CLASSIC_STORY_PREMIUM (แนะนำ: เรื่องสนุก+การ์ด 4 ข้อ ภาพยนตร์ไร้สติกเกอร์)'
           - 'AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)'
           - '1_ESSAY_STILL_LIFE (Video Essay สิ่งของ/แสงเงา ไร้หน้าคน)'
@@ -70,7 +73,6 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install chromium --with-deps
-          npm install -g hyperframes || true
 
       - name: Render via HyperFrames Cinema (HTML5 + GSAP)
         if: startsWith(inputs.render_engine, 'HYPERFRAMES')

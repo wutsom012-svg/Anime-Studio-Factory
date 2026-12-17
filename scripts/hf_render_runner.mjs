@@ -21,7 +21,7 @@ if (!fs.existsSync(META_PATH)) {
 const meta = JSON.parse(fs.readFileSync(META_PATH, "utf-8"));
 const WIDTH = Number(meta.width || 720);
 const HEIGHT = Number(meta.height || 1280);
-const FPS = Number(meta.fps || 30);
+const FPS = Number(meta.fps || 24);
 const TOTAL_DUR = Number(meta.total_duration || 10);
 const AUDIO_WAV = path.resolve(meta.audio_wav || path.join(PROJECT_DIR, "master_audio.wav"));
 const FINAL_MP4 = path.resolve(meta.final_mp4 || "dharma_hf_out.mp4");
@@ -153,7 +153,7 @@ async function renderWithPlaywrightDeterministic() {
       await page.evaluate((sec) => {
         window.__timelines["ep_stage"].pause(sec, false);
       }, t);
-      const buf = await page.screenshot({ type: "jpeg", quality: 92 });
+      const buf = await page.screenshot({ type: "jpeg", quality: 85 });
       if (!ff.stdin.write(buf)) {
         await new Promise((r) => ff.stdin.once("drain", r));
       }

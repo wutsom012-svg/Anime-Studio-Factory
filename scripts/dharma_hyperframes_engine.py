@@ -20,7 +20,7 @@ import dharma_hybrid_engine as core
 
 HF_W = 720
 HF_H = 1280
-HF_FPS = 30
+HF_FPS = 24
 
 
 def synthesize_mode_ambient(dur_sec: float, mode_key: str, out_wav: Path):
@@ -272,6 +272,48 @@ __FONT_FACES__
       text-shadow: 0 4px 20px rgba(0, 0, 0, 0.72), 0 1px 4px rgba(0, 0, 0, 0.9);
       opacity: 0; visibility: hidden;
     }
+    /* Layer 4.5: Walk-and-Talk 2.5D Characters */
+    #walk-stage {
+      position: absolute; left: 0; right: 0; bottom: 430px; height: 280px;
+      z-index: 18; pointer-events: none; display: none;
+      align-items: flex-end; justify-content: center; gap: 38px;
+    }
+    .walk-actor { width: 175px; height: 255px; transform-origin: center bottom; }
+    .walk-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 10px 16px rgba(0,0,0,0.35)); }
+
+    /* Layer 4.6: Surreal Dharma Art (Letterbox + Double Exposure) */
+    body.surreal-mode { background: #000000 !important; }
+    body.surreal-mode #bg-layer {
+      top: 22% !important; bottom: 22% !important; left: 0; right: 0;
+      overflow: hidden; border-top: 1px solid rgba(255,255,255,0.08); border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    body.surreal-mode #paper-frame, body.surreal-mode #mood-grade, body.surreal-mode #title-card { display: none !important; }
+    body.surreal-mode .sub-box {
+      bottom: 27% !important; background: transparent !important; backdrop-filter: none !important;
+      box-shadow: none !important; border: none !important;
+    }
+    body.surreal-mode .sub-speaker { display: none !important; }
+    body.surreal-mode .sub-text {
+      font-size: 32px !important; font-weight: 500 !important; color: #ffffff !important;
+      text-shadow: 0 3px 18px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98) !important;
+      letter-spacing: 0.4px;
+    }
+    #surreal-centerpiece {
+      position: absolute; top: 22%; bottom: 22%; left: 0; right: 0;
+      z-index: 14; pointer-events: none; display: none; overflow: hidden;
+    }
+    #surreal-centerpiece img {
+      width: 100%; height: 100%; object-fit: cover;
+      mix-blend-mode: screen; opacity: 0.76; filter: contrast(1.12) saturate(1.15);
+    }
+    #surreal-particles {
+      position: absolute; top: 22%; bottom: 22%; left: 0; right: 0;
+      z-index: 16; pointer-events: none; display: none; overflow: hidden;
+    }
+    .s-mote {
+      position: absolute; width: 6px; height: 6px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,244,214,0.95), rgba(255,220,150,0));
+    }
     #cards-layer { position: absolute; top: 230px; left: 42px; width: 558px; z-index: 22; pointer-events: none; }
     .glass-card {
       position: absolute; top: 0; left: 0; width: 100%; padding: 24px 26px 22px;
@@ -313,6 +355,9 @@ __FONT_FACES__
     </div>
     <div id="paper-frame"></div>
     <div id="hero-quote-layer"></div>
+    <div id="walk-stage"></div>
+    <div id="surreal-centerpiece"></div>
+    <div id="surreal-particles"></div>
     <div id="cards-layer"></div>
     <div id="sub-layer"></div>
   </div>
@@ -352,6 +397,87 @@ __FONT_FACES__
       smug: "radial-gradient(circle at 50% 35%, rgba(255, 196, 126, 0.28), rgba(24, 16, 26, 0.45))"
     };
 
+    // Mode Setup: SURREAL_DHARMA_ART (Letterbox + Double Exposure) & WALK_ (2.5D)
+    const modeStr = String(DATA.mode || "").toUpperCase();
+    const isSurrealMode = modeStr.includes("SURREAL");
+    const isWalkMode = modeStr.startsWith("WALK_");
+    const isNenCast = modeStr.includes("NEN");
+
+    if (isSurrealMode) {
+      document.body.classList.add("surreal-mode");
+      const cpBox = document.getElementById("surreal-centerpiece");
+      const pBox = document.getElementById("surreal-particles");
+      const firstShot = (DATA.scenes && DATA.scenes[0] && DATA.scenes[0].shots && DATA.scenes[0].shots[0]) || "";
+      if (cpBox && firstShot) {
+        cpBox.style.display = "block";
+        const cpImg = document.createElement("img");
+        cpImg.src = firstShot;
+        cpBox.appendChild(cpImg);
+        tl.fromTo(cpImg, { scale: 1.0, opacity: 0.68 }, { scale: 1.08, opacity: 0.84, duration: DATA.total_dur, ease: "sine.inOut" }, 0);
+      }
+      if (pBox) {
+        pBox.style.display = "block";
+        for (let i = 0; i < 18; i++) {
+          const m = document.createElement("div");
+          m.className = "s-mote";
+          const x0 = (i * 41) % 700;
+          const y0 = 60 + ((i * 53) % 580);
+          m.style.left = x0 + "px";
+          m.style.top = y0 + "px";
+          pBox.appendChild(m);
+          tl.fromTo(m,
+            { x: 0, y: 0, opacity: 0.15, scale: 0.7 },
+            { x: (i % 2 === 0 ? 45 : -45), y: -90 - (i % 4) * 25, opacity: 0.85, scale: 1.3, duration: DATA.total_dur, ease: "none" },
+            0
+          );
+        }
+      }
+    }
+
+    const walkStage = document.getElementById("walk-stage");
+    let leftActor = null, rightActor = null;
+    function makeWalkCharSvg(kind) {
+      if (kind === "nen") {
+        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="34" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="12" height="44" rx="6" fill="#d9822b" stroke="#4a2c11" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="12" height="44" rx="6" fill="#c46f1d" stroke="#4a2c11" stroke-width="2.5"/></g><path d="M58 118 Q90 106 122 118 L130 204 Q90 212 50 204 Z" fill="#e68a2e" stroke="#4a2c11" stroke-width="3"/><path d="M62 122 L120 172 L116 204 L54 198 Z" fill="#d4761c" opacity="0.65"/><circle cx="90" cy="76" r="34" fill="#ffe2c2" stroke="#4a2c11" stroke-width="3"/><g class="eyes"><circle cx="78" cy="74" r="3.6" fill="#2c1d11"/><circle cx="102" cy="74" r="3.6" fill="#2c1d11"/></g><circle cx="71" cy="82" r="4.5" fill="#f5a29c" opacity="0.55"/><circle cx="109" cy="82" r="4.5" fill="#f5a29c" opacity="0.55"/><ellipse class="mouth" cx="90" cy="90" rx="6" ry="2.6" fill="#8c3b2b"/></g></svg>`;
+      }
+      if (kind === "dharma") {
+        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="38" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="46" rx="6" fill="#46576b" stroke="#222a33" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="46" rx="6" fill="#374657" stroke="#222a33" stroke-width="2.5"/></g><path d="M54 114 Q90 102 126 114 L132 200 Q90 208 48 200 Z" fill="#f7f1e3" stroke="#3c342b" stroke-width="3"/><path d="M84 114 L96 114 L96 200 L84 200 Z" fill="#e5d7be"/><circle cx="90" cy="68" r="33" fill="#ffdfc0" stroke="#3c342b" stroke-width="3"/><path d="M56 64 Q60 32 90 32 Q120 32 124 64 Q108 50 90 50 Q72 50 56 64 Z" fill="#3a3028"/><g class="eyes"><circle cx="79" cy="68" r="3.4" fill="#2c1d11"/><circle cx="101" cy="68" r="3.4" fill="#2c1d11"/></g><ellipse class="mouth" cx="90" cy="83" rx="6" ry="2.4" fill="#8c3b2b"/></g></svg>`;
+      }
+      if (kind === "friend") {
+        return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="36" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="45" rx="6" fill="#3c4b64" stroke="#1f2736" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="45" rx="6" fill="#2e3a4f" stroke="#1f2736" stroke-width="2.5"/></g><path d="M54 116 Q90 104 126 116 L132 198 Q90 206 48 198 Z" fill="#e89958" stroke="#3c2614" stroke-width="3"/><circle cx="90" cy="70" r="34" fill="#ffe1c4" stroke="#3c2614" stroke-width="3"/><path d="M55 66 Q58 28 92 30 Q124 32 126 66 Q110 48 90 50 Q70 50 55 66 Z" fill="#2d2622"/><g class="eyes"><circle cx="79" cy="70" r="3.6" fill="#221a16"/><circle cx="101" cy="70" r="3.6" fill="#221a16"/></g><ellipse class="mouth" cx="90" cy="85" rx="6.5" ry="2.8" fill="#8c3b2b"/></g></svg>`;
+      }
+      return `<svg viewBox="0 0 180 260" class="walk-svg"><ellipse cx="90" cy="248" rx="36" ry="8" fill="rgba(0,0,0,0.24)"/><g class="actor-bob"><g class="leg-l" style="transform-origin:78px 195px"><rect x="72" y="192" width="13" height="45" rx="6" fill="#354252" stroke="#1b222b" stroke-width="2.5"/></g><g class="leg-r" style="transform-origin:102px 195px"><rect x="96" y="192" width="13" height="45" rx="6" fill="#283240" stroke="#1b222b" stroke-width="2.5"/></g><path d="M54 116 Q90 104 126 116 L132 198 Q90 206 48 198 Z" fill="#5e879c" stroke="#1e2d36" stroke-width="3"/><circle cx="90" cy="70" r="34" fill="#ffe0c2" stroke="#1e2d36" stroke-width="3"/><path d="M54 64 Q60 30 90 30 Q120 30 126 64 Q108 46 90 48 Q72 48 54 64 Z" fill="#262428"/><g class="eyes"><circle cx="79" cy="70" r="3.5" fill="#1e1b20"/><circle cx="101" cy="70" r="3.5" fill="#1e1b20"/></g><ellipse class="mouth" cx="90" cy="85" rx="6" ry="2.5" fill="#8c3b2b"/></g></svg>`;
+    }
+
+    if (isWalkMode && walkStage) {
+      walkStage.style.display = "flex";
+      leftActor = document.createElement("div");
+      leftActor.className = "walk-actor";
+      leftActor.innerHTML = makeWalkCharSvg(isNenCast ? "nen" : "friend");
+      rightActor = document.createElement("div");
+      rightActor.className = "walk-actor";
+      rightActor.innerHTML = makeWalkCharSvg(isNenCast ? "dharma" : "ton");
+      walkStage.appendChild(leftActor);
+      walkStage.appendChild(rightActor);
+
+      const stepDur = 0.55;
+      const steps = Math.ceil(DATA.total_dur / stepDur);
+      [leftActor, rightActor].forEach((act, ai) => {
+        const bob = act.querySelector(".actor-bob");
+        const ll = act.querySelector(".leg-l");
+        const lr = act.querySelector(".leg-r");
+        const phase = ai * 0.25;
+        for (let s = 0; s < steps; s++) {
+          const st = s * stepDur + phase;
+          if (st >= DATA.total_dur) break;
+          tl.to(bob, { y: -7, duration: stepDur * 0.5, ease: "sine.out" }, st);
+          tl.to(bob, { y: 0, duration: stepDur * 0.5, ease: "sine.in" }, st + stepDur * 0.5);
+          tl.to(ll, { rotation: (s % 2 === 0 ? 14 : -14), duration: stepDur, ease: "sine.inOut" }, st);
+          tl.to(lr, { rotation: (s % 2 === 0 ? -14 : 14), duration: stepDur, ease: "sine.inOut" }, st);
+        }
+      });
+    }
+
     let globalShotCounter = 0;
 
     DATA.scenes.forEach((sc, scIdx) => {
@@ -363,6 +489,25 @@ __FONT_FACES__
                     : nShots === 3 ? [0.44, 0.26, 0.30]
                     : Array(nShots).fill(1 / nShots);
       let accOffset = 0;
+
+      if (isWalkMode && leftActor && rightActor) {
+        const isLeftSpk = (sc.speaker === "friend");
+        const isRightSpk = (sc.speaker === "ton");
+        tl.to(leftActor, { scale: isLeftSpk ? 1.07 : 0.94, opacity: isRightSpk ? 0.78 : 1.0, duration: 0.35, ease: "power2.out" }, scStart);
+        tl.to(rightActor, { scale: isRightSpk ? 1.07 : 0.94, opacity: isLeftSpk ? 0.78 : 1.0, duration: 0.35, ease: "power2.out" }, scStart);
+        const talkAct = isLeftSpk ? leftActor : (isRightSpk ? rightActor : null);
+        if (talkAct) {
+          const mouth = talkAct.querySelector(".mouth");
+          const beats = Math.max(2, Math.floor(scDur / 0.24));
+          for (let b = 0; b < beats; b++) {
+            const bt = scStart + b * 0.24;
+            if (bt + 0.12 < scStart + scDur) {
+              tl.to(mouth, { attr: { ry: (b % 2 === 0 ? 6.2 : 2.5) }, duration: 0.12, ease: "none" }, bt);
+            }
+          }
+          tl.set(mouth, { attr: { ry: 2.5 } }, scStart + scDur);
+        }
+      }
 
       tl.set("#mood-grade", { background: MOOD_BG[sc.mood] || MOOD_BG.calm }, scStart);
 
