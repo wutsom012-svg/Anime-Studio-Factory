@@ -1,4 +1,4 @@
-# Official upstream packages
-google-genai
+google-genai>=2.21.0
 scenedetect[opencv]
 faster-whisper
+pyyaml

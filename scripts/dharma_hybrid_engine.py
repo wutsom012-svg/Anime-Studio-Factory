@@ -2298,108 +2298,46 @@ def _v73_apply_voice_and_style_overrides(script_data: dict) -> dict:
 # ====================================================================
 
 
-# === Repo-First Prompt & Cinematography Loader ===
-def _load_repo_prompt_pack(story_mode_key: str) -> tuple[str, str]:
+# === OFFICIAL UPSTREAM PROMPT & CINEMATOGRAPHY LOADER ===
+def _load_upstream_director_pack(story_mode_key: str) -> tuple[str, str]:
     root = Path(__file__).resolve().parent.parent
-    craft_txt = ""
-    cam_txt = ""
-    try:
-        cp = root / "prompts/viral_story_craft.md"
-        if cp.exists():
-            craft_txt = cp.read_text(encoding="utf-8").strip()
-    except Exception:
-        pass
+    vendor = root / "vendor"
+    director_chunks, camera_chunks = [], []
 
-    try:
-        bp_path = root / "prompts/cinematography_bible.json"
-        if bp_path.exists():
-            bible = json.loads(bp_path.read_text(encoding="utf-8"))
-            cg = bible.get("camera_grammar") or {}
-            rules = "\n".join(f"- {r}" for r in (bible.get("anti_slop_visual_rules") or []))
-            if story_mode_key.startswith("WALK_"):
-                cam_txt = (
-                    "=== กฎงานภาพโหมดเดิน (WALK) จาก prompts/cinematography_bible.json ===\n"
-                    "- ฉากหลังต้องเป็นทางเดิน/สวน/ถนน/วัดที่ว่างเปล่าไร้ผู้คน 100% แต่ต้องสลับมุมแสง, ระยะ Perspective, และบรรยากาศทุกซีนให้มีชีวิต\n"
-                    f"{rules}"
-                )
-            else:
-                cam_txt = (
-                    "=== คัมภีร์มุมกล้องจาก prompts/cinematography_bible.json (บังคับใช้ทุกซีน!) ===\n"
-                    f"- กฎการสลับระยะกล้อง: {bible.get('shot_progression_rule', '')}\n"
-                    "- มุมกล้องเปิดคลิป (Hook): " + " | ".join(cg.get("HOOK_IMPACT", [])[:3]) + "\n"
-                    "- มุมกล้องช่วงบีบอารมณ์ (Tension): " + " | ".join(cg.get("EMOTIONAL_TENSION", [])[:3]) + "\n"
-                    "- มุมกล้องช่วงคลี่คลาย/ธรรมะ (Reframe): " + " | ".join(cg.get("DHARMA_REFRAME", [])[:3]) + "\n"
-                    f"{rules}"
-                )
-    except Exception:
-        pass
+    asd_md = vendor / "ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md"
+    if asd_md.exists():
+        director_chunks.append("=== UPSTREAM DIRECTOR SPEC (ai-storyboard-director-v5.2) ===\n" + asd_md.read_text(encoding="utf-8", errors="ignore")[:2800].strip())
 
-    bp_id = str(os.environ.get("BLUEPRINT_ID", "")).strip()
-    if bp_id:
-        bp_file = root / "blueprints" / (bp_id if bp_id.endswith(".json") else f"{bp_id}.json")
-        if bp_file.exists():
-            try:
-                bp = json.loads(bp_file.read_text(encoding="utf-8"))
-                shots_s = "\n".join(
-                    f"  * ซีน {s.get('scene_no')}: [{s.get('time_range')}] {s.get('beat_role')} | กล้อง: {s.get('camera_angle_en')} ({s.get('camera_motion')}) | แสง: {s.get('lighting_en')}"
-                    for s in (bp.get("shot_recipe") or [])
-                )
-                craft_txt = (
-                    f"🧬 [REPO BLUEPRINT: {bp.get('blueprint_title_th', bp_id)}]\n"
-                    f"- สูตรฮุค 0-3 วิ: {bp.get('hook_formula_th', '')}\n"
-                    f"- คำสั่งผู้กำกับ: {bp.get('director_brief_th', '')}\n"
-                    f"- ตารางมุมกล้องต้นแบบ:\n{shots_s}\n\n" + craft_txt
-                )
-                print(f"🧬 [Repo Blueprint] โหลดสูตร {bp_file.name} สำเร็จ!", flush=True)
-            except Exception as e:
-                print(f"⚠️ โหลด Blueprint {bp_id} ไม่สำเร็จ: {e}", flush=True)
+    rv_vocab = vendor / "rea-video/rea_video/aspects/vocab.py"
+    if rv_vocab.exists() and not story_mode_key.startswith("WALK_"):
+        camera_chunks.append("=== UPSTREAM CAMERA & LIGHTING VOCAB (rea-video) ===\n" + rv_vocab.read_text(encoding="utf-8", errors="ignore")[:2200].strip())
 
-    return craft_txt, cam_txt
-# =================================================
+    rv_prompting = vendor / "rea-video/rea_video/capabilities/prompting.yaml"
+    if rv_prompting.exists() and not story_mode_key.startswith("WALK_"):
+        camera_chunks.append("=== UPSTREAM PROMPTING RULES (rea-video) ===\n" + rv_prompting.read_text(encoding="utf-8", errors="ignore")[:2000].strip())
 
-STORY_MODE_PRESETS = {
-    "TRIPITAKA_SERIES": {
-        "name": "ซีรีส์พระไตรปิฎก (เรียงตั้งแต่ต้นยันท้าย + ระบุเล่ม/ข้อพระไตรปิฎกชัดเจน)",
-        "shots_per_scene": 2,
-        "scenes_count": 7,
-        "allow_bullet_card": True,
-        "style_lock": "serene authentic ancient Indian Buddhist era anime documentary illustration, teakwood open pavilion, sacred Bodhi tree, soft golden sunlight, matte natural skin tone, serene austere natural face, muted understated natural lip color, strictly NO lipstick, NO pink glossy lips, NO makeup, NO rosy cheeks, NO Chinese lanterns, NO red pillars, NO East Asian pagoda, no text, no watermark, vertical 9:16",
-        "seeds": [
-            "บทที่ 1 พระวินัยปิฎก (ปฐมสมโพธิและปฐมเทศนา): ปัญจวัคคีย์กับธัมมจักกัปปวัตตนสูตร ทางสายกลาง (มัชฌิมาปฏิปทา) และอริยสัจ 4",
-            "บทที่ 2 พระวินัยปิฎก (มหาขันธกะ): เรื่องพระยสกุลบุตร ผู้เบื่อหน่ายความสุขจอมปลอม จนได้ฟังอนุปุพพีกถา",
-            "บทที่ 3 พระสุตตันตปิฎก (ทีฆนิกาย - สิงคาลกสูตร): ทิศ 6 และอบายมุข 6 คู่มือครองเรือนที่ทันสมัยตลอดกาล",
-            "บทที่ 4 พระสุตตันตปิฎก (มัชฌิมนิกาย - กาลามสูตร): หลัก 10 ประการที่ไม่ควรปลงใจเชื่อเพียงเพราะฟังตามๆ กันมา",
-            "บทที่ 5 พระสุตตันตปิฎก (ขุททกนิกาย - ธรรมบท): เรื่องพระจักขุบาล กับพุทธพจน์ 'ธรรมทั้งหลายมีใจเป็นหัวหน้า มีใจเป็นใหญ่'",
-            "บทที่ 6 พระสุตตันตปิฎก (สังยุตตนิกาย - กสิภารทวาชสูตร): ชาวนาถามพระพุทธเจ้าว่าท่านไถนาอย่างไร พระองค์ทรงตอบว่าศรัทธาเป็นพืช ความเพียรเป็นฝน ปัญญาเป็นแอกและไถ",
-        ],
-        "director_brief": (
-            "เขียนบทซีรีส์สารคดีพระไตรปิฎกที่ถูกต้องแม่นยำตามหลักพระไตรปิฎกเถรวาท ฟังสนุก เข้าใจง่าย แต่ยังคงความเคารพและความถูกต้องทางวิชาการ 100%:\n"
-            "- บังคับระบุฟิลด์ 'dharma_principle' (ชื่อหลักธรรมสำคัญชัดเจน) และ 'sutta_ref' (ระบุชื่อพระสูตร/ปิฎก/นิกาย/เล่มที่อ้างอิงจริง ห้ามมั่วเล่ม)\n"
-            "- ใช้เสียง speaker='narrator', speaker_name='ธรรมใกล้ใจ', voice_preset='narrator_warm' เล่าเรื่องอย่างสุขุม นุ่มลึก มีจังหวะหยุดหายใจเป็นธรรมชาติ\n"
-            "- โครงสร้าง: เปิดด้วยฉากเหตุการณ์จริงในพุทธกาล -> ปูเหตุปัจจัยที่เกิดเรื่อง -> พระพุทธพจน์/หลักธรรมหัวใจสำคัญ -> วิธีนำมาใช้ในชีวิตประจำวันปัจจุบัน + สรุป 3-4 ข้อในการ์ดซีนท้าย\n"
-            "- กฎเหล็กงานภาพพุทธกาล: ห้ามวาดพระพุทธเจ้าพนมมือไหว้ใคร ห้ามพระสงฆ์/พระพุทธเจ้าปากชมพูหรือแก้มแดง ใช้สถาปัตยกรรมอินเดียโบราณเท่านั้น ห้ามมีโคมแดงจีนหรือเจดีย์จีนเด็ดขาด"
-        ),
-    },
-    "HOOK_TRIPITAKA": {
-        "name": "ฮุคเรื่องสนุก ตบเข้าหลักธรรมพระไตรปิฎก (Story Hook -> Dharma Twist)",
-        "shots_per_scene": 2,
-        "scenes_count": 7,
-        "allow_bullet_card": True,
-        "style_lock": "expressive modern Thai 2D cinematic anime storytelling illustration, rich atmospheric lighting, warm golden and deep indigo contrast, relatable Bangkok contemporary life blending smoothly into calm golden Buddhist wisdom visual metaphors, clean crisp anime art, no text, no watermark, vertical 9:16",
-        "seeds": [
-            "เปิดเรื่องสุดฮา: เพื่อนที่ชอบโพสต์อวดชีวิตหรูในโซเชียลแต่เบื้องหลังยืมเงินทุกคน -> หักมุมเข้าหลัก 'สันโดษ 3' และ 'ทิฏฐธัมมิกัตถสังวัตตนิกธรรม 4' ในอังคุตตรนิกาย",
-            "เปิดเรื่องชวนลุ้น: หัวหน้างานที่คุมอารมณ์ไม่ได้ ด่าลูกน้องกลางห้องประชุมจนทีมลาออกยกแผง -> ตบเข้า 'อักโกสกสูตร' (พระพุทธเจ้าเปรียบคำด่าเหมือนอาหารที่ถ้าเราไม่รับก็คืนเจ้าของ)",
-            "เปิดเรื่องใกล้ตัว: คนที่คิดวนเรื่องอดีตตอนตีสองจนนอนไม่หลับ ทั้งที่เหตุการณ์จบไป 3 ปีแล้ว -> ตบเข้า 'ภัทเทกรัตตสูตร' (ไม่ตามนึกถึงอดีต ไม่พะวงอนาคต) ในมัชฌิมนิกาย",
-            "เปิดเรื่องตลกร้าย: คนที่วิ่งซื้อคอร์สพัฒนาตัวเอง 10 คอร์สแต่ไม่เคยลงมือทำสักอย่าง -> ตบเข้า 'อิทธิบาท 4' และ 'ปธาน 4' ในสังยุตตนิกาย",
-        ],
-        "director_brief": (
-            "เขียนบทสไตล์ 'ฮุคเรื่องสนุก ชวนหยุดนิ้วดู 3 วิแรก -> เล่าเรื่องร่วมสมัยสนุกมีสีสัน -> หักมุมตบเข้าหลักธรรมจริงจากพระไตรปิฎกแบบเนียนกริบ':\n"
-            "- ซีน 1-2: เปิดด้วยเหตุการณ์ร่วมสมัยที่สนุก ขบขัน หรือชวนลุ้น (ใช้ speaker='friend'/'ton' หรือ 'narrator' เล่าแบบมีพลัง)\n"
-            "- ซีน 3-5: เผยจุดพลิกผันแล้วเชื่อมเข้าเรื่องราว/พุทธพจน์จากพระไตรปิฎกตรงเป๊ะ ระบุทั้ง 'dharma_principle' และ 'sutta_ref' ชัดเจนเพื่อให้ผู้รู้ตรวจเช็กย้อนหลังได้\n"
-            "- ซีน 6-7: สรุปข้อคิดที่เอาไปใช้ได้จริงทันทีวันนี้ + bullet_card 3-4 ข้อสั้นคม"
-        ),
-    },
-'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
+    v2p_ts = vendor / "video-to-prompt/app/lib/prompt-template.ts"
+    if v2p_ts.exists():
+        ts_txt = v2p_ts.read_text(encoding="utf-8", errors="ignore")
+        m_rules = re.search(r"Content rules:.*?Example for", ts_txt, re.DOTALL)
+        if m_rules:
+            camera_chunks.append("=== UPSTREAM DIRECTOR PROSE RULES (video-to-prompt) ===\n" + m_rules.group(0).replace("Example for", "").strip())
+
+    bp_env = str(os.environ.get("BLUEPRINT_FILE", "") or os.environ.get("BLUEPRINT_ID", "")).strip()
+    if bp_env:
+        cand = root / "blueprints" / bp_env
+        if not cand.exists():
+            for ext in (".md", ".txt", ".json"):
+                if (root / "blueprints" / f"{bp_env}{ext}").exists():
+                    cand = root / "blueprints" / f"{bp_env}{ext}"
+                    break
+        if cand.exists():
+            director_chunks.insert(0, f"=== REFERENCE VIDEO BLUEPRINT ({cand.name}) ===\n" + cand.read_text(encoding="utf-8", errors="ignore")[:3200].strip())
+
+    return "\n\n".join(director_chunks), "\n\n".join(camera_chunks)
+# ========================================================
+
+STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
                       'shots_per_scene': 2,
                       'scenes_count': 7,
@@ -2873,12 +2811,12 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         "5. ตั้ง type='story_image', bullet_card=[], sutta_ref='', title สั้นเท่ไม่เกิน 26 ตัวอักษร"
     )
 
-    _repo_craft_txt, _repo_cam_txt = _load_repo_prompt_pack(story_mode_key)
-    if _repo_craft_txt:
-        seed_idea = str(seed_idea) + "\n\n" + _repo_craft_txt[:2200]
-    if _repo_cam_txt:
+    _up_dir_txt, _up_cam_txt = _load_upstream_director_pack(story_mode_key)
+    if _up_dir_txt:
+        seed_idea = str(seed_idea) + "\n\n" + _up_dir_txt[:3000]
+    if _up_cam_txt:
         cfg = dict(cfg)
-        cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n" + _repo_cam_txt
+        cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n" + _up_cam_txt[:3200]
 
     pass1_prompt = (
         "คุณคือผู้กำกับและนักเขียนบทหนังสั้นระดับรางวัล (GDH x Netflix Documentary — ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป)\n"
@@ -2910,7 +2848,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         + ("1. คงภาษาพูดคุยธรรมชาติ จังหวะไวและคม คุมความยาว text ซีนละ 65-125 ตัวอักษร ใส่ [pause] เฉพาะจังหวะจบประโยคยาว (ทุก 45-65 ตัวอักษร) ห้ามใส่ HTML หรือ *\n" if story_mode_key.startswith("WALK_") else "1. คงภาษาพูดธรรมชาติและความคม คุมความยาว text ซีนละ 70-135 ตัวอักษร ใส่ [pause] คั่นทุก 24-38 ตัวอักษร ห้ามใส่ HTML หรือ *\n")
         + ("2. แยก speaker ให้ตรงตัวละครโหมดเณรน้อย: เณรน้อยใช้ speaker='nen', speaker_name='เณรน้อย', voice_preset='friend_excited' | พี่ธรรมใช้ speaker='dharma', speaker_name='พี่ธรรม', voice_preset='narrator_warm' ห้ามปนบท 2 คนในซีนเดียว\n" if story_mode_key == "WALK_NEN_DHARMA" else "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'friend' (เพื่อน/เมย์ ใช้ voice_preset='friend_excited'), 'ton' (ต้น ใช้ voice_preset='ton_smug'), 'narrator' (ผู้เล่า ใช้ voice_preset='narrator_warm') ห้ามปนบท 2 คนในซีนเดียว\n")
         + "3. เลือกซีนพีก 1-2 ซีนใส่ hero_quote (สั้นคมไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
-        + (f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, horizontal 16:9 composition'\n" if story_mode_key == "SURREAL_DHARMA_ART" else f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ (แต่ละช็อตต้องระบุ [Camera Shot/Angle + Lens + Subject/Action + Lighting] ไม่ซ้ำมุมกล้องติดกัน) คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n")
+        + (f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, horizontal 16:9 composition'\n" if story_mode_key == "SURREAL_DHARMA_ART" else f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n")
         + f"{card_rule_p2}"
         + "   (ถ้ามี bullet_card แต่ละข้อต้องสั้นกระชับไม่เกิน 36 ตัวอักษร เพื่อให้การ์ดอ่านง่ายและไม่ล้นกรอบ)\n"
         + "6. title สั้นคมชวนหยุดนิ้วไม่เกิน 26 ตัวอักษร และต้องใส่ dharma_principle (ชื่อหลักธรรมสำคัญ) + sutta_ref (ชื่อพระสูตร/พระไตรปิฎกอ้างอิงจริง ห้ามแต่งเล่มมั่ว ห้ามเว้นว่าง) ทุกตอนเพื่อให้ผู้รู้ตรวจเช็กย้อนหลังได้\n\n"
