@@ -142,25 +142,25 @@ EDGE_WAVE_PRESETS = {
 }
 
 GEMINI_TTS_PRESETS = {
-    "friend_excited": {
-        "voice": "Puck",
-        "style": "authentic casual Thai close friend chatting naturally in everyday life, expressive relaxed speech, genuine conversational cadence, NOT cartoon, NOT overacted",
-    },
-    "ton_smug": {
-        "voice": "Fenrir",
-        "style": "confident casual young Thai office worker talking naturally to his friend, relaxed everyday Thai speech, slightly playful, NOT theatrical",
-    },
     "narrator_warm": {
         "voice": "Charon",
-        "style": "intimate late-night Thai podcast host talking gently to a close friend, warm soothing human voice, relaxed conversational rhythm with natural breathing pauses, authentic everyday Thai intonation, NOT robotic, NOT news anchor, NOT formal lecture, NOT preachy",
+        "style": "Warm, engaging, conversational Thai storyteller voice with natural human rhythm, clear emotional inflection, not robotic and not sleepy",
     },
     "narrator_dramatic": {
         "voice": "Charon",
-        "style": "grounded empathetic Thai late-night podcast storyteller, quiet emotional sincerity, natural human conversational pacing with soft pauses, NOT dramatic voiceover, NOT newsreader, NOT robotic",
+        "style": "Expressive Thai narrator with crisp pacing, building emotional tension naturally like a quality Thai documentary or GDH film",
     },
     "narrator_female_calm": {
         "voice": "Aoede",
-        "style": "warm gentle late-night Thai female podcast host speaking softly like a trusted friend, natural breathing pauses, calm conversational rhythm, NOT robotic, NOT preachy",
+        "style": "Natural, warm, empathetic young Thai woman speaking sincerely to a close friend at night, conversational and alive",
+    },
+    "friend_excited": {
+        "voice": "Puck",
+        "style": "Lively, witty, expressive young Thai friend talking enthusiastically in everyday casual Bangkok Thai, punchy energy and natural reactions",
+    },
+    "ton_smug": {
+        "voice": "Fenrir",
+        "style": "Relatable 26-year-old Thai office guy responding naturally to his friend, candid, slightly weary or amused, authentic everyday Thai speech",
     },
 }
 
@@ -2182,6 +2182,29 @@ CRAYON_STYLE_BIBLE = (
 )
 
 STORY_MODE_PRESETS = {
+    "CLASSIC_STORY_PREMIUM": {
+        "name": "Classic Story Premium (เพื่อนคุยกับต้น + เรื่องเล่าไต่ระดับ + การ์ดสรุป 4 ข้อ ไร้สติกเกอร์)",
+        "shots_per_scene": 2,
+        "scenes_count": 8,
+        "allow_bullet_card": True,
+        "style_lock": "cinematic 35mm Thai indie film still (GDH movie lighting), warm atmospheric tungsten & natural Bangkok light, shallow depth of field, rich textures, no text, no watermark, vertical 9:16",
+        "seeds": [
+            "นอนตี 2 เพราะสมองคิดไม่หยุด: เพื่อนทักตอนเช้าทำไมขอบตาดำ -> ต้นเล่าอาการวนลูปในหัว -> 4 ขั้นวางใจก่อนหลับ",
+            "ตำแหน่งขึ้น เงินเดือนเพิ่ม แต่ทำไมใจยิ่งหนัก: เพื่อนยินดีด้วย -> ต้นเล่าความกดดันที่แบกไว้ -> 4 วิธีวางความคาดหวัง",
+            "เทียบชีวิตตัวเองกับเพื่อนในโซเชียลจนหมดไฟ: เพื่อนแซวว่าทำไมเงียบไป -> ต้นเปิดใจเรื่องความน้อยใจ -> 4 มุมคิดกลับมาอยู่กับจังหวะตัวเอง",
+            "โกรธคำพูดคนอื่นจนเก็บมาคิดทั้งวัน: เพื่อนถามทำไมหน้าบึ้ง -> ต้นเล่าเหตุการณ์ในที่ทำงาน -> 4 ขั้นปล่อยวางคำพูดที่ทำร้ายใจ",
+            "เหนื่อยกับการพยายามทำให้ทุกคนพอใจ: เพื่อนเตือนว่าอย่าฝืน -> ต้นเล่าวันที่ตัวเองเกือบพัง -> 4 ขอบเขตใจที่ต้องมีเพื่อรักตัวเอง",
+        ],
+        "director_brief": (
+            "เขียนบทโครงสร้าง 'Classic Story Premium' ที่ดูง่าย สนุก มีสาระ และคนกดเซฟเยอะที่สุด:\n"
+            "- ซีน 1: เพื่อน (speaker='friend', speaker_name='เพื่อน', voice_preset='friend_excited') เปิดทักต้นแบบสนุกๆ มีพลัง เหมือนเพื่อนสนิทคุยกันจริง (เช่น 'เฮ้ยต้น! ...')\n"
+            "- ซีน 2: ต้น (speaker='ton', speaker_name='ต้น', voice_preset='ton_smug') ตอบกลับแบบเรียลๆ เปิดปมปัญหาชีวิตที่คนวัยทำงานอินทันที\n"
+            "- ซีน 3-5: ผู้เล่า (speaker='narrator', voice_preset='narrator_warm') พาไหลเข้าสู่เรื่องราวไต่ระดับความรู้สึก/ความเครียด พร้อมเหตุการณ์จริงที่เห็นภาพชัด (ใส่ hero_quote 1 ประโยคพีกกลางเรื่อง)\n"
+            "- ซีน 6-7: ซีนสรุปข้อคิดแบบจับต้องได้! ต้องใส่ bullet_card จำนวน 4 ข้อสั้นๆ คมๆ (เช่น '1. ...', '2. ...', '3. ...', '4. ...') และตั้ง caption_pop เป็นชื่อหัวข้อการ์ด (เช่น '4 ขั้นวางใจก่อนหลับ')\n"
+            "- ซีน 8: ปิดท้ายอุ่นๆ ด้วยประโยคที่จบสมบูรณ์และให้กำลังใจ (ไม่จบห้วน)\n"
+            "- งานภาพ 2 ช็อต/ซีน สไตล์ภาพยนตร์ 35mm เต็มจอ (ไม่มีสติกเกอร์การ์ตูน) ใช้บรรยากาศ แสงเงา มือ และมุมกล้องหนัง"
+        ),
+    },
     "1_ESSAY_STILL_LIFE": {
         "name": "Video Essay / สัญลักษณ์ & ข้อคิด (เลือกสไตล์ภาพอิสระตามเรื่อง)",
         "shots_per_scene": 2,
@@ -2339,18 +2362,30 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
     rng = random.SystemRandom()
     if story_mode_key not in STORY_MODE_PRESETS:
-        story_mode_key = rng.choice(list(STORY_MODE_PRESETS.keys()))
+        story_mode_key = "CLASSIC_STORY_PREMIUM" if "CLASSIC_STORY_PREMIUM" in STORY_MODE_PRESETS else rng.choice(list(STORY_MODE_PRESETS.keys()))
 
     cfg = STORY_MODE_PRESETS[story_mode_key]
     seed_idea = custom_idea.strip() if (custom_idea and len(custom_idea.strip()) > 12) else rng.choice(cfg["seeds"])
     if not ep_code:
-        prefix = "OFF" if "OFFICE" in story_mode_key else "V61"
+        prefix = "PREM" if "PREMIUM" in story_mode_key else ("OFF" if "OFFICE" in story_mode_key else "V62")
         ep_code = f"{prefix}-{datetime.now().strftime('%m%d-%H%M')}"
 
     shots_n = cfg["shots_per_scene"]
     scenes_n = cfg["scenes_count"]
-    print(f"🎬 [V6.1.1 Flexible Cinema: {story_mode_key}] {cfg['name']} | {scenes_n} ซีน x {shots_n} ช็อต", flush=True)
+    allow_card = bool(cfg.get("allow_bullet_card", False))
+    print(f"🎬 [V6.2 Cinema: {story_mode_key}] {cfg['name']} | {scenes_n} ซีน x {shots_n} ช็อต | Card={allow_card}", flush=True)
     print(f"💡 ไอเดียตั้งต้น: {seed_idea}", flush=True)
+
+    card_rule_p1 = (
+        "3. ในซีนสรุป (ซีนที่ 6 หรือ 7) ต้องออกแบบการ์ดสรุป 4 ข้อสั้นๆ คมๆ (bullet_card) ที่คนดูอยากกดเซฟเก็บไว้ใช้จริง พร้อมหัวข้อการ์ด (caption_pop)\n"
+        if allow_card else
+        "3. เลือกประโยคพีกที่สุดของเรื่อง 1-2 ประโยค (สั้นไม่เกิน 22 ตัวอักษร) เพื่อขึ้นเป็นตัวอักษรใหญ่กลางจอ (hero_quote) และไม่ต้องใส่ bullet_card\n"
+    )
+    card_rule_p2 = (
+        "5. ตั้ง type='story_image' ทุกซีน, ในซีนสรุป (ซีน 6 หรือ 7) ให้ใส่ bullet_card เป็นอาร์เรย์ 4 ข้อสั้นๆ และ caption_pop เป็นหัวข้อการ์ด (ซีนอื่นปล่อย bullet_card เป็น [])"
+        if allow_card else
+        "5. ตั้ง type='story_image', bullet_card=[], sutta_ref='', title สั้นเท่ไม่เกิน 26 ตัวอักษร"
+    )
 
     pass1_prompt = (
         "คุณคือผู้กำกับหนังสั้นระดับรางวัล (ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป)\n"
@@ -2358,13 +2393,10 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         f"โหมดการเล่าเรื่อง: {cfg['name']}\n\n"
         f"แนวทางกำกับเฉพาะโหมดนี้:\n{cfg['director_brief']}\n\n"
         "กฎเหล็ก Anti-Slop:\n"
-        "1. ห้ามเปิดคลิปด้วยฮุคคลิกเบตปลอมๆ และห้ามบรรยายสิ่งที่ตาเห็นอยู่แล้วแบบทื่อๆ (เช่น 'ประตูปิดลงเบาๆ เสียงล็อกดังแกร๊ก')\n"
-        "2. โครงเรื่องต้องสมบูรณ์ครบ 3 จังหวะ (เปิดฉาก -> ไต่ระดับอารมณ์ -> ประโยคปิดท้าย Payoff ที่คม ลึก และจบจริง ห้ามจบห้วน)\n"
-        "3. เลือกประโยคพีกที่สุดของเรื่อง 1-2 ประโยค (สั้นไม่เกิน 22 ตัวอักษร) เพื่อขึ้นเป็นตัวอักษรใหญ่กลางจอ (hero_quote)\n"
-        "4. กฎงานภาพแบบยืดหยุ่น:\n"
-        "   - เลือกสไตล์ภาพ 1 สไตล์ที่เข้ากับเรื่องที่สุด (เช่น Crayon/Oil Pastel Anime, 35mm Cinematic Film, หรือ Warm Anime) แล้วคุมโทนเดียวกันทั้งคลิป\n"
-        "   - ถ้าเป็นภาพประกอบบทบรรยาย/สัญลักษณ์ (เช่น พระสงฆ์, พระพุทธรูป, คนในฉากเปรียบเทียบ) เจนหน้าคนหรือโคลสอัพได้เต็มที่\n"
-        "   - เฉพาะตัวละครหลักที่โผล่ซ้ำหลายซีน ให้เน้นมุมหลัง/มุมข้าง/เงา/มือ/สิ่งของ เพื่อกันหน้าตัวละครเพี้ยนข้ามซีน\n"
+        "1. ห้ามเปิดคลิปด้วยฮุคคลิกเบตปลอมๆ และห้ามบรรยายสิ่งที่ตาเห็นอยู่แล้วแบบทื่อๆ\n"
+        "2. โครงเรื่องต้องสมบูรณ์ครบ 3 จังหวะ (เปิดฉากสนุก/อิน -> ไต่ระดับอารมณ์ -> ปิดท้ายคม ลึก และจบจริง ห้ามจบห้วน)\n"
+        f"{card_rule_p1}"
+        "4. กฎงานภาพแบบยืดหยุ่น: คุมสไตล์ภาพเดียวกันทั้งคลิป (ภาพประกอบบทบรรยาย/อารมณ์/พระสงฆ์/คนเศร้า เจนหน้าคนได้เต็มที่ ส่วนตัวละครหลักที่โผล่ซ้ำหลายซีนให้เน้นมุมข้าง/มุมหลัง/มือ/แสงเงาเพื่อกันหน้าเพี้ยน)\n"
         f"5. วางแผน {scenes_n} ซีน ซีนละ {shots_n} ช็อตที่ต่อเรื่องกันอย่างละมุน\n\n"
         "เขียนร่างบทภาพยนตร์ภาษาไทยพูดจริง + ลำดับช็อตออกมาให้ดีที่สุด:"
     )
@@ -2380,13 +2412,14 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         f"บทต้นฉบับ:\n{source_material}\n\n"
         "กฎจัดรูป JSON:\n"
         "1. คงภาษาพูดธรรมชาติและความคมไว้ครบ ใส่ [pause] คั่นทุก 18-32 ตัวอักษร ห้ามใส่ HTML หรือ *\n"
-        "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'narrator' (ผู้เล่า), 'ton' (ผู้ชาย), 'friend' (เพื่อน) ห้ามปนบทคนอื่นในซีนผู้เล่า\n"
+        "2. แยก speaker ให้ตรงเพศ/ตัวละคร: 'friend' (เพื่อนใช้ voice_preset='friend_excited'), 'ton' (ต้นใช้ voice_preset='ton_smug'), 'narrator' (ผู้เล่าใช้ 'narrator_warm') ห้ามปนบท 2 คนในซีนเดียว\n"
         "3. เลือกซีนพีก 1-2 ซีนใส่ช่อง hero_quote (ประโยคเด็ดสั้นๆ ไม่เกิน 22 ตัวอักษร) ซีนอื่นปล่อย hero_quote เป็น ''\n"
-        f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่องตามที่บทต้นฉบับเลือกไว้ (สามารถมีภาพพระสงฆ์ พระพุทธรูป หรือคนในฉากบรรยายได้ปกติ) และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"
-        "5. ตั้ง type='story_image', bullet_card=[], sutta_ref='', title สั้นเท่ไม่เกิน 26 ตัวอักษร\n\n"
+        f"4. ทุกซีนต้องมี shots จำนวน {shots_n} ข้อ คุมสไตล์ภาพเดียวกันทั้งเรื่อง และลงท้ายด้วย ', no text, no watermark, vertical 9:16'\n"
+        f"{card_rule_p2}\n"
+        "6. title สั้นเท่ไม่เกิน 26 ตัวอักษร\n\n"
         "ตอบเป็น JSON รูปแบบนี้เท่านั้น:\n"
-        f'{{"episode_code":"{ep_code}","story_mode":"{story_mode_key}","title":"...","sutta_ref":"","disclaimer":"","continuity_summary":"...","hashtags":"#ธรรมใกล้ใจ #หนังสั้น #ข้อคิดชีวิต",'
-        '"scenes":[{"id":1,"type":"story_image","speaker":"narrator","speaker_name":"","voice_preset":"narrator_warm","side":"none","mood":"calm","text":"... [pause] ...","hero_quote":"","caption_pop":"","bullet_card":[],"bg_prompt":"...","shots":["shot 1 ..., no text, no watermark, vertical 9:16","shot 2 ..., no text, no watermark, vertical 9:16"],"video_prompt":""}]}'
+        f'{{"episode_code":"{ep_code}","story_mode":"{story_mode_key}","title":"...","sutta_ref":"","disclaimer":"","continuity_summary":"...","hashtags":"#ธรรมใกล้ใจ #ข้อคิดชีวิต #หนังสั้น",'
+        '"scenes":[{"id":1,"type":"story_image","speaker":"friend","speaker_name":"เพื่อน","voice_preset":"friend_excited","side":"none","mood":"warm","text":"... [pause] ...","hero_quote":"","caption_pop":"","bullet_card":[],"bg_prompt":"...","shots":["shot 1 ..., no text, no watermark, vertical 9:16","shot 2 ..., no text, no watermark, vertical 9:16"],"video_prompt":""}]}'
     )
 
     data = call_llm_for_script(pass2_prompt)
@@ -2394,6 +2427,8 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
     for sc in (data.get("scenes") or []):
         sc["type"] = "story_image"
         sc.setdefault("hero_quote", "")
+        if not allow_card:
+            sc["bullet_card"] = []
         shots = sc.get("shots")
         raw_shots = shots[:shots_n] if (isinstance(shots, list) and shots) else [sc.get("bg_prompt") or cfg["style_lock"]]
         cleaned_shots = []
@@ -2412,8 +2447,10 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
 
 def _parse_story_mode_key(raw_mode: str) -> str:
-    u = str(raw_mode or "AUTO_RANDOM").upper()
-    if "LEGACY" in u or "CLASSIC" in u:
+    u = str(raw_mode or "CLASSIC_STORY_PREMIUM").upper()
+    if "CLASSIC_STORY_PREMIUM" in u or "PREMIUM" in u:
+        return "CLASSIC_STORY_PREMIUM"
+    if "LEGACY" in u or "CLASSIC_25D" in u:
         return "LEGACY_CLASSIC"
     for k in STORY_MODE_PRESETS:
         if k in u:

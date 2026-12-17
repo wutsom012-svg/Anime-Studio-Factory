@@ -292,7 +292,7 @@ __FONT_FACES__
       text-align: center; z-index: 25; pointer-events: none;
     }
     .sub-block { position: absolute; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; opacity: 0; visibility: hidden; }
-    .sub-speaker { font-size: 17px; font-weight: 500; letter-spacing: 1.2px; color: #f8d692; margin-bottom: 6px; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85); }
+    .sub-speaker { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 999px; background: rgba(20, 18, 16, 0.56); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(240, 200, 120, 0.45); font-size: 16px; font-weight: 500; letter-spacing: 1px; color: #f8d692; margin-bottom: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
     .sub-text { font-size: 28px; line-height: 1.38; font-weight: 500; color: #fffbf4; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); word-break: keep-all; }
   </style>
 </head>
@@ -489,7 +489,7 @@ __FONT_FACES__
         if (spkName) {
           const spkEl = document.createElement("div");
           spkEl.className = "sub-speaker";
-          spkEl.textContent = "— " + spkName + " —";
+          spkEl.textContent = spkName;
           block.appendChild(spkEl);
         }
         const txtEl = document.createElement("div");
@@ -562,7 +562,7 @@ def main():
         script = core.resolve_script_by_source({})
 
     resolved_mode = str(script.get("story_mode") or sm_key)
-    print(f"🎬 HyperFrames Crayon V6.1 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
+    print(f"🎬 HyperFrames Cinema V6.2 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
 
     scene_wavs = []
     scene_durs = []
