@@ -136,7 +136,7 @@ async function renderWithPlaywrightDeterministic() {
         "-y", "-v", "error",
         "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", String(FPS),
         "-i", "-",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,setdar=9/16", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,setdar=9/16", "-pix_fmt", "yuv420p",
         RAW_MP4,
       ],
       { stdio: ["pipe", "inherit", "inherit"] }
