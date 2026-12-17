@@ -31,6 +31,35 @@ def _load_character_png_map_json() -> str:
                 cmap[p.stem] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
     return json.dumps(cmap)
 
+
+def _gatekeep_cast_before_render(script_data: dict, mode_key: str) -> None:
+    """ถ้าเป็นตัวละครเดิมที่มีครบ -> รันต่อปกติ | ถ้ามีตัวละครใหม่ -> ส่งลงชีต + แจ้ง Telegram แล้วหยุดรอ"""
+    mode_u = str(mode_key or "").upper()
+    if not (mode_u.startswith("WALK_") or "JONG" in mode_u):
+        return
+    req = set()
+    if mode_u.startswith("WALK_"):
+        req.update(["nen", "dharma"] if "NEN" in mode_u else ["ton", "friend"])
+    elif "JONG" in mode_u:
+        req.add("jong")
+    for sc in (script_data.get("scenes") or []):
+        cid = str(sc.get("char_id") or "").strip().lower()
+        if cid and cid not in ("narrator", "none"):
+            req.add(cid)
+    if not req:
+        return
+    try:
+        from cast_gatekeeper import check_and_enqueue_missing_cast
+        ep_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(script_data.get("episode_id") or script_data.get("title") or mode_u))[:28] or mode_u
+        missing = check_and_enqueue_missing_cast(ep_id, sorted(req))
+        if missing and str(os.environ.get("ALLOW_SVG_FALLBACK", "")).lower() not in ("1", "true"):
+            print(f"⏸️ หยุดเรนเดอร์ชั่วคราวเพื่อรอตัวละครใหม่: {missing} (ส่งคิวลงชีตและแจ้ง Telegram แล้ว)", flush=True)
+            sys.exit(0)
+    except SystemExit:
+        raise
+    except Exception as e:
+        print(f"⚠️ Cast Gatekeeper check skipped: {e}", flush=True)
+
 HF_FPS = 24
 
 
@@ -865,6 +894,7 @@ def main():
 
     resolved_mode = str(script.get("story_mode") or sm_key)
     print(f"🎬 HyperFrames Cinema V6.2 | {script.get('title', 'ธรรมใกล้ใจ')} | Mode={resolved_mode}", flush=True)
+    _gatekeep_cast_before_render(script, story_mode_key)
 
     scene_wavs = []
     scene_durs = []

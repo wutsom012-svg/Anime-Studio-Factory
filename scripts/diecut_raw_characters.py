@@ -82,6 +82,15 @@ def die_cut_to_sticker(raw_bytes: bytes) -> Image.Image:
     return Image.alpha_composite(border_img, canvas)
 
 
+def _sync_gas_diecut_ready(frame_name: str):
+    gas_url = os.environ.get('DHARMA_GAS_URL', '').strip()
+    if not gas_url:
+        return
+    try:
+        requests.post(gas_url, json={'action': 'mark_char_status', 'frame_name': frame_name, 'status': 'DIECUT_READY'}, timeout=20)
+    except Exception as e:
+        print(f'⚠️ GAS sync skipped: {e}', flush=True)
+
 def _notify_telegram(png_path: Path):
     tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     cid = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -114,6 +123,7 @@ def main():
         sticker.save(dst, "PNG", optimize=True)
         src.unlink(missing_ok=True)
         print(f"💾 บันทึก {dst} ({sticker.size[0]}x{sticker.size[1]}) และเคลียร์ไฟล์ดิบเรียบร้อย!", flush=True)
+        _sync_gas_diecut_ready(safe_stem)
         _notify_telegram(dst)
         processed += 1
 
