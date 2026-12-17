@@ -651,29 +651,64 @@ def _build_free_first_key_queue(start_idx: int):
 
 def call_llm_for_script(full_prompt: str) -> dict:
     global _LLM_KEY_IDX
-    key_queue, nf = _build_free_first_key_queue(_LLM_KEY_IDX)
-    if not key_queue:
+    free_keys, paid_keys = _ordered_gemini_keys()
+    if not free_keys and not paid_keys:
         raise RuntimeError("❌ ไม่พบ Gemini API Key (ตั้ง GEMINI_FREE_KEYS หรือ DHARMA_LLM_KEY)")
 
-    model_chain = [
-        ("gemini-4-hydrogen", 300),
-        ("gemini-3.8-flash", 120),
-        ("gemini-2.5-flash", 120),
-        ("gemini-flash-latest", 120),
-    ]
+    if not paid_keys:
+        print("⚠️ คำเตือน: ไม่พบคีย์ Paid (DHARMA_LLM_KEY) ใน GitHub Secrets — จะใช้ได้เฉพาะคีย์ฟรี", flush=True)
+
+    free_models = [("gemini-4-hydrogen", 90), ("gemini-3.8-flash", 40)]
+    paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 60), ("gemini-flash-latest", 60)]
+
+    t_start = time.time()
     last_err = ""
-    for mdl, req_timeout in model_chain:
-        free_503_count = 0
-        for key, is_paid, knum, ktot in key_queue:
-            if (not is_paid) and free_503_count >= 2:
-                continue  # คีย์ฟรีติด 503 ครบ 2 ตัว -> ข้ามไปใช้คีย์ Paid สำรองเลย
-            tag = f"PAID-BACKUP ...{key[-4:]}" if is_paid else f"Free#{knum}/{ktot}"
-            max_tries = 2 if is_paid else 1
-            for t_i in range(max_tries):
+
+    # เฟส 1: คีย์ฟรี (gemini-4-hydrogen ให้เวลาคิด 90 วิ, งบเวลารวมคีย์ฟรีไม่เกิน 100 วิ)
+    if free_keys:
+        nf = len(free_keys)
+        for mdl, req_timeout in free_models:
+            elapsed = time.time() - t_start
+            if elapsed >= 100.0:
+                print(f"⚡ คีย์ฟรีใช้เวลารวมครบ {elapsed:.0f} วิแล้ว -> ตัดเข้าคีย์ Paid ทันที!", flush=True)
+                break
+            fi = _LLM_KEY_IDX % nf
+            key = free_keys[fi]
+            _LLM_KEY_IDX = (fi + 1) % nf
+            tag = f"Free#{fi+1}/{nf}"
+            try:
+                print(f"⏳ [FREE] {mdl} [{tag}] กำลังเขียนบท JSON... (timeout {req_timeout}s)", flush=True)
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+                r = requests.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": full_prompt}]}],
+                        "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
+                    },
+                    timeout=req_timeout,
+                )
+                if r.status_code == 200:
+                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    data = _extract_json_dict(txt)
+                    print(f"🧠 [{mdl} | {tag}] เขียนบทสำเร็จ: {data.get('title', '')} ({len(data['scenes'])} ซีน)", flush=True)
+                    return _enforce_visual_style_prompts(data)
+                last_err = f"HTTP {r.status_code}: {r.text[:120]}"
+                print(f"❌ [HTTP {r.status_code} ERROR] {mdl} [{tag}] -> {r.text[:120]}", flush=True)
+            except requests.exceptions.Timeout:
+                last_err = f"Timeout {req_timeout}s"
+                print(f"⏱️ [TIMEOUT {req_timeout}s] {mdl} [{tag}] คีย์ฟรีคิดนานเกินกำหนด (ไม่ติด Error) -> ตัดสายไปตัวถัดไป", flush=True)
+            except Exception as e:
+                last_err = str(e)[:120]
+                print(f"💥 [SYSTEM ERROR] {mdl} [{tag}] -> {last_err}", flush=True)
+
+    # เฟส 2: ตัดเข้าคีย์ Paid (DHARMA_LLM_KEY)
+    for mdl, req_timeout in paid_models:
+        for pk in paid_keys:
+            tag = f"PAID ...{pk[-4:]}"
+            for t_i in range(2):
                 try:
-                    retry_lbl = f" (retry {t_i+1}/{max_tries})" if t_i > 0 else ""
-                    print(f"⏳ กำลังให้ {mdl} [{tag}]{retry_lbl} เขียนบท JSON... (รอสูงสุด {req_timeout} วิ)", flush=True)
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+                    print(f"💳 [PAID FAST-TRACK] {mdl} [{tag}] เขียนบท JSON... (timeout {req_timeout}s)", flush=True)
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={pk}"
                     r = requests.post(
                         url,
                         json={
@@ -685,36 +720,23 @@ def call_llm_for_script(full_prompt: str) -> dict:
                     if r.status_code == 200:
                         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                         data = _extract_json_dict(txt)
-                        if (not is_paid) and nf > 0:
-                            _LLM_KEY_IDX = knum % nf
                         print(f"🧠 [{mdl} | {tag}] เขียนบทสำเร็จ: {data.get('title', '')} ({len(data['scenes'])} ซีน)", flush=True)
                         return _enforce_visual_style_prompts(data)
-                    last_err = f"HTTP {r.status_code}: {r.text[:140]}"
-                    print(f"⚠️ LLM ({mdl} [{tag}]) {last_err}", flush=True)
-                    if r.status_code == 404:
-                        free_503_count = 99
-                        break
-                    if r.status_code in (500, 502, 503, 504):
-                        if is_paid and t_i + 1 < max_tries:
-                            print("⏳ คีย์ Paid สำรองเจอ 503 -> พัก 6 วิแล้วลองซ้ำ 1 รอบ...", flush=True)
-                            time.sleep(6)
-                            continue
-                        if not is_paid:
-                            free_503_count += 1
-                            time.sleep(2)
-                        break
+                    last_err = f"HTTP {r.status_code}: {r.text[:120]}"
+                    print(f"❌ [PAID HTTP {r.status_code} ERROR] {mdl} [{tag}] -> {r.text[:120]}", flush=True)
+                    if r.status_code in (500, 502, 503, 504) and t_i == 0:
+                        time.sleep(4)
+                        continue
                     break
                 except requests.exceptions.Timeout:
-                    last_err = f"Timeout {req_timeout}s"
-                    print(f"⏭️ LLM ({mdl} [{tag}]) Timeout {req_timeout}s -> ข้ามโมเดลถัดไปทันที", flush=True)
-                    free_503_count = 99
+                    last_err = f"PAID Timeout {req_timeout}s"
+                    print(f"⏱️ [PAID TIMEOUT {req_timeout}s] {mdl} [{tag}] คิดนานเกินกำหนด -> ข้ามโมเดลถัดไป", flush=True)
                     break
                 except Exception as e:
-                    last_err = str(e)[:140]
-                    print(f"⚠️ LLM ({mdl} [{tag}]) error: {last_err}", flush=True)
+                    last_err = str(e)[:120]
+                    print(f"💥 [PAID SYSTEM ERROR] {mdl} [{tag}] -> {last_err}", flush=True)
                     break
-            if free_503_count >= 99:
-                break
+
     raise RuntimeError(f"❌ เรียก LLM ทุกโมเดลไม่สำเร็จ: {last_err}")
 
 
@@ -2354,66 +2376,66 @@ STORY_MODE_PRESETS = {
 
 def _call_llm_raw_text(prompt: str) -> str:
     global _LLM_KEY_IDX
-    key_queue, nf = _build_free_first_key_queue(_LLM_KEY_IDX)
-    if not key_queue:
+    free_keys, paid_keys = _ordered_gemini_keys()
+    if not free_keys and not paid_keys:
         return ""
-    model_chain = [
-        ("gemini-4-hydrogen", 300),
-        ("gemini-3.8-flash", 120),
-        ("gemini-2.5-flash", 120),
-        ("gemini-flash-latest", 120),
-    ]
-    for mdl, req_timeout in model_chain:
-        free_503_count = 0
-        for key, is_paid, knum, ktot in key_queue:
-            if (not is_paid) and free_503_count >= 2:
-                continue
-            tag = f"PAID-BACKUP ...{key[-4:]}" if is_paid else f"Free#{knum}/{ktot}"
-            max_tries = 2 if is_paid else 1
-            for t_i in range(max_tries):
-                try:
-                    retry_lbl = f" (retry {t_i+1}/{max_tries})" if t_i > 0 else ""
-                    print(f"🎬 [Pass 1 Showrunner | {mdl} [{tag}]]{retry_lbl} กำลังคิดบทและมุมกล้องอย่างอิสระ...", flush=True)
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
-                    r = requests.post(
-                        url,
-                        json={
-                            "contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"temperature": 0.92},
-                        },
-                        timeout=req_timeout,
-                    )
-                    if r.status_code == 200:
-                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                        if len(txt) > 120:
-                            if (not is_paid) and nf > 0:
-                                _LLM_KEY_IDX = knum % nf
-                            print(f"✨ [Pass 1 สำเร็จ] ได้บทต้นฉบับจาก {mdl} [{tag}] ({len(txt)} ตัวอักษร)", flush=True)
-                            return txt
-                    else:
-                        print(f"⚠️ Pass1 ({mdl} [{tag}]) HTTP {r.status_code}: {r.text[:90]}", flush=True)
-                        if r.status_code == 404:
-                            free_503_count = 99
-                            break
-                        if r.status_code in (500, 502, 503, 504):
-                            if is_paid and t_i + 1 < max_tries:
-                                print("⏳ คีย์ Paid สำรองเจอ 503 -> พัก 6 วิแล้วลองซ้ำ 1 รอบ...", flush=True)
-                                time.sleep(6)
-                                continue
-                            if not is_paid:
-                                free_503_count += 1
-                                time.sleep(2)
-                            break
-                        break
-                except requests.exceptions.Timeout:
-                    print(f"⏭️ Pass1 ({mdl} [{tag}]) Timeout {req_timeout}s -> ข้ามโมเดล", flush=True)
-                    free_503_count = 99
-                    break
-                except Exception as e:
-                    print(f"⚠️ Pass1 ({mdl} [{tag}]) error: {str(e)[:90]}", flush=True)
-                    break
-            if free_503_count >= 99:
+
+    t_start = time.time()
+    # เฟส 1: คีย์ฟรี (gemini-4-hydrogen ให้เวลาคิด 90 วิ, งบเวลารวมคีย์ฟรีไม่เกิน 100 วิ)
+    if free_keys:
+        nf = len(free_keys)
+        for mdl, req_timeout in [("gemini-4-hydrogen", 90), ("gemini-3.8-flash", 40)]:
+            elapsed = time.time() - t_start
+            if elapsed >= 100.0:
+                print(f"⚡ Pass1 คีย์ฟรีใช้เวลารวมครบ {elapsed:.0f} วิ -> ตัดเข้าคีย์ Paid ทันที!", flush=True)
                 break
+            fi = _LLM_KEY_IDX % nf
+            key = free_keys[fi]
+            _LLM_KEY_IDX = (fi + 1) % nf
+            tag = f"Free#{fi+1}/{nf}"
+            try:
+                print(f"🎬 [Pass 1 FREE | {mdl} [{tag}]] กำลังคิดบท... (timeout {req_timeout}s)", flush=True)
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}"
+                r = requests.post(
+                    url,
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.92}},
+                    timeout=req_timeout,
+                )
+                if r.status_code == 200:
+                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if len(txt) > 120:
+                        print(f"✨ [Pass 1 สำเร็จ] ได้บทต้นฉบับจาก {mdl} [{tag}] ({len(txt)} ตัวอักษร)", flush=True)
+                        return txt
+                else:
+                    print(f"❌ [Pass 1 HTTP {r.status_code} ERROR] {mdl} [{tag}]", flush=True)
+            except requests.exceptions.Timeout:
+                print(f"⏱️ [Pass 1 TIMEOUT {req_timeout}s] {mdl} [{tag}] คีย์ฟรีคิดนานเกินกำหนด (ไม่ติด Error) -> ตัดสายไปตัวถัดไป", flush=True)
+            except Exception as e:
+                print(f"💥 [Pass 1 SYSTEM ERROR] {mdl} [{tag}] -> {str(e)[:80]}", flush=True)
+
+    # เฟส 2: ตัดเข้าคีย์ Paid ทันที
+    for mdl, req_timeout in [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 60), ("gemini-flash-latest", 60)]:
+        for pk in paid_keys:
+            tag = f"PAID ...{pk[-4:]}"
+            try:
+                print(f"💳 [Pass 1 PAID FAST-TRACK | {mdl} [{tag}]] กำลังคิดบท... (timeout {req_timeout}s)", flush=True)
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={pk}"
+                r = requests.post(
+                    url,
+                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.92}},
+                    timeout=req_timeout,
+                )
+                if r.status_code == 200:
+                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if len(txt) > 120:
+                        print(f"✨ [Pass 1 สำเร็จด้วย {tag}] ({len(txt)} ตัวอักษร)", flush=True)
+                        return txt
+                else:
+                    print(f"❌ [Pass 1 PAID HTTP {r.status_code} ERROR] {mdl} [{tag}]", flush=True)
+            except requests.exceptions.Timeout:
+                print(f"⏱️ [Pass 1 PAID TIMEOUT {req_timeout}s] {mdl} [{tag}] -> ข้ามโมเดลถัดไป", flush=True)
+            except Exception as e:
+                print(f"💥 [Pass 1 PAID SYSTEM ERROR] {mdl} [{tag}] -> {str(e)[:80]}", flush=True)
     return ""
 
 
