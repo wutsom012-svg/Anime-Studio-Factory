@@ -385,6 +385,29 @@ __FONT_FACES__
     body.walk-mode .hero_quote {
       top: 135px !important; bottom: auto !important;
     }
+    /* V6.8.4: กันการ์ดสรุปทับหัวตัวละครในโหมด WALK_ */
+    body.walk-mode #cards-layer {
+      top: 150px !important;
+      bottom: auto !important;
+      align-items: flex-start !important;
+      justify-content: flex-start !important;
+      padding-top: 0 !important;
+    }
+    body.walk-mode .bullet-card,
+    body.walk-mode .summary-card,
+    body.walk-mode #cards-layer > div {
+      max-height: 410px !important;
+      padding: 20px 24px !important;
+      margin-top: 0 !important;
+      transform-origin: top center !important;
+    }
+    body.walk-mode #walk-stage {
+      bottom: 245px !important;
+    }
+    body.walk-mode .walk-actor {
+      width: 205px !important;
+      height: 275px !important;
+    }
     #cards-layer { position: absolute; top: 230px; left: 42px; width: 558px; z-index: 22; pointer-events: none; }
     .glass-card {
       position: absolute; top: 0; left: 0; width: 100%; padding: 24px 26px 22px;
@@ -586,32 +609,48 @@ __FONT_FACES__
 
       const stepDur = 0.55;
       const steps = Math.ceil(DATA.total_dur / stepDur);
+      // V6.8.4: เก็บช่วงเวลาที่ตัวละครแต่ละฝั่งกำลังพูด เพื่อไม่ให้ลูปเดินเปิด sp-step ซ้อนกับ sp-talk
+      const talkWindows = [[], []];
+      (DATA.scenes || []).forEach((sc) => {
+        const s0 = Number(sc.start || 0);
+        const s1 = s0 + Number(sc.duration || 0);
+        const spk = String(sc.speaker || sc.side || "").toLowerCase();
+        const isLeft = spk === "left" || spk === "friend" || spk === "nen";
+        const isRight = spk === "right" || spk === "ton" || spk === "dharma";
+        if (isLeft) talkWindows[0].push([s0 - 0.05, s1 + 0.05]);
+        if (isRight) talkWindows[1].push([s0 - 0.05, s1 + 0.05]);
+      });
+      const isTalkingAt = (ai, t) => talkWindows[ai].some(([a, b]) => t >= a && t <= b);
+
       [leftActor, rightActor].forEach((act, ai) => {
         const bob = act.querySelector(".actor-bob");
         const spBase = act.querySelector(".sp-base");
         const spStep = act.querySelector(".sp-step");
+        const spTalk = act.querySelector(".sp-talk");
         const spBlink = act.querySelector(".sp-blink");
         const phase = ai * 0.24;
 
         if (spBase) {
-          // V6.6: เลิกบีบแกน scaleX/scaleY (ภาพไม่เบี้ยว 100%) ใช้สลับเฟรมก้าวเดิน + เด้งขึ้นลงเบาๆ
           const strideDur = 0.56;
           const strideCount = Math.ceil(DATA.total_dur / strideDur);
           for (let s = 0; s < strideCount; s++) {
             const st = s * strideDur + phase;
             if (st >= DATA.total_dur) break;
+            if (isTalkingAt(ai, st)) continue;
             if (bob) {
-              tl.to(bob, { y: -7, rotation: (s % 2 === 0 ? -1.4 : 1.4), duration: strideDur * 0.5, ease: "sine.out" }, st);
+              tl.to(bob, { y: -6, rotation: (s % 2 === 0 ? -1.2 : 1.2), duration: strideDur * 0.5, ease: "sine.out" }, st);
               tl.to(bob, { y: 0, rotation: 0, duration: strideDur * 0.5, ease: "sine.in" }, st + strideDur * 0.5);
             }
             if (spStep) {
               const showStep = (s % 2 === 1);
               tl.set(spBase, { opacity: showStep ? 0 : 1 }, st);
               tl.set(spStep, { opacity: showStep ? 1 : 0 }, st);
+              if (spTalk) tl.set(spTalk, { opacity: 0 }, st);
             }
           }
           if (spBlink) {
             for (let bt = 1.8 + ai * 1.1; bt < DATA.total_dur - 0.3; bt += 3.6) {
+              if (isTalkingAt(ai, bt)) continue;
               tl.set(spBlink, { opacity: 1 }, bt);
               tl.set(spBlink, { opacity: 0 }, bt + 0.14);
             }
@@ -662,6 +701,9 @@ __FONT_FACES__
           const spBase = talkAct.querySelector(".sp-base");
           const spStep = talkAct.querySelector(".sp-step");
           const spTalk = talkAct.querySelector(".sp-talk");
+          const spBlinkT = talkAct.querySelector(".sp-blink");
+          if (spStep) tl.set(spStep, { opacity: 0 }, scStart);
+          if (spBlinkT) tl.set(spBlinkT, { opacity: 0 }, scStart);
 
           if (emoteEl) {
             const em = EMOTE_BY_MOOD[sc.mood] || "✨";
