@@ -160,7 +160,11 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
     import base64 as _b64
 
     accounts = _load_cf_accounts()
-    clean_prompt = str(prompt or "").strip()[:1000]
+    clean_prompt = re.sub(r"[\u0E00-\u0E7F]+", " ", str(prompt or ""))
+    clean_prompt = re.sub(r"\s+", " ", clean_prompt).strip(" ,.")
+    if clean_prompt and "no text" not in clean_prompt.lower():
+        clean_prompt += ", no text, no watermark, no letters"
+    clean_prompt = clean_prompt[:1000]
     total = len(accounts)
 
     if total == 0:
@@ -276,15 +280,18 @@ def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
     return False
 
 def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
-    safe_text = html.escape(narration)
+    raw = str(narration or "").strip()
+    try:
+        from pythainlp.tokenize import word_tokenize as _th_tok
+        tokens = _th_tok(raw, engine="newmm", keep_whitespace=True)
+        safe_text = "<wbr>".join(html.escape(tok) for tok in tokens)
+    except Exception:
+        safe_text = html.escape(raw)
     if bp.get("karaoke_style") == "none":
         return safe_text
     safe_hl = html.escape(highlight or "").strip()
     if safe_hl and safe_hl in safe_text:
         return safe_text.replace(safe_hl, f'<span class="hl">{safe_hl}</span>', 1)
-    words = safe_text.split(" ")
-    if len(words) >= 2:
-        return f'<span class="hl">{words[0]}</span> ' + " ".join(words[1:])
     return safe_text
 
 def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, timings: list, bp: dict) -> str:
@@ -453,7 +460,7 @@ mark {{
   font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
   font-weight: 600 !important;
   letter-spacing: 0.015em !important;
-  word-break: break-word !important;
+  word-break: keep-all !important;
   overflow-wrap: break-word !important;
   text-wrap: balance;
   paint-order: stroke fill !important;
@@ -1026,38 +1033,30 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
 
     expect_gender = "MALE" if style_mode in ("GEMINI_ANIME_MALE", "GEMINI_DEEP") else "FEMALE"
-    is_anime_pace = style_mode in ("GEMINI_ANIME_MALE", "GEMINI_ANIME_FEMALE")
 
     if style_mode == "GEMINI_ANIME_MALE":
         voice_name = "Fenrir"
         base_style_hint = (
-            "Speak strictly in a clear, steady 26-year-old Thai MALE voice (baritone) telling an exciting anime recap to a close friend. "
-            "Maintain a brisk, tight, confident storytelling pace from the first word to the last word, "
-            "authentic everyday Bangkok Thai pronunciation, no slow trailing pauses, no whispering, no shouting:\n"
+            "Speak strictly in a clear, steady 26-year-old Thai MALE voice (baritone) narrating an engaging anime story to a close friend. "
+            "Maintain a confident, natural storytelling pace with crisp Bangkok Thai pronunciation, no whispering, no shouting:\n"
         )
-        retry_reinforce = "IMPORTANT: Use a DEEP THAI MALE VOICE ONLY (never female). Brisk confident anime recap tempo:\n"
+        retry_reinforce = "IMPORTANT: Use a DEEP THAI MALE VOICE ONLY (never female). Clear natural Thai storytelling:\n"
     elif style_mode == "GEMINI_ANIME_FEMALE":
         voice_name = "Aoede"
         base_style_hint = (
-            "Speak strictly in a clear, steady young Thai FEMALE voice telling an exciting anime recap to a close friend. "
-            "Maintain a brisk, tight, confident storytelling pace from start to finish, "
-            "authentic everyday Bangkok Thai pronunciation, no slow trailing pauses, no shouting:\n"
+            "Speak strictly in a clear, steady young Thai FEMALE voice narrating an engaging anime story to a close friend. "
+            "Maintain a confident, natural storytelling pace with authentic everyday Bangkok Thai pronunciation:\n"
         )
-        retry_reinforce = "IMPORTANT: Use a CLEAR YOUNG THAI FEMALE VOICE ONLY (never male). Brisk confident anime recap tempo:\n"
+        retry_reinforce = "IMPORTANT: Use a CLEAR YOUNG THAI FEMALE VOICE ONLY (never male). Clear natural Thai storytelling:\n"
     elif style_mode == "GEMINI_DEEP":
         voice_name = "Charon"
-        base_style_hint = (
-            "Speak strictly in a warm, steady, deep Thai MALE documentary narrator voice with clear human rhythm:\n"
-        )
+        base_style_hint = "Speak strictly in a warm, steady, deep Thai MALE documentary narrator voice with clear human rhythm:\n"
         retry_reinforce = "IMPORTANT: Use a DEEP THAI MALE VOICE ONLY (never female):\n"
     else:
         voice_name = "Aoede"
-        base_style_hint = (
-            "Speak strictly in a natural, warm, clear young Thai FEMALE voice with authentic everyday Thai pronunciation:\n"
-        )
+        base_style_hint = "Speak strictly in a natural, warm, clear young Thai FEMALE voice with authentic everyday Thai pronunciation:\n"
         retry_reinforce = "IMPORTANT: Use a CLEAR THAI FEMALE VOICE ONLY (never male):\n"
 
-    # ล้างเครื่องหมายที่ทำให้ AI หยุดยาวหรือตวัดหางเสียงเพี้ยน
     clean_text = str(text or "").strip()
     clean_text = _re.sub(r"[?!؟]+", " ", clean_text)
     clean_text = _re.sub(r"\.{2,}", " ", clean_text)
@@ -1068,6 +1067,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     api_base = "https" + "://" + gen_host + "/v1beta/models"
     mdl = "gemini-2.5-flash-preview-tts"
     timeout_hits = 0
+    max_timeout_hits = max(4, len(keys))
     gender_retries = 0
     max_gender_retries = 2
     best_pcm = None
@@ -1077,24 +1077,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
         p_out = Path(out_path)
         pcm_tmp = p_out.with_suffix(".v294.pcm")
         pcm_tmp.write_bytes(pcm_data)
-        # โหมดสปอยล์อนิเมะ: ตัดเดดแอร์ที่เงียบเกิน 0.25 วิออก (ไม่บิดพิทช์เสียง) ให้จังหวะกระชับเท่าซีน 00:36 ทุกซีน
-        if is_anime_pace:
-            af_trim = "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-48dB:stop_periods=-1:stop_duration=0.25:stop_threshold=-48dB"
-            ff = _orig_run(
-                [
-                    "ffmpeg", "-y", "-v", "error",
-                    "-f", "s16le", "-ar", "24000", "-ac", "1",
-                    "-i", str(pcm_tmp),
-                    "-af", af_trim,
-                    "-c:a", "libmp3lame", "-b:a", "192k",
-                    str(p_out),
-                ],
-                capture_output=True, text=True, timeout=30
-            )
-            if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400:
-                pcm_tmp.unlink(missing_ok=True)
-                return True
-        ff2 = _orig_run(
+        ff = _orig_run(
             [
                 "ffmpeg", "-y", "-v", "error",
                 "-f", "s16le", "-ar", "24000", "-ac", "1",
@@ -1105,10 +1088,12 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
             capture_output=True, text=True, timeout=30
         )
         pcm_tmp.unlink(missing_ok=True)
-        return ff2.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400
+        return ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400
 
-    for step in range(len(keys) + max_gender_retries):
-        idx = (_V294_GEMINI_TTS_CURSOR + step) % len(keys)
+    total_steps = len(keys) + max_gender_retries
+    for _ in range(total_steps):
+        idx = _V294_GEMINI_TTS_CURSOR % len(keys)
+        _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
         key = keys[idx]
         url = f"{api_base}/{mdl}:generateContent?key={key}"
         active_hint = (retry_reinforce + base_style_hint) if gender_retries > 0 else base_style_hint
@@ -1124,7 +1109,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
             }
         }
         try:
-            r = requests.post(url, json=payload, timeout=25)
+            r = requests.post(url, json=payload, timeout=35)
             if r.status_code == 200:
                 cands = r.json().get("candidates") or []
                 parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
@@ -1150,36 +1135,33 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                                 f"🛡️ [Gender Guard] ตรวจพบเสียงหลุดเพศ (F0={f0:.0f}Hz, ต้องการ {expect_gender}) -> รีเจนรอบ {gender_retries}/{max_gender_retries}",
                                 flush=True,
                             )
-                            _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
                             break
 
                         if _encode_pcm_to_mp3(best_pcm if wrong_gender else pcm_bytes):
-                            _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
                             return True
             elif r.status_code == 404:
                 _V294_GEMINI_TTS_DEAD = True
                 print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS", flush=True)
                 return False
             elif r.status_code == 429:
-                print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ลองคีย์ถัดไป", flush=True)
+                print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ขยับไปคีย์ถัดไป", flush=True)
             else:
-                print(f"⚠️ Gemini TTS HTTP {r.status_code}", flush=True)
+                print(f"⚠️ Gemini TTS HTTP {r.status_code} (คีย์ #{idx + 1})", flush=True)
         except requests.exceptions.Timeout:
             timeout_hits += 1
-            print(f"⏱️ Gemini TTS คีย์ #{idx + 1} timed out (25s)", flush=True)
-            if timeout_hits >= 2:
+            print(f"⏱️ Gemini TTS คีย์ #{idx + 1} timed out (35s) -> ขยับหนีไปคีย์ถัดไป ({timeout_hits}/{max_timeout_hits})", flush=True)
+            if timeout_hits >= max_timeout_hits:
                 if best_pcm and _encode_pcm_to_mp3(best_pcm):
                     return True
-                print("⚡ Gemini TTS ตอบช้าเกิน 2 ครั้งในซีนนี้ -> สลับใช้ Edge-TTS แทนทันที", flush=True)
+                print("⚡ Gemini TTS ช้าเกินทุกคีย์ในซีนนี้ -> สลับใช้ Edge-TTS สำรอง", flush=True)
                 return False
         except Exception as ex:
             safe_err = _re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
-            print(f"⚠️ Gemini TTS error: {safe_err}", flush=True)
+            print(f"⚠️ Gemini TTS error (คีย์ #{idx + 1}): {safe_err}", flush=True)
 
     if best_pcm and _encode_pcm_to_mp3(best_pcm):
         return True
-    _V294_GEMINI_TTS_DEAD = True
-    print("⚡ Gemini TTS เต็มทุกคีย์ -> สลับกลับ Edge-TTS ทันที", flush=True)
+    print("⚡ Gemini TTS ไม่สำเร็จในซีนนี้ -> ใช้ Edge-TTS สำรอง (ไม่ปิดตายซีนถัดไป)", flush=True)
     return False
 
 def _v294_apply_clean_eq(audio_path):

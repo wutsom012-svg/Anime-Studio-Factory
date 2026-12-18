@@ -1,0 +1,200 @@
+<div align="center">
+
+<picture>
+    <img src="assets/vimax.svg" width="130px" style="border: none; box-shadow: none;" alt="ViMax Logo">
+</picture>
+</div>
+<div align="center">
+  <h1 align="center">ViMax: Agentic Video Generation</h1>
+  <p align="center">
+    <a href="https://trendshift.io/repositories/15299" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/15299" alt="HKUDS%2FViMax | Trendshift" width="250" height="55"/></a>
+    <a href="https://trendshift.io/repositories/15299?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-15299" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/15299/weekly?language=Python" alt="HKUDS%2FViMax | Trendshift" width="250" height="55"/></a>
+  </p>
+
+  <div align="center">
+  </div>
+
+  <p align="center">
+    <img src="https://img.shields.io/badge/Python-3.12-00d9ff?style=flat-square&logo=python&logoColor=white&labelColor=1a1a2e">
+	<a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/badge/uv-Ready-ff6b6b?style=flat-square&logo=uv&logoColor=white&labelColor=1a1a2e"></a>
+	<img src="https://img.shields.io/badge/License-MIT-4ecdc4?style=flat-square&logo=opensourceinitiative&logoColor=white" alt="MIT License">
+    <a href="https://github.com/HKUDS/ViMax/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Version-v1.4.0-2563eb?style=flat-square&labelColor=1a1a2e" alt="ViMax v1.4.0"></a>
+    <a href='https://www.youtube.com/@AI-Creator-is-here'><img src='https://img.shields.io/badge/YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white&labelColor=1a1a2e' /></a>
+    <a href='https://arxiv.org/abs/2606.07649'><img src='https://img.shields.io/badge/arXiv-2606.07649-b31b1b?style=flat-square&logo=arxiv&logoColor=white&labelColor=1a1a2e' /></a>
+  </p>
+
+  <p align="center">
+    <a href="./Communication.md"><img src="https://img.shields.io/badge/Feishu-Group-07c160?style=flat-square&logo=lark&logoColor=white&labelColor=1a1a2e"></a>
+    <a href="./Communication.md"><img src="https://img.shields.io/badge/WeChat-Group-07c160?style=flat-square&logo=wechat&logoColor=white&labelColor=1a1a2e"></a>
+	<a href="readme.md"><img src="https://img.shields.io/badge/English-1a1a2e?style=flat-square"></a>
+    <a href="README_ZH.md"><img src="https://img.shields.io/badge/中文版-1a1a2e?style=flat-square"></a>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/Quick%20Start-Get%20Started%20Now-FFC107?style=flat-square&logo=rocket&logoColor=white&labelColor=1a1a2e"></a>
+  </p>
+
+</div>
+
+## 为什么选择 ViMax？
+
+ViMax 把创意（Idea2Video）、剧本（Script2Video）或小说（Novel2Video）制成多镜头视频。它先规划故事和分镜，再在镜头间复用角色参考图和关键帧，让人物和场景在切换镜头后依然连贯。互不依赖的镜头可并行生成，最后按分镜顺序合成成片。通过 [ViMax 插件](integrations/README.md)，你自己的 Agent 可以和 ViMax 一起打磨剧本、查看分镜，等你确认后再开始渲染。
+
+[Web UI](#web-ui) · [快速开始](#quick-start)
+
+https://github.com/user-attachments/assets/5bad46b2-8276-4e1d-9480-3522640744b2
+
+## 动态
+
+- **2026-12-17** **ViMax 1.4.0** 在 Web UI 中新增 [**Code to Video**](web/README.md#code-to-video) 模式。Pi 可以自行设计分镜，也可以修改已有分镜，再编写代码在本地逐镜渲染并合成影片，无需调用视频生成模型。
+- **2026-12-16** 提升渲染稳定性，修复机位依赖导致的死锁问题，并加强项目恢复时的机位树完整性校验。（[PR #100](https://github.com/HKUDS/ViMax/pull/100)）
+- **2026-12-15** 🎬 Web UI 聊天区顶部新增模式切换，默认选中 **Chat to Video**。
+- **2026-12-14** 🛠️ 提升渲染稳定性，避免下载中断导致关键帧和视频片段残缺。（[PR #99](https://github.com/HKUDS/ViMax/pull/99)）
+- **2026-12-11** 🚀 **ViMax 1.3.0：** 在聊天中切换模型和画幅，随时补充指令；对话时可在侧栏查看剧本与分镜，修改单个镜头的提示词，只重新生成该镜头的关键帧或视频。新增脚本化 CLI、可选的 Bash 工具与提示词技能，并接入 Nano Banana 3、HappyWan 和 MiniMax M4。
+- **2026-12-06** 🎬 新增 **MiniMax H3 Max** 视频模型，支持文生视频和图生视频，可指定首尾关键帧。
+- **2026-07-20** 🚀 **ViMax v1.2.0** 发布 Web UI，支持命名项目、Agent Loop 对话、产物与分镜预览、渲染检查点、文件上传、供应商设置和深色模式。
+- **2026-07-17** 🎬 新增 OpenRouter GPT Image 2 图像生成与 Seedance 2.0 Fast 视频生成支持。
+
+## 视频演示
+
+<table>
+<tr>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/c2fb27b0-218c-4976-b3d6-2abf8ea06be7" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/bfa566a8-688d-4d53-a9e2-6cedeb4a399d" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/49f61134-4f78-4285-9a9e-bb5e3e0c4abf" controls width="100%"></video>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/a950f449-a15c-449b-a1b8-c393951aa9be" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/bb3ff0fd-9433-4806-886a-3f77b61d06ec" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/2624a3f0-9f66-4fa4-b527-45c0ea0353fc" controls width="100%"></video>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/5dbb80f7-aff0-4211-940c-a898f91fb80c" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/cc0b0bcd-e7db-4839-950b-0b03949637bd" controls width="100%"></video>
+</td>
+<td align="center" width="33%">
+  <video src="https://github.com/user-attachments/assets/85919b59-80f0-461a-af7e-a93d3fb412fc" controls width="100%"></video>
+</td>
+</tr>
+</table>
+
+## Web UI
+
+<div align="center">
+  <img src="assets/vimax-workspace-storyboard.png" width="100%" alt="深色模式下的 ViMax：左侧为项目列表，中间是聊天输入栏，右侧已展开分镜面板">
+</div>
+
+在浏览器中与 ViMax 对话，查看项目产物、逐镜预览分镜并跟踪渲染进度。
+
+切换到 [Code to Video 模式](web/README.md#code-to-video)，Pi 可以修改剧本、生成或编辑参考图，并编写代码在本地渲染成片，无需调用视频生成模型。
+
+<a name="quick-start"></a>
+
+## 快速开始
+
+使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 从 PyPI 安装 ViMax。需要 Python 3.12 或更高版本，支持 Linux 和 Windows。
+
+```bash
+uv tool install vimax
+mkdir my-vimax-project
+cd my-vimax-project
+vimax init
+```
+
+按[模型配置指南](docs/models.zh-CN.md)填写 `configs/agent.local.yaml`，然后在项目目录运行 `vimax agent`。会话和生成文件都保存在该目录中。
+
+如需从脚本、Codex 或 Claude Code 使用 ViMax，请参阅 [CLI、MCP、插件与提示词技能指南](integrations/README.md)。
+
+<details>
+<summary>模型配置与关键帧筛选</summary>
+
+完整字段见[配置模板](configs/agent.example.yaml)。不想把密钥写进文件时，可设置环境变量 `VIMAX_LLM_API_KEY`、`VIMAX_IMAGE_API_KEY` 和 `VIMAX_VIDEO_API_KEY`。
+
+默认情况下，ViMax 为每个关键帧并行生成两张候选图，由支持视觉输入的聊天模型选出一张。将 `num_candidates` 设为 `1` 即可只生成一张，跳过筛选。
+
+```yaml
+image_selection:
+  num_candidates: 2
+```
+
+</details>
+
+<details>
+<summary>使用终端或浏览器界面</summary>
+
+两种界面共用项目配置和会话。安装 Node.js 18 或更高版本后，选择需要的界面即可；每个工作区、每个 ViMax 版本只需安装一次界面依赖。
+
+**终端**
+
+```bash
+vimax ui-install tui
+vimax tui
+```
+
+运行 `vimax tui new` 新建会话，或用 `vimax tui resume <session_id>` 恢复指定会话。
+
+**浏览器**
+
+```bash
+vimax ui-install web
+vimax web
+```
+
+打开 [127.0.0.1:4173](http://127.0.0.1:4173/)。服务默认只监听本机回环地址。访问远程工作区时，在本地电脑运行：
+
+```bash
+ssh -N -L 4173:127.0.0.1:4173 <user>@<server>
+```
+
+如需更改服务端口，设置 `VIMAX_WEB_PORT`。
+
+</details>
+
+<details>
+<summary>从源码运行或直接调用视频管线</summary>
+
+```bash
+git clone https://github.com/HKUDS/ViMax.git
+cd ViMax
+uv sync
+cp -n configs/agent.example.yaml configs/agent.local.yaml
+```
+
+配置模型后，运行 `uv run python main_agent.py` 启动 Agent。使用 TUI 时，先运行 `npm --prefix ui ci`，再运行 `./vimax tui`；使用 Web UI 时，先运行 `npm --prefix web ci`，再运行 `./vimax web`。
+
+也可以不启动会话，直接运行管线。在对应的 YAML 文件中配置模型，在入口脚本中填写输入内容、创作要求 `user_requirement` 和风格 `style`：
+
+| 管线 | 输入变量 | 配置文件 | 运行命令 |
+| --- | --- | --- | --- |
+| Idea2Video | `idea` | [idea2video.yaml](configs/idea2video.yaml) | `uv run python main_idea2video.py` |
+| Script2Video | `script` | [script2video.yaml](configs/script2video.yaml) | `uv run python main_script2video.py` |
+
+</details>
+
+## 引用
+
+如果 ViMax 对你的研究有所帮助，欢迎引用我们的[技术报告](https://arxiv.org/abs/2606.07649)：
+
+```bibtex
+@misc{huang2026vimaxagenticvideogeneration,
+  title         = {{ViMax}: Agentic Video Generation},
+  author        = {Lingxuan Huang and Sizhe He and Hengji Zhou and Liqiang Nie and Lianghao Xia and Chao Huang},
+  year          = {2026},
+  eprint        = {2606.07649},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2606.07649}
+}
+```

@@ -176,3 +176,74 @@ def load_3stage_vendor_packs(mode_key: str = "") -> tuple[str, str, str]:
         flush=True,
     )
     return stage1_pack, stage2_pack, stage3_pack
+
+
+def load_serial_continuity_vendor_pack(max_chars: int = 4800) -> str:
+    blocks = []
+    sb_cont = extract_md_sections(
+        "ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md",
+        ("## 三、", "## 四、", "## 剧本切分总账", "## 人物档案锚"),
+        max_per_sec=750,
+    )
+    if sb_cont:
+        blocks.append(sb_cont)
+
+    vmax_dir = VENDOR_ROOT / "ViMax"
+    if vmax_dir.exists():
+        v_cands = sorted(
+            [
+                p for p in vmax_dir.rglob("*")
+                if p.is_file()
+                and p.suffix.lower() in (".md", ".txt", ".yaml", ".yml", ".py")
+                and p.stat().st_size > 200
+                and any(k in str(p.relative_to(vmax_dir)).lower() for k in ("novel", "screenwriter", "script", "storyboard", "character", "prompt"))
+            ],
+            key=lambda p: (
+                0 if any(k in p.name.lower() for k in ("novel", "screenwriter", "script_writer", "storyboard")) else 1,
+                0 if p.suffix.lower() in (".md", ".txt", ".yaml") else 1,
+                len(str(p)),
+            ),
+        )
+        v_used = 0
+        for fp in v_cands:
+            if v_used >= 1600:
+                break
+            raw = fp.read_text(encoding="utf-8", errors="ignore").strip()
+            if not raw:
+                continue
+            rel = str(fp.relative_to(VENDOR_ROOT))
+            take = min(900, 1600 - v_used)
+            blocks.append(f"=== [VERBATIM VIMAX: vendor/{rel}] ===\n{raw[:take]}")
+            v_used += take
+
+    afs_dir = VENDOR_ROOT / "ai-film-skills"
+    if afs_dir.exists():
+        a_cands = sorted(
+            [
+                p for p in afs_dir.rglob("*.md")
+                if p.is_file()
+                and p.stat().st_size > 250
+                and p.name.lower() != "readme.md"
+                and any(k in str(p.relative_to(afs_dir)).lower() for k in ("script", "story", "continu", "character", "series", "episode", "bible", "skill"))
+            ],
+            key=lambda p: (
+                0 if any(k in str(p.relative_to(afs_dir)).lower() for k in ("continu", "series", "episode", "bible", "script")) else 1,
+                len(str(p)),
+            ),
+        )
+        a_used = 0
+        for fp in a_cands:
+            if a_used >= 1800:
+                break
+            raw = fp.read_text(encoding="utf-8", errors="ignore").strip()
+            if not raw:
+                continue
+            rel = str(fp.relative_to(VENDOR_ROOT))
+            take = min(950, 1800 - a_used)
+            blocks.append(f"=== [VERBATIM AI-FILM-SKILLS: vendor/{rel}] ===\n{raw[:take]}")
+            a_used += take
+
+    out = "\n\n".join(b for b in blocks if b).strip()[:max_chars]
+    if out:
+        print(f"🔗 [V8.7 Continuity Vendor Pull] โหลดกฎต่อตอน Verbatim {len(out):,} chars ({len(blocks)} blocks)", flush=True)
+    return out

@@ -47,25 +47,25 @@ def get_duration_rules(dur_label: str):
     if "3 - 5 นาที" in dur_label or "3-5" in dur_label:
         return (
             "22–28 ซีน",
-            "95–135 ตัวอักษรต่อซีน (เขียนให้เต็ม 2–3 ประโยคต่อซีน รวมทั้งคลิปประมาณ 2,400–3,300 ตัวอักษร)",
-            "เล่าเรื่องลึกซึ้งเหมือนสารคดี แบ่ง 5 ช่วง: ฮุกเปิดเรื่อง -> ปูที่มา -> ไต่ระดับเหตุการณ์ -> จุดพีค -> สรุปจบในคลิปเดียว"
+            "110–145 ตัวอักษรต่อซีน (เขียนเต็ม 2–3 ประโยคต่อซีน รวมทั้งคลิปประมาณ 2,700–3,600 ตัวอักษร)",
+            "เล่าเนื้อเรื่องต่อเนื่องละเอียดเหมือนซีรีส์ ครบทุกเหตุการณ์ในตอน ไม่ตัดข้าม"
         )
     if "2 - 3 นาที" in dur_label or "2-3" in dur_label:
         return (
             "15–18 ซีน",
-            "80–110 ตัวอักษรต่อซีน (เขียน 2 ประโยคต่อซีน รวมประมาณ 1,350–1,850 ตัวอักษร)",
-            "เล่าเรื่องละเอียดครบทุกมิติ ปูที่มา-จุดพีค-บทสรุป จบในคลิปเดียว 2–3 นาที"
+            "100–130 ตัวอักษรต่อซีน (เขียน 2–3 ประโยคต่อซีน รวมประมาณ 1,650–2,200 ตัวอักษร)",
+            "เล่าเนื้อเรื่องต่อเนื่องละเอียด 2–3 นาที เก็บครบทั้งบทสนทนา แอคชัน และปมท้ายตอน"
         )
     if "30 วินาที" in dur_label:
         return (
             "5–6 ซีน",
-            "35–50 ตัวอักษรต่อซีน (รวมทั้งคลิปไม่เกิน 260 ตัวอักษร)",
-            "ยิงฮุกตั้งแต่วินาทีแรก อ่านจบภายใน 30 วินาที"
+            "65–85 ตัวอักษรต่อซีน (รวมทั้งคลิปประมาณ 380–480 ตัวอักษร)",
+            "เล่ากระชับจบใน ~30–35 วินาที"
         )
     return (
         "8–9 ซีน",
-        "45–68 ตัวอักษรต่อซีน (รวมทั้งคลิปประมาณ 420–560 ตัวอักษร)",
-        "คุมความยาวรวมประมาณ 1 นาที (50–65 วินาที) จังหวะเล่ากระชับน่าติดตาม"
+        "95–128 ตัวอักษรต่อซีน (เขียนให้เต็ม 2 ประโยคสมบูรณ์ต่อซีน รวมทั้งคลิปประมาณ 850–1,080 ตัวอักษร ห้ามเขียนสั้นแค่ประโยคเดียว!)",
+        "คุมความยาวรวม 52–65 วินาทีเต็ม เล่าเนื้อเรื่องต่อเนื่องตามนิยายให้ครบทุกเหตุการณ์สำคัญ ไม่ตัดห้วน"
     )
 
 def clean_json_text(raw: str) -> str:
@@ -76,16 +76,63 @@ def clean_json_text(raw: str) -> str:
     return txt.strip()
 
 
-def _load_anime_vendor_prompt_pack(max_chars: int = 12000) -> str:
+def _build_prev_episode_context(episodes: list, recaps: list, target_num: int) -> str:
+    if not target_num or target_num <= 1:
+        return "(ตอนที่ 1 — เริ่มต้นเรื่องใหม่)"
+    prev_n = target_num - 1
+    parts = []
+    for ep in reversed(episodes or []):
+        ep_str = str(ep.get("ep_number", "")).strip().upper()
+        if ep_str.startswith("CLIP"):
+            continue
+        if extract_num(ep_str) == prev_n:
+            ep_title = str(ep.get("episode_title") or "").strip()
+            if ep_title:
+                parts.append(f"- ชื่อตอนก่อนหน้า (EP.{prev_n}): {ep_title}")
+            raw_j = str(ep.get("scenes_code_json") or "").strip()
+            prev_scenes = []
+            if raw_j:
+                try:
+                    parsed = json.loads(raw_j)
+                    prev_scenes = parsed.get("scenes", []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+                except Exception:
+                    pass
+            if prev_scenes:
+                tail_lines = []
+                for sc in prev_scenes[-3:]:
+                    n_txt = str(sc.get("narration") or "").strip()
+                    if n_txt:
+                        tail_lines.append(f"  [ซีน {sc.get('scene_no', '')}] {n_txt}")
+                if tail_lines:
+                    parts.append("- เหตุการณ์ 3 ซีนสุดท้ายของตอนก่อนหน้า (ต้องเล่าต่อจากตรงนี้ทันที!):\n" + "\n".join(tail_lines))
+                img_refs = [str(sc.get("image_prompt") or "").strip()[:180] for sc in prev_scenes[:2] if str(sc.get("image_prompt") or "").strip()]
+                if img_refs:
+                    parts.append("- สไตล์/รูปลักษณ์ภาพจากตอนก่อนหน้า (คุมให้เหมือนเดิม):\n  " + "\n  ".join(img_refs))
+            else:
+                vs = [ln.strip() for ln in str(ep.get("voice_script") or "").splitlines() if ln.strip()]
+                if vs:
+                    parts.append("- บทท้ายตอนก่อนหน้า:\n  " + "\n  ".join(vs[-3:]))
+            break
+    for idx, r in enumerate(recaps or [], start=1):
+        if (extract_num(r.get("chapter_title")) or idx) == prev_n:
+            prev_sum = str(r.get("summary") or "").strip()
+            if prev_sum:
+                parts.append(f"- สรุปเนื้อเรื่องย่อตอนก่อนหน้า ({r.get('chapter_title', f'EP.{prev_n}')}): {prev_sum[:500]}")
+            break
+    return "\n".join(parts) if parts else f"(ต่อจากตอนที่ {prev_n})"
+
+
+def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
     try:
         import sys as _sys
         from pathlib import Path as _Path
         _sd = str(_Path(__file__).resolve().parent)
         if _sd not in _sys.path:
             _sys.path.insert(0, _sd)
-        from vendor_craft_loader import load_3stage_vendor_packs
+        from vendor_craft_loader import load_3stage_vendor_packs, load_serial_continuity_vendor_pack
         s1, s2, _ = load_3stage_vendor_packs("ANIME_RECAP")
-        combined = (s1 + "\n\n" + s2).strip()
+        cont = load_serial_continuity_vendor_pack(max_chars=4200)
+        combined = (cont + "\n\n" + s1 + "\n\n" + s2).strip()
         return combined[:max_chars]
     except Exception as e:
         print(f"⚠️ anime vendor loader warning: {e}", flush=True)
@@ -107,17 +154,18 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             return result_json
         orig_scenes = result_json.get("scenes") or []
         polish_prompt = (
-            "คุณคือทีม FilmAgent Debate-Judge (Anime Director + Cinematographer + Retention Editor) ตรวจและอัปเกรดสตอรี่บอร์ดอนิเมะ JSON นี้ให้ระดับเทพ:\n\n"
+            "คุณคือทีม FilmAgent Debate-Judge + Serial Continuity Editor ตรวจและอัปเกรดสตอรี่บอร์ด 'ซีรีส์เนื้อเรื่องต่อเนื่อง' JSON นี้:\n\n"
             + judge_rules
-            + "\n\nเช็กลิสต์แก้ให้เทพ (ห้ามลดจำนวนซีน, คงโครงสร้าง JSON เดิม 100%):\n"
-            + "1. ซีน 1 ต้องเปิดด้วย Viral Hook หยุดนิ้วใน 0-3 วิ และบทพากย์ (narration) ทุกซีนเป็นภาษาพูดช่องสปอยล์อนิเมะกระชับมันส์ (ห้าม ?/! ซ้อนกัน ห้ามภาษาแปลนิยายแข็งๆ)\n"
-            + "2. ทุกซีนต้องสลับมุมกล้อง/ระยะภาพชัดเจน (ห้ามยืนหน้าตรงซ้ำกัน 2 ซีนติด) และล็อกหน้าตา สีผม สีตา ชุด และลักษณะสัตว์อสูรให้เหมือนกันเป๊ะทุกซีน\n"
-            + "3. ล้างคำ AI slop boost (ultra detailed, 8k, masterpiece) ออกจาก image_prompt แล้วแทนด้วย [Camera Size & Angle] + [Dynamic Action/Prop] + [Lighting/Depth] + `Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16`\n\n"
+            + "\n\nเช็กลิสต์บังคับแก้ (ห้ามละเมิดเด็ดขาด):\n"
+            + "1. **ความยาวเต็ม 52–65 วิ (ห้ามย่อจนสั้นเหลือ 25 วิ!):** ทุกซีนต้องมีบทพากย์ `narration` ยาว **95–128 ตัวอักษร (2 ประโยคเต็ม)** รวมทั้งตอนไม่ต่ำกว่า 850 ตัวอักษร เล่าเหตุการณ์จริงและบทสนทนาในนิยายให้ครบ\n"
+            + "2. **โหมดเนื้อเรื่องต่อเนื่อง (ห้ามคลิกเบต/ห้ามขอคอมเมนต์ในบทพากย์!):** ลบทิ้งทันทีถ้าเจอคำว่า 'หยุดดูด่วน', 'ห้ามพลาด', 'ตัวนี้แหละจุดเปลี่ยน', 'พิมพ์บอกกันหน่อย', 'คิดว่าใครจะรอด' — ซีน 1 ต้องเปิดต่อจากเหตุการณ์จริงทันที และซีนสุดท้ายต้องจบด้วย Cliffhanger จากเหตุการณ์ในเรื่องเท่านั้น\n"
+            + "3. **ภาษาพูดไทยลื่นหู:** ใช้ภาษาพูดเล่าเรื่องอนิเมะธรรมชาติ ห้ามใส่ `?` หรือ `!` ซ้อนกัน\n"
+            + "4. **ภาพ FLUX คมและตรงเรื่อง 100%:** `image_prompt` ต้องเป็นภาษาอังกฤษล้วน (ห้ามมีอักษรไทย), ห้ามคำ AI slop (ultra detailed, 8k, masterpiece), สลับมุมกล้องไม่ซ้ำ 2 ซีนติด, ล็อกหน้าตา สีผม สีตา ชุด และลักษณะสัตว์อสูรให้เหมือนกันเป๊ะทุกซีน, และลงท้าย `, Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, no text, no watermark, no letters, vertical 9:16`\n\n"
             + "JSON ร่างที่ต้องตรวจแก้:\n"
             + json.dumps(result_json, ensure_ascii=False)
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดแล้วเท่านั้น:"
         )
-        print("🎬 [Anime Pass 2: FilmAgent Debate-Judge] กำลังตรวจแก้บท + มุมกล้อง + ล็อกหน้าตัวละคร...", flush=True)
+        print("🎬 [Anime Pass 2: FilmAgent + Serial Continuity Judge] กำลังตรวจความยาวบท + ความต่อเนื่อง + มุมกล้อง...", flush=True)
         for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
             for idx, key in enumerate(keys, start=1):
                 try:
@@ -128,19 +176,21 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
                             "contents": [{"parts": [{"text": polish_prompt}]}],
                             "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                         },
-                        timeout=45,
+                        timeout=55,
                     )
                     if r.status_code == 200:
                         raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                         upgraded = json.loads(clean_json_text(raw))
-                        if isinstance(upgraded, dict) and isinstance(upgraded.get("scenes"), list) and len(upgraded["scenes"]) >= len(orig_scenes):
-                            print(f"✨ [Anime Debate-Judge สำเร็จด้วย {mdl} key #{idx}] อัปเกรดครบ {len(upgraded['scenes'])} ซีน!", flush=True)
+                        up_scenes = upgraded.get("scenes") if isinstance(upgraded, dict) else None
+                        if isinstance(up_scenes, list) and len(up_scenes) >= len(orig_scenes):
+                            tot_c = sum(len(str(s.get("narration") or "")) for s in up_scenes)
+                            print(f"✨ [Anime Serial Judge สำเร็จด้วย {mdl} key #{idx}] {len(up_scenes)} ซีน, {tot_c} ตัวอักษร!", flush=True)
                             return upgraded
                 except Exception as ex:
                     safe_ex = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
                     print(f"⚠️ Judge {mdl} key #{idx}: {safe_ex[:90]}", flush=True)
     except Exception as e:
-        print(f"⚠️ [Anime Debate-Judge ข้ามไปใช้ร่าง Pass 1]: {str(e)[:110]}", flush=True)
+        print(f"⚠️ [Anime Serial Judge ข้ามไปใช้ร่าง Pass 1]: {str(e)[:110]}", flush=True)
     return result_json
 
 
@@ -265,6 +315,8 @@ def main():
         safe_recap_title = str(chosen_recap.get("chapter_title", "")).replace('"', "")
         print(f"🎯 Target next episode: {ep_label} ({chosen_recap.get('chapter_title')})", flush=True)
 
+        prev_ep_context = _build_prev_episode_context(episodes, recaps, target_num)
+        print(f"🔗 Previous Episode Context: {len(prev_ep_context)} chars", flush=True)
         chars_txt = "\n".join(
             f"- {c.get('name', '')} ({c.get('gender', '-')}, {c.get('role', '-')}): {c.get('traits', '-')}"
             for c in chars[:8]
@@ -275,9 +327,9 @@ def main():
 
 ## 1. กติกาบทพากย์เร้าใจ (ANTI-SLEEPY RECAP):
 1. **ความยาว ({TARGET_DURATION}):** {duration_rule}
-2. **ซีน 1 = Viral Hook 0–3 วินาที:** ห้ามเปิดแบบ "ต่อจากตอนที่แล้ว..." หรือ "ตัวเอกเดินไป..." แบบจืดๆ — ต้องเปิดด้วยความขัดแย้ง จุดพีก หรือประโยคกระตุกต่อมอยากรู้ทันที!
+2. **ซีน 1 = ต่อเรื่องจากตอนก่อนหน้าแบบไร้รอยต่อ (Serial Cold Open):** เปิดต่อจากเหตุการณ์ค้างของตอนก่อนหน้าเข้าสู่ฉากแอคชัน/บทสนทนาจริงทันที! **ห้ามใช้คำคลิกเบตหลุดธีม** อย่าง "หยุดดูด่วน", "ห้ามพลาด", "ตัวนี้แหละจุดเปลี่ยน" เด็ดขาด
 3. **บทพากย์ไทย ({char_range}):** ใช้ภาษาพูดช่องสปอยล์อนิเมะที่สั้น กระชับ มีพลัง (ห้ามใช้ภาษาเขียนแข็งๆ อย่าง "เขาจึงทำการ...", "ในเวลาต่อมา...") แทรกคำพูดเชือดเฉือนหรืออารมณ์ตัวละครจริง และตั้งค่า `"highlight": ""` ทุกซีน
-4. **ซีนสุดท้าย = Cliffhanger คมๆ:** ทิ้งปมให้คนดูอยากรอตอนต่อไป
+4. **ซีนสุดท้าย = Cliffhanger เนื้อเรื่องแท้ๆ:** ตัดจบที่จังหวะพีคหรือปมใหม่ในเรื่องเพื่อส่งไม้ต่อให้ตอนถัดไป (**ห้ามพูดชวนคอมเมนต์/ห้ามถามคนดู** อย่าง "คิดว่าใครจะรอด พิมพ์บอกกันหน่อย" ในบทพากย์เด็ดขาด!)
 
 ## 2. กติกาภาพประกอบ (STRICT ANTI-REPETITIVE CAMERA):
 1. **ห้ามวาดตัวละครยืนเก๊กซ้ำมุมเดิม!** บังคับสลับใช้ช็อตต่อไปนี้อย่างน้อย 40% ของทั้งตอน (ห้ามใช้มุมกล้องเดิมติดกัน 2 ซีน):
@@ -294,7 +346,10 @@ def main():
 ## ตัวละครในเรื่อง:
 {chars_txt or "- ตัวเอกและตัวละครตามเรื่องย่อ"}
 
-## เนื้อเรื่องย่อ ({chosen_recap.get('chapter_title', '')}):
+## ความต่อเนื่องจากตอนก่อนหน้า (EP.{target_num - 1} — บังคับเล่าต่อจากตรงนี้แบบไม่กระโดดข้าม):
+{prev_ep_context}
+
+## เนื้อเรื่องย่อตอนปัจจุบัน ({chosen_recap.get('chapter_title', '')}):
 {chosen_recap.get('summary', '')}
 
 ตอบกลับเป็น JSON ตามโครงสร้างนี้เท่านั้น:
@@ -373,9 +428,15 @@ def main():
 
     result_json["is_video_series"] = True
     result_json["ep_number"] = ep_label
+    # [V8.7 SANITIZE IMAGE PROMPT]
     for _sc in (result_json.get("scenes") or []):
         if isinstance(_sc, dict):
             _sc["highlight"] = ""
+            _ip = re.sub(r"[\u0E00-\u0E7F]+", " ", str(_sc.get("image_prompt") or ""))
+            _ip = re.sub(r"\s+", " ", _ip).strip(" ,.")
+            if _ip and "no text" not in _ip.lower():
+                _ip += ", no text, no watermark, no letters"
+            _sc["image_prompt"] = _ip
 
     if not result_json.get("voice_script") and isinstance(result_json.get("scenes"), list):
         result_json["voice_script"] = "\n".join(
