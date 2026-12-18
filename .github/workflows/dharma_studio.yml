@@ -1,24 +1,22 @@
 name: 🎬 Dharma Studio (V7.3 -> Thai Sheet Control + Drive MP4 + Telegram)
 env:
   PREFER_GEMINI_TTS: '1'
+  CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
 on:
   workflow_dispatch:
     inputs:
       script_source:
-        description: แหล่งที่มาของบท (SHEET = ดึงจากชีต/ปฏิทิน | RANDOM = สุ่ม)
+        description: 1. แหล่งที่มาของบท (SHEET = ดึงจากชีตพร้อมหลักธรรม | RANDOM = สุ่มใหม่)
+        required: true
         type: choice
-        required: false
         default: SHEET
         options:
         - SHEET
         - RANDOM
-        - RANDOM (สุ่มเรื่องอัตโนมัติ — กดรันได้เลย)
-        - SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)
-        - SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)
       story_mode:
-        description: โหมดการเล่าเรื่อง (Default = CLASSIC_STORY_PREMIUM)
+        description: 2. โหมดเล่าเรื่อง (CLASSIC=เรื่องเล่า | HOOK=ฮุคตบธรรม | TRIPITAKA=สารคดี | WALK=เดินคุย | SURREAL=ศิลปะ)
+        required: true
         type: choice
-        required: false
         default: CLASSIC_STORY_PREMIUM
         options:
         - CLASSIC_STORY_PREMIUM
@@ -29,29 +27,23 @@ on:
         - SURREAL_DHARMA_ART
         - AUTO_RANDOM
       execution_stage:
-        description: ขั้นตอนการทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
+        description: 3. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
+        required: true
         type: choice
-        required: false
         default: FULL_VIDEO
         options:
         - FULL_VIDEO
         - SCRIPT_ONLY_REVIEW
       ep_query:
-        description: รหัสตอนเฉพาะ (เช่น 2570-01-01 หรือว่างไว้เพื่อดึงตอนถัดไป)
+        description: 4. รหัสตอนในชีต (เช่น 2570-01-01 หรือเว้นว่างเพื่อดึงตอนถัดไปอัตโนมัติ)
+        required: false
         type: string
-        required: false
         default: ''
-      ep_code:
-        description: 📌 3. รหัสตอน หรือพิมพ์ไอเดียเอง (ถ้าสุ่มไม่ต้องแก้)
+      custom_prompt:
+        description: 5. กล่องใส่พร้อมท์ / ไอเดีย / หลักธรรมเอง (ถ้าพิมพ์ช่องนี้ AI จะยึดตามนี้ทันที)
         required: false
-        default: LATEST
-      render_engine:
-        description: ⚙️ 4. ตัวเรนเดอร์
-        type: choice
-        default: 'HYPERFRAMES_GSAP (ใหม่: HTML5 + GSAP ภาพยนตร์ + เสียงบรรยากาศ)'
-        options:
-        - 'HYPERFRAMES_GSAP (ใหม่: HTML5 + GSAP ภาพยนตร์ + เสียงบรรยากาศ)'
-        - 'FAST_PIL (เดิม: เรนเดอร์ไว + รองรับสติกเกอร์ขยับปาก 2.5D)'
+        type: string
+        default: ''
 jobs:
   render-dharma:
     runs-on: ubuntu-latest

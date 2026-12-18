@@ -2511,6 +2511,43 @@ def _v78_lock_single_style(script_data: dict) -> dict:
     return script_data
 # =====================================================================================
 
+
+# === V8.0 CUSTOM PROMPT & STRICT SHEET DHARMA PULLER ===
+def _v80_enrich_seed_from_prompt_and_sheet(seed_idea: str) -> str:
+    extras = []
+    cp = str(os.environ.get("CUSTOM_PROMPT", "") or "").strip()
+    if cp:
+        extras.append(f"=== คำสั่ง/พร้อมท์เฉพาะจากผู้ใช้ (CUSTOM PROMPT — บังคับยึดเป็นแกนหลัก) ===\n{cp}")
+    src_mode = str(os.environ.get("SCRIPT_SOURCE", "") or "").upper()
+    ep_q = str(os.environ.get("EP_QUERY", "") or "").strip()
+    gas_url = str(os.environ.get("DHARMA_GAS_URL", "") or "").strip()
+    if src_mode == "SHEET" and gas_url:
+        try:
+            sep = "&" if "?" in gas_url else "?"
+            url = f"{gas_url}{sep}action=get&code={requests.utils.quote(ep_q)}" if ep_q else f"{gas_url}{sep}action=next"
+            r = requests.get(url, timeout=20)
+            if r.status_code == 200:
+                meta = r.json()
+                if meta.get("ok") and meta.get("found"):
+                    s_parts = []
+                    if meta.get("idea"):
+                        s_parts.append(f"ไอเดีย/พร้อมท์จากชีต: {meta['idea']}")
+                    if meta.get("dharma_principle"):
+                        s_parts.append(f"หลักธรรมที่กำหนดในชีต (บังคับใช้): {meta['dharma_principle']}")
+                    if meta.get("sutta_ref"):
+                        s_parts.append(f"รหัสพระสูตร/อ้างอิงจากชีต (บังคับใช้): {meta['sutta_ref']}")
+                    if meta.get("ref_grounding"):
+                        s_parts.append(f"แหล่งอ้างอิงจริง:\n{str(meta['ref_grounding'])[:1200]}")
+                    if s_parts:
+                        extras.append("=== ข้อมูลบังคับจาก Google Sheet ===\n" + "\n".join(s_parts))
+                        print(f"📋 [V8.0 Sheet Pull] ดึงหลักธรรม/พระสูตรจากชีตตอน {meta.get('episode_code','')} สำเร็จ!", flush=True)
+        except Exception as e:
+            print(f"⚠️ [V8.0 Sheet Pull] ข้าม: {e}", flush=True)
+    if extras:
+        return "\n\n".join(extras) + "\n\n" + str(seed_idea or "")
+    return str(seed_idea or "")
+# =======================================================
+
 STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
                       'shots_per_scene': 2,
@@ -2992,6 +3029,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
         cfg = dict(cfg)
         cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n" + _up_cam_txt[:3200]
 
+    seed_idea = _v80_enrich_seed_from_prompt_and_sheet(seed_idea)
     pass1_prompt = (
         "คุณคือผู้กำกับและนักเขียนบทหนังสั้นระดับรางวัล (GDH x Netflix Documentary — ไม่ใช่ AI เขียนสคริปต์สำเร็จรูป)\n"
         + f"โจทย์ตั้งต้นวันนี้: {seed_idea}\n"
