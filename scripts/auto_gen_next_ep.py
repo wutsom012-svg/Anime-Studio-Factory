@@ -213,6 +213,7 @@ def main():
 2. **STRICT CHARACTER & CREATURE LOCK (ห้ามหน้าและตัวเปลี่ยนข้ามซีน!):** ก่อนเขียน `image_prompt` ให้กำหนดคีย์ลักษณะตายตัว (อายุ, ทรงผม, สีผม, สีตา, ชุด, และสี/ขนาดของสัตว์อสูร) แล้ว **ก๊อปคำบรรยายลักษณะเดิมเป๊ะๆ** ใส่ลงในทุกซีนที่ตัวละครหรือสัตว์อสูรนั้นปรากฏ ห้ามเปลี่ยนสีตา สีเขา หรือสไตล์ลายเส้นเด็ดขาด (และในบทพากย์ `narration` ห้ามใส่เครื่องหมาย `?` หรือ `!` ซ้อนกัน ให้ใช้ภาษาไทยธรรมชาติลื่นหู)
 3. **Image Prompt (ภาษาอังกฤษสำหรับ FLUX):** [Camera Size & Angle] + [Subject & Dynamic Action] + [Dramatic Environment & Lighting] ลงท้ายด้วย `Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16`
 4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีน
+5. **[V82_DIRECTOR_CRAFT — Spatial Blocking & Eye-Trace]:** ห้ามใช้ระยะกล้องซ้ำกัน 2 ซีนติด (สลับ Wide -> Macro Prop -> OTS -> Low-Angle -> Top-Down 90° -> Backlit Silhouette), ใส่ Foreground element เบาๆ เพื่อสร้างมิติลึก (Foreground/Midground/Background), ใช้มุมต่ำ (Low-angle) ตอนตัวเอกเหนือกว่า และมุมสูง (High-angle) ตอนโดนกดดัน, และเว้นขอบบน/ล่างให้โล่งสะอาดเพื่อวางซับไทย
 
 ## ตัวละครในเรื่อง:
 {chars_txt or "- ตัวเอกและตัวละครตามเรื่องย่อ"}

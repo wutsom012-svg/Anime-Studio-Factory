@@ -2373,74 +2373,29 @@ def _extract_rea_image_prompting(prompting_yaml_path: Path) -> str:
     return ""
 
 
-def _load_upstream_director_pack(story_mode_key: str) -> tuple[str, str]:
-    root = Path(__file__).resolve().parent.parent
-    vendor = root / "vendor"
-    director_chunks, camera_chunks = [], []
-
-    # 1) 62656456/ai-storyboard-director-v5.2 — ดึงเฉพาะ 6 หมวดทองคำ (ไม่ดึงรูปแบบเอาต์พุตมาชน JSON ของเรา)
-    asd_md = vendor / "ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md"
-    if asd_md.exists():
-        raw_asd = asd_md.read_text(encoding="utf-8", errors="ignore")
-        dir_core = _extract_md_sections(
-            raw_asd,
-            ("## 二、", "## 四、", "## 七、", "## 八、"),
-            max_per_sec=680,
+def _load_upstream_director_pack(story_mode_key: str = "") -> tuple[str, str]:
+    mode = str(story_mode_key or "").upper()
+    pack_p = Path(__file__).resolve().parent.parent / "skills" / "cinematic_director_pack.md"
+    raw = pack_p.read_text(encoding="utf-8") if pack_p.exists() else ""
+    if mode.startswith("WALK_"):
+        director_txt = (
+            "WALK 2.5D BLOCKING RULES: Characters walk in the foreground via separate PNG rigs. "
+            "Every background shot MUST be an empty, scenic 2D animated street/temple/park environment with depth layers "
+            "(foreground foliage/lamp posts + clean open walkway + warm sky), strictly NO people, NO hands, NO faces."
         )
-        if dir_core:
-            director_chunks.append("=== UPSTREAM DIRECTOR CRAFT (ai-storyboard-director-v5.2: Editing, Transitions, Vertical Short Pacing, 6 Iron Laws) ===\n" + dir_core)
-
-        cam_core = _extract_md_sections(
-            raw_asd,
-            ("## 五、", "### 受控词表"),
-            max_per_sec=750,
+        camera_txt = "2D Studio Ghibli/Shinkai cohesive side-scrolling walkway composition, clean open lower road, warm atmospheric perspective."
+        return director_txt, camera_txt
+    if mode == "SURREAL_DHARMA_ART":
+        director_txt = (
+            "SURREAL ART FILM RULES (A24/Zen): Scene 1 = iconic sculptural centerpiece on pure black background. "
+            "Scenes 2-6 = slow poetic nature motion layers for double exposure (petals, ripples, incense smoke, golden dust). Minimalist negative space."
         )
-        if cam_core and not story_mode_key.startswith("WALK_"):
-            camera_chunks.append("=== UPSTREAM VISUAL EXPRESSION & CONTROLLED TERMS (ai-storyboard-director-v5.2) ===\n" + cam_core)
-
-    # 2) JuneYaooo/rea-video — คำศัพท์กล้องจาก vocab.py + กฎโมเดลภาพ FLUX จาก prompting.yaml
-    if not story_mode_key.startswith("WALK_"):
-        rv_vocab = vendor / "rea-video/rea_video/aspects/vocab.py"
-        if rv_vocab.exists():
-            vtxt = _extract_rea_vocab_en(rv_vocab)
-            if vtxt:
-                camera_chunks.append(vtxt)
-
-        rv_prompting = vendor / "rea-video/rea_video/capabilities/prompting.yaml"
-        if rv_prompting.exists():
-            ptxt = _extract_rea_image_prompting(rv_prompting)
-            if ptxt:
-                camera_chunks.append(ptxt)
-
-    # 3) imooooc/video-to-prompt — กฎเขียน prose มุมกล้องแบบ human director
-    v2p_ts = vendor / "video-to-prompt/app/lib/prompt-template.ts"
-    if v2p_ts.exists():
-        ts_txt = v2p_ts.read_text(encoding="utf-8", errors="ignore")
-        m_rules = re.search(r"Content rules:.*?Example for", ts_txt, re.DOTALL)
-        if m_rules:
-            camera_chunks.append(
-                "=== UPSTREAM DIRECTOR PROSE RULES (imooooc/video-to-prompt) ===\n"
-                + m_rules.group(0).replace("Example for", "").strip()
-            )
-
-    # 4) Blueprint จากคลิปตัวอย่างที่ดูดเก็บไว้ใน blueprints/ (ถ้าระบุ BLUEPRINT_FILE / BLUEPRINT_ID)
-    bp_env = str(os.environ.get("BLUEPRINT_FILE", "") or os.environ.get("BLUEPRINT_ID", "")).strip()
-    if bp_env:
-        cand = root / "blueprints" / bp_env
-        if not cand.exists():
-            for ext in (".md", ".txt", ".json"):
-                if (root / "blueprints" / f"{bp_env}{ext}").exists():
-                    cand = root / "blueprints" / f"{bp_env}{ext}"
-                    break
-        if cand.exists():
-            director_chunks.insert(
-                0,
-                f"=== REFERENCE VIDEO BLUEPRINT ({cand.name} — ล็อกจังหวะ/มุมกล้อง/สไตล์นี้ 100% แล้วเปลี่ยนเนื้อหาเป็นธรรมะของเรา) ===\n"
-                + cand.read_text(encoding="utf-8", errors="ignore")[:3200].strip(),
-            )
-            print(f"🧬 [Upstream Blueprint] โหลดสูตรจาก {cand.name} สำเร็จ!", flush=True)
-
-    return "\n\n".join(director_chunks), "\n\n".join(camera_chunks)
+        camera_txt = "Ethereal fine-art dark-ground photography, poetic chiaroscuro rim light, horizontal 16:9 composition, uncluttered center."
+        return director_txt, camera_txt
+    parts = raw.split("## 3. CURATED CAMERA")
+    director_txt = parts[0].strip() if parts else raw
+    camera_txt = ("## 3. CURATED CAMERA" + parts[1]).strip() if len(parts) > 1 else ""
+    return director_txt, camera_txt
 # =========================================================================
 
 
@@ -2490,22 +2445,35 @@ def _v78_lock_single_style(script_data: dict) -> dict:
     if not isinstance(script_data, dict):
         return script_data
     mode = str(script_data.get("story_mode", "")).upper()
-    if mode.startswith("WALK_") or mode == "SURREAL_DHARMA_ART":
+    if mode == "SURREAL_DHARMA_ART":
         return script_data
+    cfg = STORY_MODE_PRESETS.get(mode, {})
+    mode_style = str(cfg.get("style_lock", "") or "").strip()
+    is_live_film = any(k in mode_style.lower() for k in ("35mm", "indie film", "film photography", "live-action", "wong kar-wai"))
+    if mode.startswith("WALK_"):
+        prefix = "Cohesive 2D Studio Ghibli pastel anime background illustration, completely empty deserted scenery, no people, "
+        conflict_re = re.compile(r"\b(photorealistic|hyperrealistic|3d render|unreal engine|octane render|dslr photo|live-action|person|people|man|woman|crowd|hands)\b", re.IGNORECASE)
+    elif is_live_film:
+        prefix = "Cohesive 35mm Thai indie cinema film still (GDH lighting), natural Kodak film grain, consistent realistic anatomy, "
+        conflict_re = re.compile(r"\b(anime|manga|cel shading|2d illustration|cartoon|watercolor|chibi|ghibli|shinkai|vector)\b", re.IGNORECASE)
+    else:
+        prefix = "Cohesive 2D theatrical anime film still, Makoto Shinkai warm atmospheric lighting, clean cel shading, consistent character proportions, "
+        conflict_re = re.compile(r"\b(photorealistic|hyperrealistic|3d render|unreal engine|octane render|watercolor|oil painting|claymation|live-action|dslr photo)\b", re.IGNORECASE)
+
     for sc in script_data.get("scenes") or []:
         if not isinstance(sc, dict):
             continue
         if isinstance(sc.get("bg_prompt"), str) and sc["bg_prompt"].strip():
-            cleaned = _V78_CONFLICT_RE.sub("", sc["bg_prompt"]).strip(" ,.")
-            if not cleaned.lower().startswith(_V78_STYLE_PREFIX[:20].lower()):
-                sc["bg_prompt"] = _V78_STYLE_PREFIX + cleaned
+            cleaned = conflict_re.sub("", sc["bg_prompt"]).strip(" ,.")
+            if not cleaned.lower().startswith(prefix[:18].lower()):
+                sc["bg_prompt"] = prefix + cleaned
         if isinstance(sc.get("shots"), list):
             new_shots = []
             for sh in sc["shots"]:
                 if isinstance(sh, str) and sh.strip():
-                    cleaned = _V78_CONFLICT_RE.sub("", sh).strip(" ,.")
-                    if not cleaned.lower().startswith(_V78_STYLE_PREFIX[:20].lower()):
-                        sh = _V78_STYLE_PREFIX + cleaned
+                    cleaned = conflict_re.sub("", sh).strip(" ,.")
+                    if not cleaned.lower().startswith(prefix[:18].lower()):
+                        sh = prefix + cleaned
                 new_shots.append(sh)
             sc["shots"] = new_shots
     return script_data
