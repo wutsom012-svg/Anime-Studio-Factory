@@ -1,158 +1,154 @@
 name: Render MP4 from Sheet (Pure Factory)
-
 on:
   workflow_dispatch:
     inputs:
       ep_number:
-        description: 'ชื่อตอนในแท็บ video_series (ใส่ LATEST เพื่อเอาตอนล่าสุด)'
+        description: ชื่อตอนในแท็บ video_series (ใส่ LATEST เพื่อเอาตอนล่าสุด)
         required: true
-        default: 'LATEST'
+        default: LATEST
       render_mode:
-        description: 'โหมดภาพ'
+        description: โหมดภาพ
         type: choice
         required: true
-        default: 'AUTO_CANVAS_OR_V23'
+        default: AUTO_CANVAS_OR_V23
         options:
-          - AUTO_CANVAS_OR_V23
-          - anime_25d_sharp
-          - cinematic_drama
-          - retro_8bit
-          - flat_vector_story
+        - AUTO_CANVAS_OR_V23
+        - anime_25d_sharp
+        - cinematic_drama
+        - retro_8bit
+        - flat_vector_story
       aspect_ratio:
-        description: 'สัดส่วนวิดีโอ'
+        description: สัดส่วนวิดีโอ
         type: choice
         required: true
         default: '9:16'
         options:
-          - '9:16'
-          - '16:9'
+        - '9:16'
+        - '16:9'
       voice_gender:
-        description: 'เสียงพากย์ไทย (Edge-TTS + gTTS Fallback)'
+        description: เสียงพากย์ไทย (Edge-TTS + gTTS Fallback)
         type: choice
         required: true
-        default: 'FEMALE'
+        default: FEMALE
         options:
-          - FEMALE
-          - MALE
+        - FEMALE
+        - MALE
       voice_tone:
-        description: 'โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)'
+        description: โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)
         type: choice
-        default: 'ANIME_HYPE (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+        default: GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)
         options:
-          - 'ANIME_HYPE (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
-          - 'GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)'
-          - 'GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)'
-          - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
-          - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
-          - 'NORMAL (ปกติตามเพศที่เลือก)'
+        - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
+        - GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)
+        - GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)
+        - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
+        - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
+        - NORMAL (ปกติตามเพศที่เลือก)
       telegram_target:
-        description: 'กลุ่ม Telegram ปลายทาง (Animerender / ซีรีย์ยาวลงยูทูป / เกมฟิสิกส์)'
+        description: กลุ่ม Telegram ปลายทาง (Animerender / ซีรีย์ยาวลงยูทูป / เกมฟิสิกส์)
         type: choice
-        default: 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
+        default: AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)
         options:
-          - 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
-          - 'ANIME (ส่งเข้ากลุ่ม Animerender)'
-          - 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)'
-          - 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)'
+        - AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)
+        - ANIME (ส่งเข้ากลุ่ม Animerender)
+        - YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)
+        - PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
       cinema_fx_bgm:
-        description: 'ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก'
+        description: ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก
         type: choice
-        default: 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
+        default: AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)
         options:
-          - 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)'
-          - 'DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)'
-          - 'ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)'
-          - 'FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)'
-          - 'BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)'
-          - 'OFF (ปิดทั้ง 2.5D และ BGM)'
+        - AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)
+        - DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)
+        - ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)
+        - FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)
+        - BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)
+        - OFF (ปิดทั้ง 2.5D และ BGM)
       show_subtitles:
-        description: 'ซ้อนซับคาราโอเกะภาษาไทย'
+        description: ซ้อนซับคาราโอเกะภาษาไทย
         type: boolean
         required: true
         default: true
       fps:
-        description: 'Frame rate'
+        description: Frame rate
         type: choice
         required: true
         default: '30'
         options:
-          - '30'
-          - '60'
+        - '30'
+        - '60'
       style_blueprint:
-        description: 'JSON ค่าจัดวาง Layout & Karaoke จาก Studio V25.1 (ไม่บังคับ)'
+        description: JSON ค่าจัดวาง Layout & Karaoke จาก Studio V25.1 (ไม่บังคับ)
         required: false
         default: ''
-
 jobs:
   render-from-sheet:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Install FFmpeg, Thai Fonts & Python Audio Tools
+      run: 'sudo apt-get update
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+        sudo apt-get install -y ffmpeg fonts-thai-tlwg
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+        pip install requests pythainlp edge-tts gTTS
 
-      - name: Install FFmpeg, Thai Fonts & Python Audio Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-thai-tlwg
-          pip install requests pythainlp edge-tts gTTS
+        '
+    - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
+      env:
+        GAS_URL: ${{ secrets.GAS_URL }}
+        CINEMA_FX_BGM: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+        VOICE_TONE: '${{ github.event.inputs.voice_tone || ''DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'' }}'
+        AUDIO_PODCAST_EQ: 'true'
+        CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        EP_NUMBER: ${{ github.event.inputs.ep_number }}
+        ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
+        VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
+        SHOW_SUBTITLES: ${{ github.event.inputs.show_subtitles }}
+        STYLE_BLUEPRINT: ${{ github.event.inputs.style_blueprint }}
+      run: python scripts/render_from_sheet.py
+    - name: Render Final MP4 via HyperFrames CLI
+      run: 'npx -y hyperframes render "episodes/${EP_DIR}" --fps "${{ github.event.inputs.fps }}" --output "${EP_DIR}_final.mp4"
 
-      - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
-        env:
-          GAS_URL: ${{ secrets.GAS_URL }}
-          CINEMA_FX_BGM: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
-          VOICE_TONE: "${{ github.event.inputs.voice_tone || 'ANIME_HYPE (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)' }}"
-          AUDIO_PODCAST_EQ: "true"
-          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-          EP_NUMBER: ${{ github.event.inputs.ep_number }}
-          ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
-          VOICE_GENDER: ${{ github.event.inputs.voice_gender }}
-          SHOW_SUBTITLES: ${{ github.event.inputs.show_subtitles }}
-          STYLE_BLUEPRINT: ${{ github.event.inputs.style_blueprint }}
-        run: python scripts/render_from_sheet.py
+        ls -lh "${EP_DIR}_final.mp4"
 
-      - name: Render Final MP4 via HyperFrames CLI
-        run: |
-          npx -y hyperframes render "episodes/${EP_DIR}" --fps "${{ github.event.inputs.fps }}" --output "${EP_DIR}_final.mp4"
-          ls -lh "${EP_DIR}_final.mp4"
-
-      - name: Mix BGM & Transition SFX (Lyria AI + Ambient Fallback)
-        env:
-          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-          CINEMA_FX_BGM: "${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}"
-        run: python scripts/mix_bgm_sfx.py
-
-      - name: Upload MP4 Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.EP_DIR }}-mp4
-          path: ${{ env.EP_DIR }}_final.mp4
-
-      - name: Send MP4 to Telegram (3-Group Auto Router)
-        env:
-          EP_NUMBER: "${{ github.event.inputs.ep_number || '' }}"
-          ASPECT_RATIO: "${{ github.event.inputs.aspect_ratio || '9:16' }}"
-          VOICE_TONE: "${{ github.event.inputs.voice_tone || '' }}"
-          TELEGRAM_TARGET: "${{ github.event.inputs.telegram_target || 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)' }}"
-          ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
-          YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
-          PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
-          PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
-        run: python scripts/send_to_telegram.py
+        '
+    - name: Mix BGM & Transition SFX (Lyria AI + Ambient Fallback)
+      env:
+        GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        CINEMA_FX_BGM: ${{ github.event.inputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+      run: python scripts/mix_bgm_sfx.py
+    - name: Upload MP4 Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ env.EP_DIR }}-mp4
+        path: ${{ env.EP_DIR }}_final.mp4
+    - name: Send MP4 to Telegram (3-Group Auto Router)
+      env:
+        EP_NUMBER: ${{ github.event.inputs.ep_number || '' }}
+        ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
+        VOICE_TONE: ${{ github.event.inputs.voice_tone || '' }}
+        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)'
+          }}
+        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+      run: python scripts/send_to_telegram.py
