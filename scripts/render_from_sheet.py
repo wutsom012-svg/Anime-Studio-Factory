@@ -942,7 +942,7 @@ _V294_GEMINI_TTS_CURSOR = 0
 _V294_GEMINI_TTS_DEAD = False
 
 def _v294_resolve_voice_cfg(default_voice=None):
-    tone = str(os.getenv("VOICE_TONE", "DOCUMENTARY_NATURAL") or "DOCUMENTARY_NATURAL").upper()
+    tone = str(os.getenv("VOICE_TONE", "ANIME_HYPE": "พากย์สปอยล์อนิเมะ/มังงะสุดมันส์ น้ำเสียงกระชับ ตื่นเต้น มีพลัง เน้นจังหวะเร็ว ไม่ลากเสียงยานคาง", "DOCUMENTARY_NATURAL") or "DOCUMENTARY_NATURAL").upper()
     gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
     base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
 
