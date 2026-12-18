@@ -109,25 +109,19 @@ def main():
         safe_chapter_ref = chapter_ref.replace('"', "")
         print(f"🎯 Target standalone clip ID: {ep_label}", flush=True)
 
-        prompt = f"""# ROLE: Master Anime Documentary Director & FLUX Prompt Engineer
-ภารกิจ: นำเนื้อหาต้นฉบับด้านล่างมาสร้างสตอรี่บอร์ดวิดีโออนิเมะแบบ **"จบในคลิปเดียว"** จำนวน **{scene_range}**
+        prompt = f"""# ROLE: Elite Anime/Manhwa Shorts Director & FLUX Cinematographer
+ภารกิจ: นำเนื้อหาต้นฉบับด้านล่างมาสร้างสตอรี่บอร์ดวิดีโออนิเมะแนวตั้งแบบ **"จบในคลิปเดียว"** จำนวน **{scene_range}**
 
-## 1. กติกาเนื้อหาและบทพากย์:
+## 1. กติกาบทพากย์สไตล์ช่องสปอยล์อนิเมะ (HIGH-RETENTION HOOK):
 1. **ความยาวเป้าหมาย ({TARGET_DURATION}):** {duration_rule}
-2. **บทพากย์ไทย (narration):** {char_range} และตั้งค่า `"highlight": ""` ทุกซีน
-3. **ยึดข้อเท็จจริงและสถานที่ตามต้นฉบับ 100%:** ห้ามมโนสถานที่ข้ามเรื่อง (เช่น สวนมะม่วงห้ามเปลี่ยนเป็นป่าไผ่) และใช้ศัพท์ธรรมะให้ตรงความหมาย (เช่น "ผลของงาน" ไม่ใช่ "ผลงาน")
-4. หากเนื้อหามี Hook หรือบทพากย์มาให้แล้ว ให้ยึดถ้อยคำนั้นเป็นหลักและเว้นวรรคให้เสียงพากย์อ่านชัด
+2. **เปิดคลิป 0–3 วินาทีแรกต้องหยุดนิ้วทันที:** ห้ามเปิดด้วย "สวัสดีครับ", "วันนี้จะมาเล่า", "ในตอนนี้" — ให้โยนเข้าจังหวะพีก คำท้าทาย หรือความลับที่ชวนลุ้นตั้งแต่วินาทีแรก!
+3. **บทพากย์ไทย ({char_range}):** ใช้ภาษาพูดช่องสปอยล์อนิเมะที่กระชับ มีอารมณ์ สลับเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครจริง ห้ามใช้ภาษาราชการแข็งๆ และตั้งค่า `"highlight": ""` ทุกซีน
+4. **ยึดข้อเท็จจริง ชื่อตัวละคร และเหตุการณ์ตามต้นฉบับ 100%:** ห้ามแต่งชื่อหรือสถานที่ข้ามเรื่อง
 
-## 2. กฎเฉพาะสำหรับภาพพระพุทธเจ้าและพระสงฆ์ (ใช้เฉพาะซีนที่มีพระพุทธเจ้า พระสงฆ์ หรือสามเณร):
-1. **ห้ามพระพุทธเจ้าพนมมือไหว้หรือก้มกราบผู้ใดเด็ดขาด:** แยกท่าทางและตำแหน่งชัดเจน (พระพุทธเจ้าประทับนั่งสงบวางพระหัตถ์ในท่าสมาธิหรือแสดงธรรมบนอาสนะที่สูงกว่า ส่วนพระราชา/สามเณร/คฤหัสถ์นั่งประนมมือต่ำกว่า)
-2. **ห้ามพระพุทธเจ้าและพระสงฆ์ปากอมชมพูหรือแก้มแดงเด็ดขาด (STRICT ANTI-MAKEUP FOR BUDDHA & MONKS):**
-   - ห้ามวาดใบหน้าพระพุทธเจ้า พระสงฆ์ และสามเณรให้ออกแนวหน้าหวาน ปากสีชมพูเงา หรือมีแก้มแดงปัดแก้มเด็ดขาด
-   - หลีกเลี่ยงการซูมหน้าใกล้มาก (extreme close-up face) ของพระพุทธเจ้าและพระสงฆ์ ให้เน้นมุมกล้องระดับครึ่งตัว มุมกว้าง หรือวัตถุสัญลักษณ์แทน
-   - ทุก `image_prompt` ที่มีพระพุทธเจ้า พระสงฆ์ หรือสามเณร **ต้องใส่คำกำกับนี้เสมอ:** `serene austere natural face, matte natural skin tone, muted understated natural lip color, strictly NO lipstick, NO pink glossy lips, NO makeup, NO rosy cheeks, NO blush`
-3. **คุมสถาปัตยกรรมยุคพุทธกาลให้ตรงอินเดียโบราณ:** ศาลาไม้สักหรือหินทรายเปิดโล่ง สวนป่า ตะเกียงดินเผา จีวรสีกรัก/เหลืองหม่น และพ่วงท้ายซีนยุคพุทธกาลว่า `authentic ancient Indian Buddhist era, strictly NO Chinese lanterns, NO red pillars, NO East Asian pagoda, NO modern backpack`
-4. **แยกยุคให้ขาด:** หากเรื่องเล่าเชื่อมชีวิตคนยุคปัจจุบันกับพุทธประวัติ ให้ระบุซีนยุคปัจจุบันเป็น `modern contemporary Thai person` แยกขาดจากซีนพุทธกาล
-5. **ล็อกหน้าตาตัวละครข้ามซีน:** ระบุอายุ สีผม/หนวด และชุดของตัวละครเดิมซ้ำให้เหมือนกันทุกซีนที่ปรากฏ
-6. **สลับมุมกล้องหลากหลาย:** `environment`, `hero_prop`, `visual_metaphor`, `character_action` | `image_prompt` ภาษาอังกฤษเท่านั้น ลงท้าย `cinematic anime illustration, ultra detailed, 8k, no text, no watermark` | `"motion_card": {{ "type": "none" }}` ทุกซีน
+## 2. กติกาภาพประกอบและมุมกล้อง (ANTI-BORING CINEMA):
+1. ห้ามวาดตัวละครยืนนิ่งหน้าตรงซ้ำกัน! สลับระยะกล้องทุกซีน (`environment`, `hero_prop`, `visual_metaphor`, `character_action`) อย่างน้อย 40% เป็นมุมเจาะวัตถุ/ฉากกว้าง/ภาพสัญลักษณ์พลัง
+2. ล็อกหน้าตา สีผม สีตา และชุดตัวละครหลักให้เหมือนกันทุกซีนที่ปรากฏ
+3. `image_prompt` เขียนเป็นภาษาอังกฤษที่ชัดเจนสไตล์ Solo Leveling / theatrical anime lighting (เอา Subject + Action + Camera Angle ไว้หน้าสุด) ลงท้าย `Solo Leveling manhwa anime film still, rich atmospheric lighting, crisp cel shading, vertical 9:16` และ `"motion_card": {{ "type": "none" }}` ทุกซีน
 
 ## เนื้อหาต้นฉบับที่นำเข้า:
 {CUSTOM_CONTENT}
@@ -137,14 +131,14 @@ def main():
   "is_video_series": true,
   "ep_number": "{ep_label}",
   "chapter_ref": "{safe_chapter_ref}",
-  "episode_title": "ชื่อคลิปภาษาไทยที่ดึงดูดและตรงกับเนื้อหา",
+  "episode_title": "ชื่อคลิปภาษาไทยเร้าใจชวนกดดู",
   "scenes": [
     {{
       "scene_no": 1,
       "shot_category": "environment | hero_prop | visual_metaphor | character_action",
-      "narration": "บทพากย์ภาษาไทยถูกต้องตามต้นฉบับ เว้นวรรคอ่านง่าย",
+      "narration": "บทพากย์ภาษาไทยกระชับเร้าใจ เว้นวรรคตามจังหวะหายใจ",
       "highlight": "",
-      "image_prompt": "Wide establishing shot of ..., cinematic anime illustration, ultra detailed, 8k, no text, no watermark",
+      "image_prompt": "Dynamic low-angle shot of ..., Solo Leveling manhwa anime film still, rich atmospheric lighting, crisp cel shading, vertical 9:16",
       "camera_motion": "zoom_in | zoom_out | pan_left | pan_right",
       "fx_overlay": "none",
       "motion_card": {{ "type": "none" }}
@@ -202,21 +196,23 @@ def main():
             for c in chars[:8]
         )
 
-        prompt = f"""# ROLE: Cinematic Anime/Manhwa Director (Anti-Repetitive Visual Storytelling)
-ภารกิจ: แปลงเรื่องย่อด้านล่างเป็นสตอรี่บอร์ดวิดีโออนิเมะจำนวน **{scene_range}** สำหรับ {ep_label}
+        prompt = f"""# ROLE: Elite Anime/Manhwa Recap Director (Viral Shorts/Reels Storytelling)
+ภารกิจ: แปลงเรื่องย่อด้านล่างเป็นสตอรี่บอร์ดวิดีโอสปอยล์อนิเมะจำนวน **{scene_range}** สำหรับ {ep_label}
 
-## กติกาความยาวและบทพากย์ ({TARGET_DURATION}):
-1. {duration_rule}
-2. **บทพากย์ไทย (narration):** {char_range} ผสมผสานระหว่างเสียงบรรยายกับคำพูดสั้นๆ ของตัวละครในซีนที่เหมาะสมเพื่อให้เรื่องมีชีวิตชีวา และตั้งค่า `"highlight": ""` ทุกซีน
+## 1. กติกาบทพากย์เร้าใจ (ANTI-SLEEPY RECAP):
+1. **ความยาว ({TARGET_DURATION}):** {duration_rule}
+2. **ซีน 1 = Viral Hook 0–3 วินาที:** ห้ามเปิดแบบ "ต่อจากตอนที่แล้ว..." หรือ "ตัวเอกเดินไป..." แบบจืดๆ — ต้องเปิดด้วยความขัดแย้ง จุดพีก หรือประโยคกระตุกต่อมอยากรู้ทันที!
+3. **บทพากย์ไทย ({char_range}):** ใช้ภาษาพูดช่องสปอยล์อนิเมะที่สั้น กระชับ มีพลัง (ห้ามใช้ภาษาเขียนแข็งๆ อย่าง "เขาจึงทำการ...", "ในเวลาต่อมา...") แทรกคำพูดเชือดเฉือนหรืออารมณ์ตัวละครจริง และตั้งค่า `"highlight": ""` ทุกซีน
+4. **ซีนสุดท้าย = Cliffhanger คมๆ:** ทิ้งปมให้คนดูอยากรอตอนต่อไป
 
-## กติกาภาพประกอบ (STRICT ANTI-BORING VISUAL RULES):
-1. **ห้ามวาดแค่ตัวละครยืนเก๊กทุกซีน!** บังคับสลับใช้ช็อตต่อไปนี้อย่างน้อย 40% ของจำนวนซีนทั้งหมด:
-   - **Macro Object / Hero Prop:** ซูมเจาะวัตถุสำคัญเต็มจอ เช่น แหวนเรืองแสง, ไข่สัตว์อสูรร้าว, ผลไม้วิญญาณ, โต๊ะอาหาร, อาวุธ, ถ้วยชา, โทรศัพท์
-   - **Visual Metaphor (ภาพเปรียบเปรยสกิล/พลัง):** แทนที่จะวาดคนยืนเบ่งพลัง ให้วาดเป็นสัญลักษณ์แทน เช่น เมล็ดพันธุ์มรกตแตกหน่อเติบโตเป็นต้นไม้ยักษ์, โซ่ตรวนเหล็กดำที่ขาดสะบั้น, พายุสายฟ้าผ่ากลางมหาสมุทร
-   - **Creature / Extreme Detail:** ซูมเจาะแค่ดวงตาสัตว์อสูร, กรงเล็บ, หรือภาพมุมกว้าง (Wide Establishing Shot) ของสถานที่/เมือง/ห้องโถง
-2. **Character Consistency (เฉพาะซีนที่มีตัวละคร):** บรรยายหน้าตา สีผม สีตา และชุดของตัวละครหลักให้ตรงกันทุกซีน และให้ทำท่าทางที่มีอารมณ์/แอคชันชัดเจน (ห้ามยืนนิ่งซ้ำมุมเดิม)
-3. **Image Prompt (ภาษาอังกฤษเท่านั้น สำหรับ Flux):** ระบุ [Shot Type / Camera Angle] + [Subject: Object / Metaphor / Beast / Character Action] + [Rich Environment & Lighting] + Solo Leveling manhwa anime style, ultra detailed, 8k, no text, no watermark
-4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีนเพื่อให้ภาพอนิเมะแสดงเต็มจอแบบคลีนที่สุด
+## 2. กติกาภาพประกอบ (STRICT ANTI-REPETITIVE CAMERA):
+1. **ห้ามวาดตัวละครยืนเก๊กซ้ำมุมเดิม!** บังคับสลับใช้ช็อตต่อไปนี้อย่างน้อย 40% ของทั้งตอน (ห้ามใช้มุมกล้องเดิมติดกัน 2 ซีน):
+   - **Macro Object / Hero Prop:** ซูมเจาะวัตถุสำคัญเต็มจอ เช่น แหวนเรืองแสง, ไข่สัตว์อสูรร้าว, อาวุธ, โอสถ, ตราสัญลักษณ์ตระกูล
+   - **Visual Metaphor:** ภาพสัญลักษณ์แทนพลัง/แรงกดดัน เช่น คลื่นออร่าพัดฝุ่นกระจาย, โซ่เหล็กขาดสะบั้น, พายุสายฟ้า
+   - **Creature / Wide Establishing:** เจาะดวงตาสัตว์อสูร, กรงเล็บ, หรือภาพมุมกว้างอลังการของสนามประลอง/สำนัก/เมือง
+2. **Character Consistency:** ระบุสีผม สีตา และชุดของตัวละครหลักให้ตรงกันทุกซีน และให้ทำท่าทางแอคชัน/อารมณ์ชัดเจน
+3. **Image Prompt (ภาษาอังกฤษสำหรับ FLUX):** [Camera Size & Angle] + [Subject & Dynamic Action] + [Dramatic Environment & Lighting] ลงท้ายด้วย `Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16`
+4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีน
 
 ## ตัวละครในเรื่อง:
 {chars_txt or "- ตัวเอกและตัวละครตามเรื่องย่อ"}
@@ -236,7 +232,7 @@ def main():
       "shot_category": "hero_prop | visual_metaphor | beast_detail | environment | character_action",
       "narration": "บทพากย์ภาษาไทยกระชับเร้าใจ",
       "highlight": "",
-      "image_prompt": "Macro close-up shot of ..., Solo Leveling manhwa anime style, ultra detailed, 8k, no text, no watermark",
+      "image_prompt": "Dynamic Dutch-angle close-up of ..., Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16",
       "camera_motion": "zoom_in | zoom_out | pan_left | pan_right",
       "fx_overlay": "none",
       "motion_card": {{ "type": "none" }}

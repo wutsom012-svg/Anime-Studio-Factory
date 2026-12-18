@@ -36,13 +36,13 @@ on:
       voice_tone:
         description: โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)
         type: choice
-        default: GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)
+        default: GEMINI_ANIME_AUTO (Gemini AI สปอยล์อนิเมะมันส์ๆ ตามเพศที่เลือก)
         options:
-        - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
-        - GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)
-        - GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)
-        - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
-        - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
+        - GEMINI_ANIME_AUTO (Gemini AI สปอยล์อนิเมะมันส์ๆ ตามเพศที่เลือก)
+        - ANIME_ACTION (Edge-TTS สปอยล์อนิเมะกระชับ +12% ไม่ติดโควตา)
+        - GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - Aoede)
+        - GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม - Charon)
+        - STORY_BRIGHT (Edge-TTS เปรมวดีสดใส +6%)
         - NORMAL (ปกติตามเพศที่เลือก)
       telegram_target:
         description: กลุ่ม Telegram ปลายทาง (Animerender / ซีรีย์ยาวลงยูทูป / เกมฟิสิกส์)

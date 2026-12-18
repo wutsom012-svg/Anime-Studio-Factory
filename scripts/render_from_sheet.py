@@ -942,21 +942,26 @@ _V294_GEMINI_TTS_CURSOR = 0
 _V294_GEMINI_TTS_DEAD = False
 
 def _v294_resolve_voice_cfg(default_voice=None):
-    tone = str(os.getenv("VOICE_TONE", "DOCUMENTARY_NATURAL") or "DOCUMENTARY_NATURAL").upper()
+    tone = str(os.getenv("VOICE_TONE", "GEMINI_ANIME_AUTO") or "GEMINI_ANIME_AUTO").upper()
     gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
-    base_voice = default_voice or ("th-TH-NiwatNeural" if ("MALE" in gender and "FEMALE" not in gender) else "th-TH-PremwadeeNeural")
+    is_male = ("MALE" in gender and "FEMALE" not in gender)
+    base_voice = default_voice or ("th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural")
 
+    if "GEMINI_ANIME" in tone or "ANIME_HYPE" in tone:
+        if is_male:
+            return "GEMINI_ANIME_MALE", "th-TH-NiwatNeural", "+12%", "+0Hz", "Gemini AI สปอยล์อนิเมะชายมันส์ๆ (Fenrir +1.06x -> Fallback Niwat +12%)"
+        return "GEMINI_ANIME_FEMALE", "th-TH-PremwadeeNeural", "+12%", "+0Hz", "Gemini AI สปอยล์อนิเมะหญิงกระชับ (Kore +1.06x -> Fallback Premwadee +12%)"
     if "GEMINI_TTS_DEEP" in tone:
         return "GEMINI_DEEP", "th-TH-NiwatNeural", "-5%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
     if "GEMINI_TTS_FEMALE" in tone:
-        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "-2%", "+0Hz", "Gemini AI เสียงหญิงนุ่มนวล (Aoede -> Fallback Premwadee)"
+        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "+6%", "+0Hz", "Gemini AI เสียงหญิงธรรมชาติ (Aoede -> Fallback Premwadee +6%)"
     if "DOCUMENTARY" in tone or "DEEP" in tone:
-        return "EDGE", "th-TH-NiwatNeural", "-5%", "+0Hz", "โทนสารคดี/พระไตรปิฎกธรรมชาติ (Niwat -5%, 0Hz ไม่ดัดเสียง)"
+        return "EDGE", "th-TH-NiwatNeural", "-5%", "+0Hz", "โทนสารคดีธรรมชาติ (Niwat -5%, 0Hz)"
     if "ANIME" in tone or "ACTION" in tone:
-        return "EDGE", base_voice, "+10%", "+0Hz", f"โทนสปอยล์อนิเมะกระชับ ({base_voice} +10%, 0Hz)"
+        return "EDGE", base_voice, "+12%", "+0Hz", f"โทนสปอยล์อนิเมะกระชับ ({base_voice} +12%, 0Hz)"
     if "STORY" in tone or "BRIGHT" in tone:
-        return "EDGE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +4%, 0Hz)"
-    return "EDGE", base_voice, "+0%", "+0Hz", f"โทนปกติ ({base_voice})"
+        return "EDGE", "th-TH-PremwadeeNeural", "+6%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +6%, 0Hz)"
+    return "EDGE", base_voice, "+8%", "+0Hz", f"โทนปกติ ({base_voice} +8%)"
 
 def _v294_try_gemini_tts(text, out_path, style_mode):
     global _V294_GEMINI_TTS_CURSOR, _V294_GEMINI_TTS_DEAD
@@ -972,12 +977,23 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     import subprocess as _sp
     _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
 
-    voice_name = "Charon" if style_mode == "GEMINI_DEEP" else "Aoede"
-    style_hint = (
-        "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงทุ้มนุ่ม สุขุม อบอุ่น จังหวะพอดีเหมือนนักเล่าสารคดีมืออาชีพ: "
-        if style_mode == "GEMINI_DEEP"
-        else "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงนุ่มนวล ชัดเจน ฟังสบาย เป็นธรรมชาติ: "
-    )
+    if style_mode == "GEMINI_ANIME_FEMALE":
+        voice_name = "Kore"
+        style_hint = "พากย์สปอยล์อนิเมะและมังฮวาภาษาไทยด้วยน้ำเสียงผู้หญิงสดใส กระชับ มีพลัง ตื่นเต้นชวนติดตาม จังหวะพูดไวแบบคลิปรีลส์ ไม่ลากเสียงช้า ไม่เนิบเหมือนสารคดี: "
+        tempo_filter = "atempo=1.06"
+    elif style_mode == "GEMINI_ANIME_MALE":
+        voice_name = "Fenrir"
+        style_hint = "พากย์สปอยล์อนิเมะและมังฮวาภาษาไทยด้วยน้ำเสียงผู้ชายเท่ กระชับ ดุดันมีพลัง ตื่นเต้นเร้าใจแบบช่องสปอยล์อนิเมะ จังหวะพูดไวชวนลุ้น ไม่เนิบไม่ยานคาง: "
+        tempo_filter = "atempo=1.06"
+    elif style_mode == "GEMINI_DEEP":
+        voice_name = "Charon"
+        style_hint = "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงทุ้มนุ่ม สุขุม อบอุ่น จังหวะพอดีเหมือนนักเล่าสารคดีมืออาชีพ: "
+        tempo_filter = None
+    else:
+        voice_name = "Aoede"
+        style_hint = "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงนุ่มนวล ชัดเจน กระชับเป็นธรรมชาติ ไม่ยานคาง: "
+        tempo_filter = None
+
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
     mdl = "gemini-2.5-flash-preview-tts"
@@ -1010,17 +1026,22 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                         p_out = Path(out_path)
                         pcm_tmp = p_out.with_suffix(".v294.pcm")
                         pcm_tmp.write_bytes(pcm_bytes)
-                        ff = _orig_run(
-                            ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(pcm_tmp), "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
-                            capture_output=True, text=True, timeout=30
-                        )
+                        ff_cmd = [
+                            "ffmpeg", "-y", "-v", "error",
+                            "-f", "s16le", "-ar", "24000", "-ac", "1",
+                            "-i", str(pcm_tmp),
+                        ]
+                        if tempo_filter:
+                            ff_cmd.extend(["-af", tempo_filter])
+                        ff_cmd.extend(["-c:a", "libmp3lame", "-b:a", "192k", str(p_out)])
+                        ff = _orig_run(ff_cmd, capture_output=True, text=True, timeout=30)
                         pcm_tmp.unlink(missing_ok=True)
                         if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400:
                             _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
                             return True
             elif r.status_code == 404:
                 _V294_GEMINI_TTS_DEAD = True
-                print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS ธรรมชาติ", flush=True)
+                print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS", flush=True)
                 return False
             elif r.status_code == 429:
                 print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ลองคีย์ถัดไป", flush=True)
@@ -1037,7 +1058,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
             print(f"⚠️ Gemini TTS error: {safe_err}", flush=True)
 
     _V294_GEMINI_TTS_DEAD = True
-    print("⚡ Gemini TTS เต็มทุกคีย์ -> สลับกลับ Edge-TTS ธรรมชาติทันที", flush=True)
+    print("⚡ Gemini TTS เต็มทุกคีย์ -> สลับกลับ Edge-TTS ทันที", flush=True)
     return False
 
 def _v294_apply_clean_eq(audio_path):
