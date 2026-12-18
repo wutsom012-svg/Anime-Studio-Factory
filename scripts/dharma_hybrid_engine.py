@@ -56,7 +56,7 @@ STORY_MODE = load_workflow_input("story_mode", "STORY_MODE", "AUTO_RANDOM")
 RENDER_MODE = load_workflow_input("render_mode", "RENDER_MODE", "HYBRID_CF_IMAGE_25D")
 VISUAL_STYLE = load_workflow_input("visual_style", "VISUAL_STYLE", "dharma_cinematic_realistic")
 VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
-HERO_VIDEO = load_workflow_input("hero_video", "HERO_VIDEO", "OFF_25D_ONLY")
+HERO_VIDEO = "OFF_25D_ONLY"
 DHARMA_GAS_URL = str(os.getenv("DHARMA_GAS_URL", "") or "").strip()
 
 DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_KEY") or os.getenv("DHARMA_LLM_API_KEY") or "").strip()
@@ -634,24 +634,30 @@ def _ordered_gemini_keys() -> tuple[list[str], list[str]]:
                 res.append(k)
         return res
 
-    # 1) อ่านคีย์ Paid (DHARMA_LLM_KEY) ก่อนเสมอ กันโดนคีย์ฟรีกลืนตอนกรองซ้ำ
-    raw_paid = os.environ.get("DHARMA_LLM_KEY", "") or os.environ.get("GEMINI_PAID_KEY", "")
-    paid_keys = _parse_keys(raw_paid)
+    raw_paid = ",".join([
+        os.environ.get("DHARMA_LLM_KEY", ""),
+        os.environ.get("DHARMA_LLM_API_KEY", ""),
+        os.environ.get("GEMINI_PAID_KEY", ""),
+    ])
+    paid_all = _parse_keys(raw_paid)
 
-    # 2) อ่านคีย์ฟรี แล้วคัดคีย์ที่ซ้ำกับ Paid ออก
     raw_free = ",".join([
         os.environ.get("GEMINI_API_KEYS", ""),
         os.environ.get("GEMINI_FREE_KEYS", ""),
         os.environ.get("GEMINI_API_KEY", ""),
     ])
-    free_keys = [k for k in _parse_keys(raw_free) if k not in paid_keys]
+    free_keys = [k for k in _parse_keys(raw_free) if k not in paid_all]
+
+    # V8.6 STRICT $0 DEFAULT: ห้ามใช้คีย์ Paid โดยเด็ดขาด เว้นแต่ตั้ง ALLOW_PAID_KEY=true เอง
+    allow_paid = str(os.environ.get("ALLOW_PAID_KEY", "false")).strip().lower() in ("1", "true", "yes")
+    paid_keys = paid_all if allow_paid else []
 
     if not _API_KEY_DIAG_PRINTED:
         _API_KEY_DIAG_PRINTED = True
         free_tails = ", ".join(f"...{k[-4:]}" for k in free_keys) if free_keys else "NONE"
-        paid_tails = ", ".join(f"...{k[-4:]}" for k in paid_keys) if paid_keys else "NONE (env ว่าง)"
-        print(f"🔑 [API Check] Free ({len(free_keys)}): [{free_tails}]", flush=True)
-        print(f"💳 [API Check] Paid DHARMA_LLM_KEY ({len(paid_keys)}): [{paid_tails}]", flush=True)
+        paid_msg = ", ".join(f"...{k[-4:]}" for k in paid_keys) if paid_keys else "LOCKED (โหมดฟรี 100% — ไม่ตัดเงิน)"
+        print(f"🆓 [API Check] Free ({len(free_keys)}): [{free_tails}]", flush=True)
+        print(f"🛡️ [API Check] Paid Key: [{paid_msg}]", flush=True)
 
     return free_keys, paid_keys
 
@@ -694,7 +700,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
     FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
-    free_models = [("gemini-3.8-flash", 60), ("gemini-4-hydrogen", 75), ("gemini-2.5-flash", 55)]
+    free_models = [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-2.5-flash-lite", 45)]
     paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]
 
     t_start = time.time()
@@ -1016,7 +1022,7 @@ def synthesize_scene_voice(scene: dict, out_wav: Path):
     text = str(scene.get("text") or scene.get("caption_pop") or "ธรรมใกล้ใจ")
     speaker_key = scene.get("speaker", "narrator")
     preset_key = resolve_scene_voice_preset(scene)
-    gem_keys = parse_api_keys(DHARMA_LLM_KEY, GEMINI_FREE_KEYS_RAW)
+    gem_keys, _ = _ordered_gemini_keys()
 
     if TTS_ENGINE == "GEMINI_FREE_TTS" and gem_keys:
         natural_text = re.sub(r"\s*\[pause(?::[0-9.]+)?\]\s*", ", ", text, flags=re.IGNORECASE).strip(", ")
@@ -1084,6 +1090,14 @@ def analyze_audio_and_subtitles(wav_path: Path, raw_text: str):
         else:
             st = 2 if (fi // 2) % 2 == 0 else 1
         mouth_states.append(st)
+
+    try:
+        from gemini_stt_sync import align_subtitles_with_gemini_stt
+        _stt_tl = align_subtitles_with_gemini_stt(wav_path, raw_text, dur)
+        if _stt_tl:
+            return dur, mouth_states, [(s, e, sanitize_display_text(t)) for (s, e, t) in _stt_tl if sanitize_display_text(t)]
+    except Exception:
+        pass
 
     tokens = re.split(r"(\[pause(?::[0-9.]+)?\])", str(raw_text or ""), flags=re.IGNORECASE)
     phrases = []
@@ -2890,7 +2904,7 @@ def _call_llm_raw_text(prompt: str) -> str:
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-3.8-flash", 60), ("gemini-4-hydrogen", 75), ("gemini-2.5-flash", 55)]:
+            for mdl, req_timeout in [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-2.5-flash-lite", 45)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:

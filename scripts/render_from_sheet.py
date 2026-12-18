@@ -1013,8 +1013,10 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     global _V294_GEMINI_TTS_CURSOR, _V294_GEMINI_TTS_DEAD
     if _V294_GEMINI_TTS_DEAD:
         return False
+    # [V8.6 FREE_ONLY TTS GUARD]
+    _paid_block = str(os.getenv("DHARMA_LLM_KEY", "") or "").strip()
     raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
-    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
+    keys = [k.strip() for k in raw_keys.split(",") if k.strip() and k.strip() != _paid_block]
     if not keys:
         return False
 

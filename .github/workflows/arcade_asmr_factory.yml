@@ -15,9 +15,10 @@ on:
         description: ลำดับคีย์ AI (FREE_FIRST = ใช้คีย์ฟรีก่อนแล้วค่อยสำรอง Paid)
         type: choice
         required: false
-        default: FREE_FIRST
+        default: FREE_ONLY
         options:
         - PAID_FIRST
+        - FREE_ONLY
         - FREE_FIRST
       matchup:
         description: เลือกคู่ดวลคณิตศาสตร์ (RANDOM = สุ่มคู่)
@@ -115,7 +116,7 @@ jobs:
     if: ${{ github.event.inputs.niche_mode == 'MATH_BATTLE' }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_FIRST' }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
   run_physics_game:
     runs-on: ubuntu-latest
     steps:
@@ -174,7 +175,7 @@ jobs:
     if: ${{ github.event.inputs.niche_mode == 'PHYSICS_GAME' }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_FIRST' }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
   run_cooking_asmr:
     runs-on: ubuntu-latest
     steps:
@@ -219,4 +220,4 @@ jobs:
     if: ${{ github.event.inputs.niche_mode == 'COOKING_ASMR' }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_FIRST' }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}

@@ -3,17 +3,18 @@
 def _v7_apply_paid_first_keys():
     import os
     paid = (os.environ.get("DHARMA_LLM_KEY") or "").strip()
-    if not paid:
-        return
-    prio = str(os.environ.get("KEY_PRIORITY", "FREE_FIRST")).strip().upper()
+    prio = str(os.environ.get("KEY_PRIORITY", "FREE_ONLY")).strip().upper()
+    allow_paid = (prio == "PAID_FIRST") or (str(os.environ.get("ALLOW_PAID_KEY", "false")).strip().lower() in ("1", "true", "yes"))
     existing = [k.strip() for k in (os.environ.get("GEMINI_API_KEYS") or "").replace("\n", ",").split(",") if k.strip() and k.strip() != paid]
-    if prio == "PAID_FIRST":
-        os.environ["GEMINI_API_KEYS"] = ",".join([paid] + existing)
-        os.environ["GEMINI_API_KEY"] = paid
-        print(f"💳 [V7.0 Paid-First] ใช้คีย์ Paid (...{paid[-4:]}) ก่อน + คีย์ฟรีสำรอง {len(existing)} คีย์", flush=True)
+    if allow_paid and paid:
+        ordered = ([paid] + existing) if prio == "PAID_FIRST" else (existing + [paid])
+        os.environ["GEMINI_API_KEYS"] = ",".join(ordered)
+        print(f"💳 [Paid Opt-In] ใช้โหมด {prio} (ฟรี {len(existing)} + Paid ...{paid[-4:]})", flush=True)
     else:
-        os.environ["GEMINI_API_KEYS"] = ",".join(existing + [paid])
-        print(f"🔑 [V7.0 Free-First] ใช้คีย์ฟรี {len(existing)} คีย์ก่อน + Paid สำรอง (...{paid[-4:]})", flush=True)
+        os.environ["GEMINI_API_KEYS"] = ",".join(existing)
+        if os.environ.get("GEMINI_API_KEY", "").strip() == paid and paid:
+            os.environ["GEMINI_API_KEY"] = existing[0] if existing else ""
+        print(f"🆓 [V8.6 STRICT FREE-ONLY] ใช้เฉพาะคีย์ฟรี {len(existing)} คีย์ (ล็อกบล็อกคีย์ Paid 100% — 0 บาท!)", flush=True)
 
 _v7_apply_paid_first_keys()
 # ===========================================
@@ -277,7 +278,7 @@ def clean_json_text(raw: str) -> str:
 
 
 def call_hydrogen_json(prompt_text: str, keys: list[str]):
-    models_to_try = list(dict.fromkeys([MODEL_NAME, "gemini-2.5-flash", "gemini-flash-latest"]))
+    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
 

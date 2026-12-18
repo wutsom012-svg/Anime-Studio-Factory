@@ -3,17 +3,18 @@
 def _v7_apply_paid_first_keys():
     import os
     paid = (os.environ.get("DHARMA_LLM_KEY") or "").strip()
-    if not paid:
-        return
-    prio = str(os.environ.get("KEY_PRIORITY", "FREE_FIRST")).strip().upper()
+    prio = str(os.environ.get("KEY_PRIORITY", "FREE_ONLY")).strip().upper()
+    allow_paid = (prio == "PAID_FIRST") or (str(os.environ.get("ALLOW_PAID_KEY", "false")).strip().lower() in ("1", "true", "yes"))
     existing = [k.strip() for k in (os.environ.get("GEMINI_API_KEYS") or "").replace("\n", ",").split(",") if k.strip() and k.strip() != paid]
-    if prio == "PAID_FIRST":
-        os.environ["GEMINI_API_KEYS"] = ",".join([paid] + existing)
-        os.environ["GEMINI_API_KEY"] = paid
-        print(f"💳 [V7.0 Paid-First] ใช้คีย์ Paid (...{paid[-4:]}) ก่อน + คีย์ฟรีสำรอง {len(existing)} คีย์", flush=True)
+    if allow_paid and paid:
+        ordered = ([paid] + existing) if prio == "PAID_FIRST" else (existing + [paid])
+        os.environ["GEMINI_API_KEYS"] = ",".join(ordered)
+        print(f"💳 [Paid Opt-In] ใช้โหมด {prio} (ฟรี {len(existing)} + Paid ...{paid[-4:]})", flush=True)
     else:
-        os.environ["GEMINI_API_KEYS"] = ",".join(existing + [paid])
-        print(f"🔑 [V7.0 Free-First] ใช้คีย์ฟรี {len(existing)} คีย์ก่อน + Paid สำรอง (...{paid[-4:]})", flush=True)
+        os.environ["GEMINI_API_KEYS"] = ",".join(existing)
+        if os.environ.get("GEMINI_API_KEY", "").strip() == paid and paid:
+            os.environ["GEMINI_API_KEY"] = existing[0] if existing else ""
+        print(f"🆓 [V8.6 STRICT FREE-ONLY] ใช้เฉพาะคีย์ฟรี {len(existing)} คีย์ (ล็อกบล็อกคีย์ Paid 100% — 0 บาท!)", flush=True)
 
 _v7_apply_paid_first_keys()
 # ===========================================
@@ -117,7 +118,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดแล้วเท่านั้น:"
         )
         print("🎬 [Anime Pass 2: FilmAgent Debate-Judge] กำลังตรวจแก้บท + มุมกล้อง + ล็อกหน้าตัวละคร...", flush=True)
-        for mdl in ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"):
+        for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
             for idx, key in enumerate(keys, start=1):
                 try:
                     url = f"{api_base}/{mdl}:generateContent?key={key}"
@@ -127,7 +128,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
                             "contents": [{"parts": [{"text": polish_prompt}]}],
                             "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                         },
-                        timeout=60,
+                        timeout=45,
                     )
                     if r.status_code == 200:
                         raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -318,7 +319,7 @@ def main():
 }}"""
 
     # ยิงแค่ 3 โมเดลหลัก (คลีนๆ) + ประกอบ URL แบบแยกคำกันบั๊ก Markdown 100%
-    models_to_try = list(dict.fromkeys([MODEL_NAME, "gemini-2.5-flash", "gemini-flash-latest"]))
+    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
     req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65

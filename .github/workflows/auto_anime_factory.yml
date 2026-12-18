@@ -74,7 +74,7 @@ jobs:
         CUSTOM_CONTENT: ${{ github.event.inputs.custom_content || '' }}
         TARGET_DURATION: ${{ env.EFF_TARGET_DURATION }}
         DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-        KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_FIRST' }}
+        KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
       run: python scripts/auto_gen_next_ep.py
     - name: Trigger Render Factory (render_from_sheet.yml)
       if: ${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'SCRIPT_ONLY' }}
@@ -93,6 +93,6 @@ jobs:
         )\nPYEOF\n"
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_FIRST' }}
+      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
 env:
   GAS_URL: ${{ secrets.GAS_URL }}
