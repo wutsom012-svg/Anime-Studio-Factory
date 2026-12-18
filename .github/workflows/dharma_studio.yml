@@ -1,7 +1,6 @@
 name: 🎬 Dharma Studio (V7.3 -> Thai Sheet Control + Drive MP4 + Telegram)
-
 env:
-  PREFER_GEMINI_TTS: "1"
+  PREFER_GEMINI_TTS: '1'
 on:
   workflow_dispatch:
     inputs:
@@ -17,29 +16,18 @@ on:
         - SHEET_IDEA (ดึงไอเดียจากชีตให้ AI แต่งบท)
         - SHEET_JSON (ใช้ก้อน JSON ที่วางในชีตเลย)
       story_mode:
-        description: โหมดการเล่าเรื่อง
+        description: โหมดการเล่าเรื่อง (Default = CLASSIC_STORY_PREMIUM)
         type: choice
         required: false
-        default: AUTO_RANDOM
+        default: CLASSIC_STORY_PREMIUM
         options:
-        - AUTO_RANDOM
-        - TRIPITAKA_SERIES
+        - CLASSIC_STORY_PREMIUM
         - HOOK_TRIPITAKA
+        - TRIPITAKA_SERIES
         - WALK_TON_FRIEND
         - WALK_NEN_DHARMA
         - SURREAL_DHARMA_ART
-        - CLASSIC_STORY_PREMIUM
-        - 'SURREAL_DHARMA_ART (ใหม่: กรอบดำ Letterbox + ซ้อนภาพ Double Exposure + ซับขาวคลีน)'
-        - 'WALK_NEN_DHARMA (ใหม่ 2.5D: เณรน้อยกับพี่ธรรมเดินคุยธรรมะ/พระสูตร)'
-        - 'WALK_TON_FRIEND (ใหม่ 2.5D: ต้นกับเพื่อนเดินคุยกัน)'
-        - 'CLASSIC_STORY_PREMIUM (แนะนำ: เรื่องสนุก+การ์ด 4 ข้อ ภาพยนตร์ไร้สติกเกอร์)'
-        - AUTO_RANDOM (สุ่ม 5 แนวใหม่วนไปเรื่อยๆ)
-        - 1_ESSAY_STILL_LIFE (Video Essay สิ่งของ/แสงเงา ไร้หน้าคน)
-        - 2_EAVESDROP_CINEMA (แอบฟังคุยกัน หลายมุม + มุมพระเจ้า)
-        - 3_RAW_DIARY_POV (ไดอารี่เสียง ดิบ จริง ไม่มีเปลือก)
-        - 4_RAPID_FRAME_MONTAGE (เฟรมรัวๆ 5 ภาพ/ซีน สตอรี่บอร์ด)
-        - 5_OFFICE_CHAOS_SERIES (ซีรีส์ ออฟฟิศป่วนใจ)
-        - CLASSIC_25D (โหมดเดิม ต้น+เพื่อน สติกเกอร์ขยับปาก)
+        - AUTO_RANDOM
       execution_stage:
         description: ขั้นตอนการทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
         type: choice
@@ -175,12 +163,48 @@ jobs:
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-      run: "python3 - <<'PY'\nimport glob, json, os, subprocess, sys, requests\nfrom pathlib import Path\nsys.path.insert(0, 'scripts')\nfrom dharma_drive_sync import fetch_sheet_control_settings, upload_mp4_to_drive\n\ncfg = fetch_sheet_control_settings()\nsend_tg = bool(cfg.get('send_telegram', True))\ndrive_mode = str(cfg.get('upload_drive_mode', 'MP4_AND_IMAGES')).upper()\n\ncands = []\nfor pat in ('**/*.mp4', '/tmp/**/*.mp4', '/tmp/*.mp4'):\n    for p in glob.glob(pat, recursive=True):\n        bn = os.path.basename(p)\n        if os.path.isfile(p) and os.path.getsize(p) > 50_000 and not bn.startswith(('tg_ready_', 'drive_upload_')):\n            cands.append(p)\nmp4s = sorted(set(cands), key=os.path.getmtime, reverse=True)\nif not mp4s:\n    print('ℹ️ ไม่พบไฟล์ MP4 ในรอบนี้ (อาจเป็นโหมด SCRIPT_ONLY_REVIEW หรือรอตัวละครใหม่)', flush=True)\n    raise SystemExit(0)\n\nmp4 = mp4s[0]\nsize_mb = os.path.getsize(mp4) / (1024 * 1024)\nprobe = subprocess.run([\n    'ffprobe', '-v', 'error',\
-        \ '-select_streams', 'v:0',\n    '-show_entries', 'stream=width,height,sample_aspect_ratio,display_aspect_ratio:format=duration',\n    '-of', 'json', mp4\n], capture_output=True, text=True)\ninfo = json.loads(probe.stdout or '{}')\nst0 = (info.get('streams') or [{}])[0]\nw = int(st0.get('width') or 720)\nh = int(st0.get('height') or 1280)\ndur = max(1, int(float((info.get('format') or {}).get('duration') or 60)))\nsar = str(st0.get('sample_aspect_ratio') or '1:1')\nprint(f'\U0001F4D0 ตรวจ MP4: {mp4} | {size_mb:.2f} MB | {w}x{h} | SAR={sar} | {dur}s', flush=True)\n\nsend_mp4 = mp4\nif (w >= h) or (sar not in ('1:1', '0:1', 'N/A')) or (size_mb > 42.0):\n    out_p = str(Path(mp4).with_name('tg_ready_9x16.mp4'))\n    target_v_kbps = max(900, min(2600, int((36 * 8192) / dur) - 128))\n    subprocess.run([\n        'ffmpeg', '-y', '-i', mp4,\n        '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16',\n        '-c:v', 'libx264',\
-        \ '-pix_fmt', 'yuv420p', '-preset', 'fast',\n        '-crf', '24', '-maxrate', f'{target_v_kbps}k', '-bufsize', f'{target_v_kbps*2}k',\n        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out_p\n    ], check=True)\n    send_mp4, w, h = out_p, 720, 1280\n\nep_code = os.environ.get('EP_QUERY', '').strip() or 'DHARMA_CLIP'\ntitle, principle, sutta_ref, tag_str = '', '', '', ''\nfor meta_p in sorted(glob.glob('**/*meta*.json', recursive=True) + glob.glob('**/*script*.json', recursive=True), key=os.path.getmtime, reverse=True):\n    try:\n        mj = json.loads(Path(meta_p).read_text(encoding='utf-8'))\n        if mj.get('title'):\n            ep_code = str(mj.get('episode_code') or ep_code).strip()\n            title = str(mj.get('title') or '').strip()\n            principle = str(mj.get('dharma_principle') or '').strip()\n            sutta_ref = str(mj.get('sutta_ref') or '').strip()\n            tags = mj.get('hashtags') or []\n            tag_str = ' '.join(tags) if\
-        \ isinstance(tags, list) else str(tags)\n            break\n    except Exception:\n        pass\n\ndrive_video_url = ''\nif drive_mode == 'MP4_AND_IMAGES':\n    drive_video_url = upload_mp4_to_drive(ep_code, send_mp4)\nelse:\n    print(f'ℹ️ ข้ามการอัปโหลด MP4 ขึ้น Drive (โหมดในชีต: {drive_mode})', flush=True)\n\nif not send_tg:\n    print('ℹ️ ปิดการส่งเข้า Telegram ตามตั้งค่าในแท็บ \U0001F39B️ ตั้งค่าการผลิต', flush=True)\n    raise SystemExit(0)\n\ntok = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()\ncid = os.environ.get('TELEGRAM_CHAT_ID', '').strip()\nif not tok or not cid:\n    raise RuntimeError('❌ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID')\n\nthumb = 'tg_thumb_9x16.jpg'\nsubprocess.run(['ffmpeg', '-y', '-ss', '00:00:01', '-i', send_mp4, '-vframes', '1', '-vf', 'scale=180:320,setsar=1', '-q:v', '4', thumb], capture_output=True)\n\ncap_lines = [f'\U0001F3AC [{ep_code}] {title}' if title else f'\U0001F3AC {ep_code}']\nif principle: cap_lines.append(f'\U0001FAB7 หลักธรรม:\
-        \ {principle}')\nif sutta_ref: cap_lines.append(f'\U0001F4D6 อ้างอิง: {sutta_ref}')\nif drive_video_url: cap_lines.append(f'☁️ Google Drive: {drive_video_url}')\nif tag_str: cap_lines.append('\\n' + tag_str)\ncaption = '\\n'.join(cap_lines).strip()[:980]\n\nwith open(send_mp4, 'rb') as vf:\n    files = {'video': (f'{ep_code}.mp4', vf, 'video/mp4')}\n    tf = open(thumb, 'rb') if (os.path.exists(thumb) and os.path.getsize(thumb) > 500) else None\n    if tf: files['thumbnail'] = ('thumb.jpg', tf, 'image/jpeg')\n    try:\n        r = requests.post(\n            f'https://api.telegram.org/bot{tok}/sendVideo',\n            data={'chat_id': cid, 'width': str(w), 'height': str(h), 'duration': str(dur), 'supports_streaming': 'true', 'caption': caption},\n            files=files, timeout=240\n        )\n    finally:\n        if tf: tf.close()\nprint(f'\U0001F4E4 Telegram sendVideo HTTP {r.status_code}: {r.text[:220]}', flush=True)\nr.raise_for_status()\nprint('\U0001F389 ส่งคลิปขึ้นทั้ง Google\
-        \ Drive และ Telegram สำเร็จ 100%!', flush=True)\nPY\n"
+      run: "python3 - <<'PY'\nimport glob, json, os, subprocess, sys, requests\nfrom pathlib import Path\nsys.path.insert(0,\
+        \ 'scripts')\nfrom dharma_drive_sync import fetch_sheet_control_settings, upload_mp4_to_drive\n\ncfg = fetch_sheet_control_settings()\n\
+        send_tg = bool(cfg.get('send_telegram', True))\ndrive_mode = str(cfg.get('upload_drive_mode', 'MP4_AND_IMAGES')).upper()\n\
+        \ncands = []\nfor pat in ('**/*.mp4', '/tmp/**/*.mp4', '/tmp/*.mp4'):\n    for p in glob.glob(pat, recursive=True):\n\
+        \        bn = os.path.basename(p)\n        if os.path.isfile(p) and os.path.getsize(p) > 50_000 and not bn.startswith(('tg_ready_',\
+        \ 'drive_upload_')):\n            cands.append(p)\nmp4s = sorted(set(cands), key=os.path.getmtime, reverse=True)\n\
+        if not mp4s:\n    print('ℹ️ ไม่พบไฟล์ MP4 ในรอบนี้ (อาจเป็นโหมด SCRIPT_ONLY_REVIEW หรือรอตัวละครใหม่)', flush=True)\n\
+        \    raise SystemExit(0)\n\nmp4 = mp4s[0]\nsize_mb = os.path.getsize(mp4) / (1024 * 1024)\nprobe = subprocess.run([\n\
+        \    'ffprobe', '-v', 'error', '-select_streams', 'v:0',\n    '-show_entries', 'stream=width,height,sample_aspect_ratio,display_aspect_ratio:format=duration',\n\
+        \    '-of', 'json', mp4\n], capture_output=True, text=True)\ninfo = json.loads(probe.stdout or '{}')\nst0 = (info.get('streams')\
+        \ or [{}])[0]\nw = int(st0.get('width') or 720)\nh = int(st0.get('height') or 1280)\ndur = max(1, int(float((info.get('format')\
+        \ or {}).get('duration') or 60)))\nsar = str(st0.get('sample_aspect_ratio') or '1:1')\nprint(f'\U0001F4D0 ตรวจ MP4:\
+        \ {mp4} | {size_mb:.2f} MB | {w}x{h} | SAR={sar} | {dur}s', flush=True)\n\nsend_mp4 = mp4\nif (w >= h) or (sar not\
+        \ in ('1:1', '0:1', 'N/A')) or (size_mb > 42.0):\n    out_p = str(Path(mp4).with_name('tg_ready_9x16.mp4'))\n    target_v_kbps\
+        \ = max(900, min(2600, int((36 * 8192) / dur) - 128))\n    subprocess.run([\n        'ffmpeg', '-y', '-i', mp4,\n\
+        \        '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16',\n\
+        \        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'fast',\n        '-crf', '24', '-maxrate', f'{target_v_kbps}k',\
+        \ '-bufsize', f'{target_v_kbps*2}k',\n        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out_p\n  \
+        \  ], check=True)\n    send_mp4, w, h = out_p, 720, 1280\n\nep_code = os.environ.get('EP_QUERY', '').strip() or 'DHARMA_CLIP'\n\
+        title, principle, sutta_ref, tag_str = '', '', '', ''\nfor meta_p in sorted(glob.glob('**/*meta*.json', recursive=True)\
+        \ + glob.glob('**/*script*.json', recursive=True), key=os.path.getmtime, reverse=True):\n    try:\n        mj = json.loads(Path(meta_p).read_text(encoding='utf-8'))\n\
+        \        if mj.get('title'):\n            ep_code = str(mj.get('episode_code') or ep_code).strip()\n            title\
+        \ = str(mj.get('title') or '').strip()\n            principle = str(mj.get('dharma_principle') or '').strip()\n  \
+        \          sutta_ref = str(mj.get('sutta_ref') or '').strip()\n            tags = mj.get('hashtags') or []\n     \
+        \       tag_str = ' '.join(tags) if isinstance(tags, list) else str(tags)\n            break\n    except Exception:\n\
+        \        pass\n\ndrive_video_url = ''\nif drive_mode == 'MP4_AND_IMAGES':\n    drive_video_url = upload_mp4_to_drive(ep_code,\
+        \ send_mp4)\nelse:\n    print(f'ℹ️ ข้ามการอัปโหลด MP4 ขึ้น Drive (โหมดในชีต: {drive_mode})', flush=True)\n\nif not\
+        \ send_tg:\n    print('ℹ️ ปิดการส่งเข้า Telegram ตามตั้งค่าในแท็บ \U0001F39B️ ตั้งค่าการผลิต', flush=True)\n    raise\
+        \ SystemExit(0)\n\ntok = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()\ncid = os.environ.get('TELEGRAM_CHAT_ID',\
+        \ '').strip()\nif not tok or not cid:\n    raise RuntimeError('❌ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID')\n\
+        \nthumb = 'tg_thumb_9x16.jpg'\nsubprocess.run(['ffmpeg', '-y', '-ss', '00:00:01', '-i', send_mp4, '-vframes', '1',\
+        \ '-vf', 'scale=180:320,setsar=1', '-q:v', '4', thumb], capture_output=True)\n\ncap_lines = [f'\U0001F3AC [{ep_code}]\
+        \ {title}' if title else f'\U0001F3AC {ep_code}']\nif principle: cap_lines.append(f'\U0001FAB7 หลักธรรม: {principle}')\n\
+        if sutta_ref: cap_lines.append(f'\U0001F4D6 อ้างอิง: {sutta_ref}')\nif drive_video_url: cap_lines.append(f'☁️ Google\
+        \ Drive: {drive_video_url}')\nif tag_str: cap_lines.append('\\n' + tag_str)\ncaption = '\\n'.join(cap_lines).strip()[:980]\n\
+        \nwith open(send_mp4, 'rb') as vf:\n    files = {'video': (f'{ep_code}.mp4', vf, 'video/mp4')}\n    tf = open(thumb,\
+        \ 'rb') if (os.path.exists(thumb) and os.path.getsize(thumb) > 500) else None\n    if tf: files['thumbnail'] = ('thumb.jpg',\
+        \ tf, 'image/jpeg')\n    try:\n        r = requests.post(\n            f'https://api.telegram.org/bot{tok}/sendVideo',\n\
+        \            data={'chat_id': cid, 'width': str(w), 'height': str(h), 'duration': str(dur), 'supports_streaming':\
+        \ 'true', 'caption': caption},\n            files=files, timeout=240\n        )\n    finally:\n        if tf: tf.close()\n\
+        print(f'\U0001F4E4 Telegram sendVideo HTTP {r.status_code}: {r.text[:220]}', flush=True)\nr.raise_for_status()\nprint('\U0001F389\
+        \ ส่งคลิปขึ้นทั้ง Google Drive และ Telegram สำเร็จ 100%!', flush=True)\nPY\n"
       if: success()
     - name: Upload MP4 & Preview Artifact
       if: always()

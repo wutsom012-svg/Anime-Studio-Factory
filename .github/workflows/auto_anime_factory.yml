@@ -4,91 +4,36 @@ on:
   - cron: 0 1,7,13,19 * * *
   workflow_dispatch:
     inputs:
-      ep_override:
-        description: ชื่อตอน / เลขตอน (เว้นว่าง = หาตอนถัดไปอัตโนมัติ)
-        required: false
-        default: ''
-      custom_content:
-        description: นำเข้าเนื้อหาจบในคลิปเดียว (วางเรื่องพระพุทธเจ้า/ธรรมะ — เว้นว่าง = ดึงนิยายจากชีต)
-        required: false
-        default: ''
-      target_duration:
-        description: ความยาวคลิปเป้าหมาย
+      run_mode:
+        description: โหมดทำงาน (FULL_AUTO = เจนบท+เรนเดอร์ | SCRIPT_ONLY | RENDER_ONLY)
+        required: true
         type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)
-        - 2 - 3 นาที (15-18 ซีน เล่าละเอียด)
-        - 3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)
-        - ภายใน 30 วินาที (5-6 ซีน ยิงฮุกสั้น)
-      cinema_fx_bgm:
-        description: ภาพขยับ 2.5D + เพลงประกอบ BGM & ซาวด์เปลี่ยนฉาก
-        type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)
-        - DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)
-        - ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)
-        - FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)
-        - BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)
-        - OFF (ปิดทั้ง 2.5D และ BGM)
-      voice_tone:
-        description: โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)
-        type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - 'DOCUMENTARY_NATURAL (สารคดี/พระไตรปิฎก: นิวัฒน์นุ่มธรรมชาติ ไม่ดัดเสียง)'
-        - GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม/สารคดี - ใช้ 8 คีย์เดิม)
-        - GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)
-        - 'ANIME_ACTION (สปอยล์อนิเมะกระชับ: เร็วขึ้น +10% เสียงใส)'
-        - 'STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)'
-        - NORMAL (ปกติตามเพศที่เลือก)
-      voice_gender:
-        description: เสียงพากย์
-        type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - FEMALE
-        - MALE
-      aspect_ratio:
-        description: สัดส่วนภาพ
-        type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - '9:16'
-        - '16:9'
-      telegram_target:
-        description: กลุ่ม Telegram ปลายทาง (แยกพระพุทธเจ้า / อนิเมะ / ฟิสิกส์)
-        type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)
-        - ANIME (ส่งเข้ากลุ่ม Animerender)
-        - YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)
-        - PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
-      default_action:
-        description: การบันทึกค่า Default (ใช้กับรอบรันอัตโนมัติ 4 ครั้ง/วัน และรอบถัดไป)
-        type: choice
-        default: RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)
-        options:
-        - RUN_ONLY (รันปกติ ไม่เปลี่ยน Default)
-        - SAVE_AND_RUN (บันทึกค่านี้เป็น Default + รันทันที)
-        - SAVE_ONLY (แค่บันทึกค่านี้เป็น Default ยังไม่รันคลิป)
-      stage_mode:
-        description: แยกโหมด (FULL_AUTO = เจนบท+เรนเดอร์ | SCRIPT_ONLY = เจนเนื้อหาลงชีตอย่างเดียว | RENDER_ONLY = ยิงเรนเดอร์จากชีตเลย)
-        type: choice
-        required: false
         default: FULL_AUTO
         options:
         - FULL_AUTO
         - SCRIPT_ONLY
         - RENDER_ONLY
+      aspect_ratio:
+        description: สัดส่วนภาพ
+        required: true
+        type: choice
+        default: '9:16'
+        options:
+        - '9:16'
+        - '16:9'
+      voice_gender:
+        description: เสียงพากย์หลัก
+        required: true
+        type: choice
+        default: FEMALE
+        options:
+        - FEMALE
+        - MALE
+      ep_number:
+        description: ระบุรหัสตอน (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)
+        required: false
+        type: string
+        default: ''
 permissions:
   actions: write
   contents: write
@@ -117,7 +62,9 @@ jobs:
       run: python scripts/resolve_defaults.py
     - name: Commit Updated Defaults to Repo
       if: env.SHOULD_SAVE_DEFAULTS == 'true'
-      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\nif ! git diff --cached --quiet; then\n  git commit -m \"chore: update anime defaults from GitHub Actions UI\"\n  git push\nfi\n"
+      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\n\
+        if ! git diff --cached --quiet; then\n  git commit -m \"chore: update anime defaults from GitHub Actions UI\"\n  git\
+        \ push\nfi\n"
     - name: Generate Next Episode or One-Shot Clip via gemini-4-hydrogen
       if: ${{ (github.event.inputs.stage_mode || 'FULL_AUTO') != 'RENDER_ONLY' }}
       env:
@@ -134,8 +81,19 @@ jobs:
       if: ${{ (github.event.inputs.stage_mode || 'FULL_AUTO') != 'SCRIPT_ONLY' }}
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: "python3 - << 'PYEOF'\nimport os, requests\nrepo = os.environ[\"GITHUB_REPOSITORY\"]\nep = os.environ[\"NEXT_EP\"]\napi_host = \".\".join([\"api\", \"github\", \"com\"])\nurl = \"https\" + \"://\" + api_host + f\"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches\"\npayload = {\n    \"ref\": \"main\",\n    \"inputs\": {\n        \"ep_number\": ep,\n        \"render_mode\": \"AUTO_CANVAS_OR_V23\",\n        \"aspect_ratio\": os.environ[\"EFF_ASPECT_RATIO\"],\n        \"voice_gender\": os.environ[\"EFF_VOICE_GENDER\"],\n        \"voice_tone\": os.environ[\"EFF_VOICE_TONE\"],\n        \"cinema_fx_bgm\": os.environ[\"EFF_CINEMA_FX\"],\n        \"telegram_target\": os.environ[\"EFF_TELEGRAM_TARGET\"],\n        \"show_subtitles\": \"true\",\n        \"fps\": \"30\",\n    }\n}\nr = requests.post(\n    url,\n    headers={\n        \"Accept\": \"application/vnd.github+json\",\n        \"Authorization\": f\"Bearer {os.environ['GH_TOKEN']}\",\n        \"X-GitHub-Api-Version\"\
-        : \"2022-11-28\",\n    },\n    json=payload,\n    timeout=30,\n)\nassert r.status_code in (200, 201, 204), f\"Dispatch failed ({r.status_code}): {r.text}\"\nprint(f\"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}\")\nPYEOF\n"
+      run: "python3 - << 'PYEOF'\nimport os, requests\nrepo = os.environ[\"GITHUB_REPOSITORY\"]\nep = os.environ[\"NEXT_EP\"\
+        ]\napi_host = \".\".join([\"api\", \"github\", \"com\"])\nurl = \"https\" + \"://\" + api_host + f\"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches\"\
+        \npayload = {\n    \"ref\": \"main\",\n    \"inputs\": {\n        \"ep_number\": ep,\n        \"render_mode\": \"\
+        AUTO_CANVAS_OR_V23\",\n        \"aspect_ratio\": os.environ[\"EFF_ASPECT_RATIO\"],\n        \"voice_gender\": os.environ[\"\
+        EFF_VOICE_GENDER\"],\n        \"voice_tone\": os.environ[\"EFF_VOICE_TONE\"],\n        \"cinema_fx_bgm\": os.environ[\"\
+        EFF_CINEMA_FX\"],\n        \"telegram_target\": os.environ[\"EFF_TELEGRAM_TARGET\"],\n        \"show_subtitles\":\
+        \ \"true\",\n        \"fps\": \"30\",\n    }\n}\nr = requests.post(\n    url,\n    headers={\n        \"Accept\":\
+        \ \"application/vnd.github+json\",\n        \"Authorization\": f\"Bearer {os.environ['GH_TOKEN']}\",\n        \"X-GitHub-Api-Version\"\
+        : \"2022-11-28\",\n    },\n    json=payload,\n    timeout=30,\n)\nassert r.status_code in (200, 201, 204), f\"Dispatch\
+        \ failed ({r.status_code}): {r.text}\"\nprint(f\"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}\"\
+        )\nPYEOF\n"
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
       KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'PAID_FIRST' }}
+env:
+  GAS_URL: ${{ secrets.GAS_URL }}
