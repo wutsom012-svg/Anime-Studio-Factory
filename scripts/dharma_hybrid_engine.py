@@ -3013,6 +3013,11 @@ def _v85_filmagent_judge_polish(script_data: dict, story_mode_key: str, style_lo
 def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_code: str = "") -> dict:
     import random
     from datetime import datetime
+    # [V8.8.1 TM_BRIDGE_BYPASS] ถ้ามีบท JSON สำเร็จรูปจาก Tampermonkey ในชีต -> ข้าม Pass 1/2/3 (0 LLM API Call!)
+    _tm_pre = _v77_load_prebuilt_script_json(ep_code or os.environ.get("EP_QUERY", ""))
+    if _tm_pre:
+        _tm_pre.setdefault("story_mode", story_mode_key)
+        return _v78_lock_single_style(_v73_apply_voice_and_style_overrides(_tm_pre))
 
     rng = random.SystemRandom()
     if story_mode_key not in STORY_MODE_PRESETS:
