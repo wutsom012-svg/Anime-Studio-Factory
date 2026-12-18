@@ -1,7 +1,7 @@
 {
   "target_duration": "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)",
   "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
-  "voice_tone": "GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - ใช้ 8 คีย์เดิม)",
+  "voice_tone": "GEMINI_ANIME_AUTO",
   "voice_gender": "FEMALE",
   "aspect_ratio": "9:16",
   "telegram_target": "AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)",

@@ -54,7 +54,7 @@ jobs:
         DEFAULT_PROFILE: anime
         IN_TARGET_DURATION: ${{ github.event.inputs.target_duration || '' }}
         IN_CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || '' }}
-        IN_VOICE_TONE: ${{ github.event.inputs.voice_tone || '' }}
+        IN_VOICE_TONE: "GEMINI_ANIME_AUTO"
         IN_VOICE_GENDER: ${{ github.event.inputs.voice_gender || '' }}
         IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '' }}
         IN_TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || '' }}

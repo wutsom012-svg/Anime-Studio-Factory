@@ -34,16 +34,16 @@ on:
         - FEMALE
         - MALE
       voice_tone:
-        description: โทนเสียงพากย์ (ธรรมชาติ / Gemini AI TTS)
+        description: โทนเสียงพากย์ (GEMINI_ANIME_AUTO=AIสปอยล์มันส์ๆ | ANIME_ACTION=Edgeไว+12% | GEMINI_TTS_FEMALE=AIหญิงนุ่ม | GEMINI_TTS_DEEP=AIชายสุขุม)
         type: choice
-        default: GEMINI_ANIME_AUTO (Gemini AI สปอยล์อนิเมะมันส์ๆ ตามเพศที่เลือก)
+        default: GEMINI_ANIME_AUTO
         options:
-        - GEMINI_ANIME_AUTO (Gemini AI สปอยล์อนิเมะมันส์ๆ ตามเพศที่เลือก)
-        - ANIME_ACTION (Edge-TTS สปอยล์อนิเมะกระชับ +12% ไม่ติดโควตา)
-        - GEMINI_TTS_FEMALE (Gemini AI เสียงหญิงนุ่มนวล - Aoede)
-        - GEMINI_TTS_DEEP (Gemini AI เสียงชายสุขุม - Charon)
-        - STORY_BRIGHT (Edge-TTS เปรมวดีสดใส +6%)
-        - NORMAL (ปกติตามเพศที่เลือก)
+        - GEMINI_ANIME_AUTO
+        - ANIME_ACTION
+        - GEMINI_TTS_FEMALE
+        - GEMINI_TTS_DEEP
+        - STORY_BRIGHT
+        - NORMAL
       telegram_target:
         description: กลุ่ม Telegram ปลายทาง (Animerender / ซีรีย์ยาวลงยูทูป / เกมฟิสิกส์)
         type: choice
