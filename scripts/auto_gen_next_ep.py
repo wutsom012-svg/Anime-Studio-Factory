@@ -74,7 +74,39 @@ def clean_json_text(raw: str) -> str:
         txt = re.sub(r"\s*```$", "", txt)
     return txt.strip()
 
+
+def _load_anime_vendor_prompt_pack(max_chars: int = 5500) -> str:
+    from pathlib import Path as _Path
+    vendor_root = _Path(__file__).resolve().parent.parent / "vendor"
+    if not vendor_root.exists():
+        return ""
+    file_specs = [
+        ("visual-skills/image/references/golden-rules.md", 1200),
+        ("visual-skills/image/references/de-slop.md", 1100),
+        ("visual-skills/image/references/characters.md", 900),
+        ("cinematic-video-prompt-skill/references/01-camera-angles-and-movement.md", 1100),
+        ("cinematic-video-prompt-skill/references/03-composition.md", 800),
+        ("ai-shortfilm-prompts/cheatsheet.md", 800),
+    ]
+    parts = []
+    total = 0
+    for rel_path, cap in file_specs:
+        if total >= max_chars:
+            break
+        fp = vendor_root / rel_path
+        if not fp.exists() or not fp.is_file():
+            continue
+        txt = fp.read_text(encoding="utf-8", errors="ignore").strip()
+        if not txt:
+            continue
+        take = min(cap, max_chars - total)
+        parts.append(f"=== FILE: vendor/{rel_path} ===\n{txt[:take]}")
+        total += take
+    return "\n\n".join(parts).strip()
+
+
 def main():
+    VENDOR_DIRECTOR_RULES = _load_anime_vendor_prompt_pack()
     assert GAS_URL, "❌ Missing GAS_URL secret"
     keys = [k.strip() for k in RAW_KEYS.split(",") if k.strip()]
     assert keys, "❌ Missing GEMINI_API_KEYS secret"
@@ -122,6 +154,9 @@ def main():
 1. ห้ามวาดตัวละครยืนนิ่งหน้าตรงซ้ำกัน! สลับระยะกล้องทุกซีน (`environment`, `hero_prop`, `visual_metaphor`, `character_action`) อย่างน้อย 40% เป็นมุมเจาะวัตถุ/ฉากกว้าง/ภาพสัญลักษณ์พลัง
 2. **STRICT CHARACTER & CREATURE LOCK (ห้ามหน้าและตัวเปลี่ยนข้ามซีน!):** ก่อนเขียน `image_prompt` ให้กำหนดคีย์ลักษณะตายตัว (อายุ, ทรงผม, สีผม, สีตา, ชุด, และสี/ขนาดของสัตว์อสูร) แล้ว **ก๊อปคำบรรยายลักษณะเดิมเป๊ะๆ** ใส่ลงในทุกซีนที่ตัวละครหรือสัตว์อสูรนั้นปรากฏ ห้ามเปลี่ยนสีตา สีเขา หรือสไตล์ลายเส้นเด็ดขาด (และในบทพากย์ `narration` ห้ามใส่เครื่องหมาย `?` หรือ `!` ซ้อนกัน ให้ใช้ภาษาไทยธรรมชาติลื่นหู)
 3. `image_prompt` เขียนเป็นภาษาอังกฤษที่ชัดเจนสไตล์ Solo Leveling / theatrical anime lighting (เอา Subject + Action + Camera Angle ไว้หน้าสุด) ลงท้าย `Solo Leveling manhwa anime film still, rich atmospheric lighting, crisp cel shading, vertical 9:16` และ `"motion_card": {{ "type": "none" }}` ทุกซีน
+
+## กฎผู้กำกับและมุมกล้องต้นฉบับจาก vendor/:
+{VENDOR_DIRECTOR_RULES}
 
 ## เนื้อหาต้นฉบับที่นำเข้า:
 {CUSTOM_CONTENT}
@@ -213,7 +248,9 @@ def main():
 2. **STRICT CHARACTER & CREATURE LOCK (ห้ามหน้าและตัวเปลี่ยนข้ามซีน!):** ก่อนเขียน `image_prompt` ให้กำหนดคีย์ลักษณะตายตัว (อายุ, ทรงผม, สีผม, สีตา, ชุด, และสี/ขนาดของสัตว์อสูร) แล้ว **ก๊อปคำบรรยายลักษณะเดิมเป๊ะๆ** ใส่ลงในทุกซีนที่ตัวละครหรือสัตว์อสูรนั้นปรากฏ ห้ามเปลี่ยนสีตา สีเขา หรือสไตล์ลายเส้นเด็ดขาด (และในบทพากย์ `narration` ห้ามใส่เครื่องหมาย `?` หรือ `!` ซ้อนกัน ให้ใช้ภาษาไทยธรรมชาติลื่นหู)
 3. **Image Prompt (ภาษาอังกฤษสำหรับ FLUX):** [Camera Size & Angle] + [Subject & Dynamic Action] + [Dramatic Environment & Lighting] ลงท้ายด้วย `Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16`
 4. ตั้งค่า `"motion_card": {{ "type": "none" }}` ทุกซีน
-5. **[V82_DIRECTOR_CRAFT — Spatial Blocking & Eye-Trace]:** ห้ามใช้ระยะกล้องซ้ำกัน 2 ซีนติด (สลับ Wide -> Macro Prop -> OTS -> Low-Angle -> Top-Down 90° -> Backlit Silhouette), ใส่ Foreground element เบาๆ เพื่อสร้างมิติลึก (Foreground/Midground/Background), ใช้มุมต่ำ (Low-angle) ตอนตัวเอกเหนือกว่า และมุมสูง (High-angle) ตอนโดนกดดัน, และเว้นขอบบน/ล่างให้โล่งสะอาดเพื่อวางซับไทย
+
+## กฎผู้กำกับและมุมกล้องต้นฉบับจาก vendor/:
+{VENDOR_DIRECTOR_RULES}
 
 ## ตัวละครในเรื่อง:
 {chars_txt or "- ตัวเอกและตัวละครตามเรื่องย่อ"}

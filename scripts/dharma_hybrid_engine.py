@@ -2374,28 +2374,53 @@ def _extract_rea_image_prompting(prompting_yaml_path: Path) -> str:
 
 
 def _load_upstream_director_pack(story_mode_key: str = "") -> tuple[str, str]:
-    mode = str(story_mode_key or "").upper()
-    pack_p = Path(__file__).resolve().parent.parent / "skills" / "cinematic_director_pack.md"
-    raw = pack_p.read_text(encoding="utf-8") if pack_p.exists() else ""
-    if mode.startswith("WALK_"):
-        director_txt = (
-            "WALK 2.5D BLOCKING RULES: Characters walk in the foreground via separate PNG rigs. "
-            "Every background shot MUST be an empty, scenic 2D animated street/temple/park environment with depth layers "
-            "(foreground foliage/lamp posts + clean open walkway + warm sky), strictly NO people, NO hands, NO faces."
-        )
-        camera_txt = "2D Studio Ghibli/Shinkai cohesive side-scrolling walkway composition, clean open lower road, warm atmospheric perspective."
-        return director_txt, camera_txt
-    if mode == "SURREAL_DHARMA_ART":
-        director_txt = (
-            "SURREAL ART FILM RULES (A24/Zen): Scene 1 = iconic sculptural centerpiece on pure black background. "
-            "Scenes 2-6 = slow poetic nature motion layers for double exposure (petals, ripples, incense smoke, golden dust). Minimalist negative space."
-        )
-        camera_txt = "Ethereal fine-art dark-ground photography, poetic chiaroscuro rim light, horizontal 16:9 composition, uncluttered center."
-        return director_txt, camera_txt
-    parts = raw.split("## 3. CURATED CAMERA")
-    director_txt = parts[0].strip() if parts else raw
-    camera_txt = ("## 3. CURATED CAMERA" + parts[1]).strip() if len(parts) > 1 else ""
-    return director_txt, camera_txt
+    from pathlib import Path as _Path
+    vendor_root = _Path(__file__).resolve().parent.parent / "vendor"
+    if not vendor_root.exists():
+        return "", ""
+
+    def _pull_files(file_specs: list[tuple[str, int]]) -> tuple[str, list[str]]:
+        chunks = []
+        loaded = []
+        for rel_path, cap in file_specs:
+            fp = vendor_root / rel_path
+            if not fp.exists() or not fp.is_file():
+                continue
+            txt = fp.read_text(encoding="utf-8", errors="ignore").strip()
+            if not txt:
+                continue
+            chunks.append(f"=== FILE: vendor/{rel_path} ===\n{txt[:cap]}")
+            loaded.append(f"vendor/{rel_path} ({min(len(txt), cap):,} chars)")
+        return "\n\n".join(chunks).strip(), loaded
+
+    vs_cd_candidates = [
+        "visual-skills/creative-director/SKILL.md",
+        "visual-skills/director/SKILL.md",
+        "visual-skills/video/SKILL.md",
+    ]
+    pass1_specs = [(p, 1600) for p in vs_cd_candidates] + [
+        ("visual-skills/image/references/creative-direction.md", 1600),
+        ("visual-skills/image/references/golden-rules.md", 1500),
+        ("visual-skills/image/references/de-slop.md", 1400),
+        ("visual-skills/image/references/characters.md", 1000),
+        ("ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md", 2400),
+    ]
+
+    pass2_specs = [
+        ("cinematic-video-prompt-skill/references/01-camera-angles-and-movement.md", 2200),
+        ("cinematic-video-prompt-skill/references/02-lighting.md", 1600),
+        ("cinematic-video-prompt-skill/references/03-composition.md", 1600),
+        ("ai-shortfilm-prompts/cheatsheet.md", 1600),
+    ]
+
+    director_out, d_loaded = _pull_files(pass1_specs)
+    camera_out, c_loaded = _pull_files(pass2_specs)
+    print(
+        f"📚 [Vendor Real Pull] Director={len(director_out):,} chars ({len(d_loaded)} files) | "
+        f"Camera={len(camera_out):,} chars ({len(c_loaded)} files)",
+        flush=True,
+    )
+    return director_out, camera_out
 # =========================================================================
 
 
