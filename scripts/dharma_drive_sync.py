@@ -214,6 +214,7 @@ def sync_episode_to_sheet_v7(
     }
     try:
         r = requests.post(gas_url, json=payload, timeout=45)
+        print(f"📊 [V78_GAS_DEBUG] Sheet POST HTTP {r.status_code} | body={r.text[:220]}", flush=True)
         print(f"📊 ซิงก์ชีต V7.3 (A-M + JSON + หลักธรรม + Drive) ตอน {ep_code}: HTTP {r.status_code}", flush=True)
         requests.post(gas_url, json={"action": "cleanup_checked_drive_folders"}, timeout=25)
         return r.json() if r.status_code == 200 else {}

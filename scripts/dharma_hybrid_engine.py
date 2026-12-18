@@ -683,7 +683,7 @@ def _build_free_first_key_queue(start_idx: int):
 def call_llm_for_script(full_prompt: str) -> dict:
     _v77_pre = _v77_load_prebuilt_script_json(os.environ.get('EP_QUERY', ''))
     if _v77_pre:
-        return _v73_apply_voice_and_style_overrides(_enforce_visual_style_prompts(_v77_pre))
+        return _v78_lock_single_style(_v73_apply_voice_and_style_overrides(_enforce_visual_style_prompts(_v77_pre)))
     global _LLM_KEY_IDX
     free_keys, paid_keys = _ordered_gemini_keys()
     if not free_keys and not paid_keys:
@@ -2480,6 +2480,36 @@ def _v77_load_prebuilt_script_json(ep_query: str = "") -> dict | None:
             pass
     return None
 # ======================================================================================================
+
+
+# === V7.8 STRICT SINGLE-STYLE LOCK (กันภาพกระโดดข้ามแนว 2D / 3D / สีน้ำ ในคลิปเดียว) ===
+_V78_STYLE_PREFIX = 'Cohesive 2D theatrical anime film still, Makoto Shinkai warm atmospheric lighting, clean hand-drawn cel shading, consistent character proportions, '
+_V78_CONFLICT_RE = re.compile('\\b(photorealistic|hyperrealistic|3d render|unreal engine|octane render|watercolor|oil painting|claymation|live-action|dslr photo)\\b', re.IGNORECASE)
+
+def _v78_lock_single_style(script_data: dict) -> dict:
+    if not isinstance(script_data, dict):
+        return script_data
+    mode = str(script_data.get("story_mode", "")).upper()
+    if mode.startswith("WALK_") or mode == "SURREAL_DHARMA_ART":
+        return script_data
+    for sc in script_data.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        if isinstance(sc.get("bg_prompt"), str) and sc["bg_prompt"].strip():
+            cleaned = _V78_CONFLICT_RE.sub("", sc["bg_prompt"]).strip(" ,.")
+            if not cleaned.lower().startswith(_V78_STYLE_PREFIX[:20].lower()):
+                sc["bg_prompt"] = _V78_STYLE_PREFIX + cleaned
+        if isinstance(sc.get("shots"), list):
+            new_shots = []
+            for sh in sc["shots"]:
+                if isinstance(sh, str) and sh.strip():
+                    cleaned = _V78_CONFLICT_RE.sub("", sh).strip(" ,.")
+                    if not cleaned.lower().startswith(_V78_STYLE_PREFIX[:20].lower()):
+                        sh = _V78_STYLE_PREFIX + cleaned
+                new_shots.append(sh)
+            sc["shots"] = new_shots
+    return script_data
+# =====================================================================================
 
 STORY_MODE_PRESETS = {'TRIPITAKA_SERIES': {'name': 'สารคดีพระไตรปิฎกเชิงจิตวิทยาและประวัติศาสตร์ (Netflix Doc Style ยึดพระไตรปิฎก '
                               '100%)',
