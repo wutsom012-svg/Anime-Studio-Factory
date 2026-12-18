@@ -1,4 +1,7 @@
 name: 🎬 Dharma Studio (V7.3 -> Thai Sheet Control + Drive MP4 + Telegram)
+
+env:
+  PREFER_GEMINI_TTS: "1"
 on:
   workflow_dispatch:
     inputs:
@@ -103,7 +106,6 @@ jobs:
     - name: Render via HyperFrames Cinema (HTML5 + GSAP)
       if: startsWith(inputs.render_engine, 'HYPERFRAMES')
       env:
-  PREFER_GEMINI_TTS: "1"
         EP_CODE: ${{ inputs.ep_code }}
         SCRIPT_SOURCE: ${{ inputs.script_source }}
         STORY_MODE: ${{ inputs.story_mode }}
