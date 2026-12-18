@@ -29,7 +29,7 @@ on:
         description: เสียงพากย์ไทย (Edge-TTS + gTTS Fallback)
         type: choice
         required: true
-        default: FEMALE
+        default: MALE
         options:
         - FEMALE
         - MALE

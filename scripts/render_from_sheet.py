@@ -943,25 +943,25 @@ _V294_GEMINI_TTS_DEAD = False
 
 def _v294_resolve_voice_cfg(default_voice=None):
     tone = str(os.getenv("VOICE_TONE", "GEMINI_ANIME_AUTO") or "GEMINI_ANIME_AUTO").upper()
-    gender = str(os.getenv("VOICE_GENDER", "FEMALE") or "FEMALE").upper()
+    gender = str(os.getenv("VOICE_GENDER", "MALE") or "MALE").upper()
     is_male = ("MALE" in gender and "FEMALE" not in gender)
     base_voice = default_voice or ("th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural")
 
-    if "GEMINI_ANIME" in tone or "ANIME_HYPE" in tone:
+    if "GEMINI_ANIME" in tone or "ANIME_HYPE" in tone or "TON" in tone:
         if is_male:
-            return "GEMINI_ANIME_MALE", "th-TH-NiwatNeural", "+12%", "+0Hz", "Gemini AI สปอยล์อนิเมะชายมันส์ๆ (Fenrir +1.06x -> Fallback Niwat +12%)"
-        return "GEMINI_ANIME_FEMALE", "th-TH-PremwadeeNeural", "+12%", "+0Hz", "Gemini AI สปอยล์อนิเมะหญิงกระชับ (Kore +1.06x -> Fallback Premwadee +12%)"
+            return "GEMINI_ANIME_MALE", "th-TH-NiwatNeural", "+8%", "+0Hz", "Gemini AI สูตรเสียงต้น (Fenrir ธรรมชาติ -> Fallback Niwat +8%)"
+        return "GEMINI_ANIME_FEMALE", "th-TH-PremwadeeNeural", "+8%", "+0Hz", "Gemini AI เสียงหญิงธรรมชาติ (Aoede -> Fallback Premwadee +8%)"
     if "GEMINI_TTS_DEEP" in tone:
-        return "GEMINI_DEEP", "th-TH-NiwatNeural", "-5%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
+        return "GEMINI_DEEP", "th-TH-NiwatNeural", "-4%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
     if "GEMINI_TTS_FEMALE" in tone:
-        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "+6%", "+0Hz", "Gemini AI เสียงหญิงธรรมชาติ (Aoede -> Fallback Premwadee +6%)"
+        return "GEMINI_FEMALE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "Gemini AI เสียงหญิงนุ่มนวล (Aoede -> Fallback Premwadee)"
     if "DOCUMENTARY" in tone or "DEEP" in tone:
-        return "EDGE", "th-TH-NiwatNeural", "-5%", "+0Hz", "โทนสารคดีธรรมชาติ (Niwat -5%, 0Hz)"
+        return "EDGE", "th-TH-NiwatNeural", "-4%", "+0Hz", "โทนสารคดีธรรมชาติ (Niwat -4%, 0Hz)"
     if "ANIME" in tone or "ACTION" in tone:
-        return "EDGE", base_voice, "+12%", "+0Hz", f"โทนสปอยล์อนิเมะกระชับ ({base_voice} +12%, 0Hz)"
+        return "EDGE", base_voice, "+10%", "+0Hz", f"โทนสปอยล์อนิเมะ Edge-TTS ({base_voice} +10%, 0Hz)"
     if "STORY" in tone or "BRIGHT" in tone:
-        return "EDGE", "th-TH-PremwadeeNeural", "+6%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +6%, 0Hz)"
-    return "EDGE", base_voice, "+8%", "+0Hz", f"โทนปกติ ({base_voice} +8%)"
+        return "EDGE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +4%, 0Hz)"
+    return "EDGE", base_voice, "+6%", "+0Hz", f"โทนปกติ ({base_voice} +6%)"
 
 def _v294_try_gemini_tts(text, out_path, style_mode):
     global _V294_GEMINI_TTS_CURSOR, _V294_GEMINI_TTS_DEAD
@@ -977,22 +977,37 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     import subprocess as _sp
     _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
 
-    if style_mode == "GEMINI_ANIME_FEMALE":
-        voice_name = "Kore"
-        style_hint = "พากย์สปอยล์อนิเมะและมังฮวาภาษาไทยด้วยน้ำเสียงผู้หญิงสดใส กระชับ มีพลัง ตื่นเต้นชวนติดตาม จังหวะพูดไวแบบคลิปรีลส์ ไม่ลากเสียงช้า ไม่เนิบเหมือนสารคดี: "
-        tempo_filter = "atempo=1.06"
-    elif style_mode == "GEMINI_ANIME_MALE":
+    # สูตรเดียวกับเสียง 'ต้น' ใน Dharma: English style prompt นิ่งๆ ไม่โอเวอร์แอคติ้ง + ไม่ใช้ atempo บิดเสียง
+    if style_mode == "GEMINI_ANIME_MALE":
         voice_name = "Fenrir"
-        style_hint = "พากย์สปอยล์อนิเมะและมังฮวาภาษาไทยด้วยน้ำเสียงผู้ชายเท่ กระชับ ดุดันมีพลัง ตื่นเต้นเร้าใจแบบช่องสปอยล์อนิเมะ จังหวะพูดไวชวนลุ้น ไม่เนิบไม่ยานคาง: "
-        tempo_filter = "atempo=1.06"
+        style_hint = (
+            "Speak in a relatable 26-year-old Thai male voice casually telling an engaging anime story to a close friend, "
+            "natural everyday Bangkok Thai speech, crisp clear Thai pronunciation, steady calm-engaging rhythm, "
+            "no exaggerated shouting, no theatrical shrieking:\n"
+        )
+    elif style_mode == "GEMINI_ANIME_FEMALE":
+        voice_name = "Aoede"
+        style_hint = (
+            "Speak in a natural, clear, engaging young Thai female storyteller voice casually telling an anime story to a friend, "
+            "authentic everyday Bangkok Thai pronunciation, steady conversational pacing, not sleepy and not shouting:\n"
+        )
     elif style_mode == "GEMINI_DEEP":
         voice_name = "Charon"
-        style_hint = "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงทุ้มนุ่ม สุขุม อบอุ่น จังหวะพอดีเหมือนนักเล่าสารคดีมืออาชีพ: "
-        tempo_filter = None
+        style_hint = (
+            "Speak in a warm, steady, natural Thai documentary narrator voice with clear human rhythm, "
+            "not robotic and not overly slow:\n"
+        )
     else:
         voice_name = "Aoede"
-        style_hint = "อ่านออกเสียงภาษาไทยด้วยน้ำเสียงนุ่มนวล ชัดเจน กระชับเป็นธรรมชาติ ไม่ยานคาง: "
-        tempo_filter = None
+        style_hint = (
+            "Speak in a natural, warm, clear young Thai female voice with authentic everyday Thai pronunciation:\n"
+        )
+
+    # ล้างเครื่องหมาย ? ! ท้ายประโยคภาษาไทย (กัน Gemini TTS ตวัดหางเสียงสูงแบบภาษาอังกฤษ เช่น 'ขึ้นมาย', 'จับได้?!')
+    clean_text = str(text or "").strip()
+    clean_text = _re.sub(r"[?!؟]+", " ", clean_text)
+    clean_text = _re.sub(r"\.{2,}", " ", clean_text)
+    clean_text = _re.sub(r"\s+", " ", clean_text).strip()
 
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
@@ -1004,7 +1019,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
         key = keys[idx]
         url = f"{api_base}/{mdl}:generateContent?key={key}"
         payload = {
-            "contents": [{"parts": [{"text": style_hint + str(text).strip()}]}],
+            "contents": [{"parts": [{"text": style_hint + clean_text}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
@@ -1026,15 +1041,16 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                         p_out = Path(out_path)
                         pcm_tmp = p_out.with_suffix(".v294.pcm")
                         pcm_tmp.write_bytes(pcm_bytes)
-                        ff_cmd = [
-                            "ffmpeg", "-y", "-v", "error",
-                            "-f", "s16le", "-ar", "24000", "-ac", "1",
-                            "-i", str(pcm_tmp),
-                        ]
-                        if tempo_filter:
-                            ff_cmd.extend(["-af", tempo_filter])
-                        ff_cmd.extend(["-c:a", "libmp3lame", "-b:a", "192k", str(p_out)])
-                        ff = _orig_run(ff_cmd, capture_output=True, text=True, timeout=30)
+                        ff = _orig_run(
+                            [
+                                "ffmpeg", "-y", "-v", "error",
+                                "-f", "s16le", "-ar", "24000", "-ac", "1",
+                                "-i", str(pcm_tmp),
+                                "-c:a", "libmp3lame", "-b:a", "192k",
+                                str(p_out),
+                            ],
+                            capture_output=True, text=True, timeout=30
+                        )
                         pcm_tmp.unlink(missing_ok=True)
                         if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400:
                             _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
