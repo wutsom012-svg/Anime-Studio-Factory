@@ -48,7 +48,7 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
     return str(os.getenv(env_fallback, default) or default).strip()
 
 
-EP_QUERY = load_workflow_input("ep_code", "EP_CODE", "LATEST")
+EP_QUERY = load_workflow_input("ep_query", "EP_QUERY", "") or load_workflow_input("ep_code", "EP_CODE", "")
 DURATION_MODE = load_workflow_input("duration_mode", "DURATION_MODE", "SHORT_90S")
 SCRIPT_SOURCE = load_workflow_input("script_source", "SCRIPT_SOURCE", "RANDOM")
 CHARACTER_STYLE = load_workflow_input("character_style", "CHARACTER_STYLE", "VECTOR_ANIMATED_25D")
@@ -59,7 +59,7 @@ VOICE_TONE = load_workflow_input("voice_tone", "VOICE_TONE", "AUTO_BY_STYLE")
 HERO_VIDEO = load_workflow_input("hero_video", "HERO_VIDEO", "OFF_25D_ONLY")
 DHARMA_GAS_URL = str(os.getenv("DHARMA_GAS_URL", "") or "").strip()
 
-DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_API_KEY", "") or "").strip()
+DHARMA_LLM_KEY = str(os.getenv("DHARMA_LLM_KEY") or os.getenv("DHARMA_LLM_API_KEY") or "").strip()
 GEMINI_FREE_KEYS_RAW = str(os.getenv("GEMINI_FREE_KEYS", "") or "").strip()
 CF_ACCOUNTS_RAW = str(os.getenv("CF_ACCOUNTS", "") or "").strip()
 CF_ACCOUNT_ID_SINGLE = str(os.getenv("CF_ACCOUNT_ID", "") or "").strip()
@@ -585,7 +585,7 @@ def build_prompt_from_sheet_idea(gas_data: dict, chapter_idx: int = 1, total_cha
 
 def _enforce_visual_style_prompts(data: dict) -> dict:
     """V4.0: ล้างคำอนิเมะ + ล็อกหน้าตาตัวละครต้นให้คงที่ทุกซีน + กัน AI เจนชุดคล้ายจีวรในฉากคนธรรมดา"""
-    if VISUAL_STYLE != "dharma_cinematic_realistic":
+    if data.get("story_mode") or VISUAL_STYLE != "dharma_cinematic_realistic":
         return data
     for sc in (data.get("scenes") or []):
         bp = str(sc.get("bg_prompt") or "")
@@ -694,15 +694,15 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
     FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
-    free_models = [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120)]
-    paid_models = [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120), ("gemini-flash-latest", 90)]
+    free_models = [("gemini-3.8-flash", 60), ("gemini-4-hydrogen", 75), ("gemini-2.5-flash", 55)]
+    paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]
 
     t_start = time.time()
     last_err = ""
 
     if free_keys:
         nf = len(free_keys)
-        max_rounds = min(3, max(1, nf))
+        max_rounds = min(4, max(1, nf))
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
@@ -1287,7 +1287,7 @@ def _try_hf_flux(prompt: str, out_png: Path):
 
 def generate_hybrid_scene_image(prompt: str, out_png: Path, seed: int, mood: str) -> Image.Image:
     style_suffix = STYLE_PROMPT_SUFFIX.get(VISUAL_STYLE, STYLE_PROMPT_SUFFIX["dharma_cinematic_realistic"])
-    full_prompt = prompt if ("no text" in prompt.lower() and "9:16" in prompt) else f"{prompt}, {style_suffix}"
+    full_prompt = prompt if ("9:16" in prompt or "16:9" in prompt or prompt.lower().startswith("cohesive ")) else f"{prompt}, {style_suffix}"
 
     # 1) Cloudflare Workers AI FLUX (4 steps, วนบัญชี, ไร้ลายน้ำ 100%)
     cf_im = _try_cloudflare_flux(full_prompt, out_png)
@@ -2402,7 +2402,7 @@ def _load_upstream_director_pack(story_mode_key: str = "") -> tuple[str, str]:
         ("visual-skills/image/references/creative-direction.md", 1600),
         ("visual-skills/image/references/golden-rules.md", 1500),
         ("visual-skills/image/references/de-slop.md", 1400),
-        ("visual-skills/image/references/characters.md", 1000),
+        *(() if str(story_mode_key or "").upper().startswith("WALK_") else (("visual-skills/image/references/characters.md", 1000),)),
         ("ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md", 2400),
     ]
 
@@ -2922,11 +2922,11 @@ def _call_llm_raw_text(prompt: str) -> str:
     t_start = time.time()
     if free_keys:
         nf = len(free_keys)
-        max_rounds = min(3, max(1, nf))
+        max_rounds = min(4, max(1, nf))
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120)]:
+            for mdl, req_timeout in [("gemini-3.8-flash", 60), ("gemini-4-hydrogen", 75), ("gemini-2.5-flash", 55)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
@@ -2959,7 +2959,7 @@ def _call_llm_raw_text(prompt: str) -> str:
                 except Exception as e:
                     print(f"💥 [Pass 1 SYSTEM ERROR] {mdl} [{tag}] -> {str(e)[:80]}", flush=True)
 
-    for mdl, req_timeout in [("gemini-4-hydrogen", 180), ("gemini-3.8-flash", 120), ("gemini-flash-latest", 90)]:
+    for mdl, req_timeout in [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]:
         for pk in paid_keys:
             tag = f"PAID ...{pk[-4:]}"
             try:
@@ -3017,10 +3017,9 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
 
     _up_dir_txt, _up_cam_txt = _load_upstream_director_pack(story_mode_key)
     if _up_dir_txt:
-        seed_idea = str(seed_idea) + "\n\n" + _up_dir_txt[:3000]
-    if _up_cam_txt:
         cfg = dict(cfg)
-        cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n" + _up_cam_txt[:3200]
+        cfg["director_brief"] = str(cfg.get("director_brief", "")) + "\n\n=== UPSTREAM DIRECTOR RULES (vendor/) ===\n" + _up_dir_txt
+    _pass2_cam_block = ("=== UPSTREAM CAMERA / LIGHTING / COMPOSITION (vendor/) ===\n" + _up_cam_txt + "\n\n") if _up_cam_txt else ""
 
     seed_idea = _v80_enrich_seed_from_prompt_and_sheet(seed_idea)
     pass1_prompt = (
@@ -3043,7 +3042,8 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
     source_material = draft_screenplay if draft_screenplay else f"ไอเดีย: {seed_idea}\nแนวทาง: {cfg['director_brief']}"
 
     pass2_prompt = (
-        "คุณคือ Motion Director แปลงบทภาพยนตร์ด้านล่างนี้เป็น JSON 100% สำหรับเรนเดอร์วิดีโอ\n\n"
+        _pass2_cam_block
+        + "คุณคือ Motion Director แปลงบทภาพยนตร์ด้านล่างนี้เป็น JSON 100% สำหรับเรนเดอร์วิดีโอ\n\n"
         + f"รหัสตอน: {ep_code}\n"
         + f"โหมด: {story_mode_key}\n"
         + f"แนวทางสไตล์ภาพ: {cfg['style_lock']}\n"
@@ -3078,11 +3078,16 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
                 continue
             if "no text" not in s.lower():
                 s += ", no text, no watermark"
-            if "9:16" not in s:
+            if story_mode_key == "SURREAL_DHARMA_ART":
+                if "16:9" not in s:
+                    s += ", horizontal 16:9 composition"
+            elif "9:16" not in s:
                 s += ", vertical 9:16"
             cleaned_shots.append(s)
         sc["shots"] = cleaned_shots or [cfg["style_lock"]]
         sc["bg_prompt"] = sc["shots"][0]
+    data = _v78_lock_single_style(data)
+    data = _v73_apply_voice_and_style_overrides(data)
     return data
 
 

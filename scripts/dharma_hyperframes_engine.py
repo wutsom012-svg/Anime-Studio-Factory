@@ -713,7 +713,7 @@ __FONT_FACES__
       const talkWindows = [[], []];
       (DATA.scenes || []).forEach((sc) => {
         const s0 = Number(sc.start || 0);
-        const s1 = s0 + Number(sc.duration || 0);
+        const s1 = s0 + Number(sc.dur || sc.duration || 0);
         const spk = String(sc.speaker || sc.side || "").toLowerCase();
         const isLeft = spk === "left" || spk === "friend" || spk === "nen";
         const isRight = spk === "right" || spk === "ton" || spk === "dharma";
@@ -789,8 +789,8 @@ __FONT_FACES__
       let accOffset = 0;
 
       if (isWalkMode && leftActor && rightActor) {
-        const isLeftSpk = (sc.speaker === "friend");
-        const isRightSpk = (sc.speaker === "ton");
+        const isLeftSpk = (sc.speaker === "friend" || sc.speaker === "nen");
+        const isRightSpk = (sc.speaker === "ton" || sc.speaker === "dharma");
         tl.to(leftActor, { scale: isLeftSpk ? 1.07 : 0.94, opacity: isRightSpk ? 0.78 : 1.0, duration: 0.35, ease: "power2.out" }, scStart);
         tl.to(rightActor, { scale: isRightSpk ? 1.07 : 0.94, opacity: isLeftSpk ? 0.78 : 1.0, duration: 0.35, ease: "power2.out" }, scStart);
         const talkAct = isLeftSpk ? leftActor : (isRightSpk ? rightActor : null);
@@ -1029,9 +1029,21 @@ def main():
         script = core.resolve_script_by_source({}, direct_idea=core.EP_QUERY)
     elif ("RANDOM" in src_upper) and ("JSON" not in src_upper):
         script = core.resolve_script_by_source({})
+    elif str(os.environ.get("CUSTOM_PROMPT", "") or "").strip() and not core.EP_QUERY:
+        _cp_in = str(os.environ.get("CUSTOM_PROMPT", "")).strip()
+        print(f"✍️ ใช้พร้อมท์จากกล่อง Custom Prompt: {_cp_in[:60]}...", flush=True)
+        script = core.resolve_script_by_source({}, direct_idea=_cp_in)
     elif is_code_or_kw and core.DHARMA_GAS_URL:
-        gas_data = core.fetch_idea_from_gas(core.EP_QUERY)
-        script = core.resolve_script_by_source(gas_data)
+        try:
+            gas_data = core.fetch_idea_from_gas(core.EP_QUERY)
+            script = core.resolve_script_by_source(gas_data)
+        except Exception as _ge:
+            _cp_fb = str(os.environ.get("CUSTOM_PROMPT", "") or "").strip()
+            if _cp_fb:
+                print(f"⚠️ ดึงชีตไม่เจอ ({_ge}) -> สลับใช้ Custom Prompt แทนทันที!", flush=True)
+                script = core.resolve_script_by_source({}, direct_idea=_cp_fb)
+            else:
+                raise
     else:
         script = core.resolve_script_by_source({})
 
@@ -1074,7 +1086,7 @@ def main():
 
         spk_key = str(sc.get("speaker") or "narrator").lower()
         spk_name = ""
-        if spk_key in ("friend", "ton"):
+        if spk_key in ("friend", "ton", "nen", "dharma"):
             spk_meta = core.CHAR_META.get(spk_key, core.CHAR_META["narrator"])
             spk_name = core.sanitize_display_text(sc.get("speaker_name") or spk_meta["label"])[:14]
 
@@ -1115,6 +1127,9 @@ def main():
     meta = {
         "episode_code": script.get("episode_code", ""),
         "title": script.get("title", ""),
+        "dharma_principle": script.get("dharma_principle", ""),
+        "sutta_ref": script.get("sutta_ref", ""),
+        "hashtags": script.get("hashtags", "#ธรรมใกล้ใจ #ข้อคิดชีวิต"),
         "story_mode": resolved_mode,
         "total_duration": round(total_dur, 3),
         "fps": HF_FPS,
@@ -1134,7 +1149,7 @@ def main():
     print(f"✅ [HyperFrames Project Ready] _hf_project/index.html ({total_dur:.1f}s | {len(scene_meta_raw)} ซีน) -> {final_mp4}", flush=True)
     import time as _v7_time
     _now_ts = _v7_time.time()
-    _ep_imgs = sorted([p for root in (Path("."), Path("/tmp")) if root.exists() for p in root.rglob("*.jpg") if "assets" not in p.parts and "node_modules" not in p.parts and (_now_ts - p.stat().st_mtime) < 1200])[:35]
+    _ep_imgs = sorted(assets_dir.glob("bg_*.png"))[:35]
     _v7_sync_drive_and_sheet(script, str(script.get("story_mode") or os.environ.get("STORY_MODE", "")), _ep_imgs, status_label="ผลิตแล้ว")
 
 

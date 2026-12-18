@@ -5,7 +5,7 @@ def _v7_apply_paid_first_keys():
     paid = (os.environ.get("DHARMA_LLM_KEY") or "").strip()
     if not paid:
         return
-    prio = str(os.environ.get("KEY_PRIORITY", "PAID_FIRST")).strip().upper()
+    prio = str(os.environ.get("KEY_PRIORITY", "FREE_FIRST")).strip().upper()
     existing = [k.strip() for k in (os.environ.get("GEMINI_API_KEYS") or "").replace("\n", ",").split(",") if k.strip() and k.strip() != paid]
     if prio == "PAID_FIRST":
         os.environ["GEMINI_API_KEYS"] = ",".join([paid] + existing)

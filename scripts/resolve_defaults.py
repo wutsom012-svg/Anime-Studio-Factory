@@ -10,7 +10,7 @@ FALLBACK = {
   "target_duration": "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)",
   "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
   "voice_tone": "GEMINI_ANIME_AUTO",
-  "voice_gender": "FEMALE",
+  "voice_gender": "MALE",
   "aspect_ratio": "9:16",
   "telegram_target": "AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)",
   "physics_game_style": "RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)",
@@ -22,7 +22,7 @@ FALLBACK = {
 ALLOWED = {
     "target_duration": ["ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)", "2 - 3 นาที (15-18 ซีน เล่าละเอียด)", "3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)", "ภายใน 30 วินาที (5-6 ซีน ยิงฮุกสั้น)"],
     "cinema_fx_bgm": ["AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)", "DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)", "ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)", "FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)", "BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)", "OFF (ปิดทั้ง 2.5D และ BGM)"],
-    "voice_tone": ["GEMINI_ANIME_AUTO", "GEMINI_ANIME_AUTO", "GEMINI_ANIME_AUTO", "GEMINI_ANIME_AUTO", "STORY_BRIGHT (เล่านิทาน/คลิปสั้น: เปรมวดีสดใส +4%)", "NORMAL (ปกติตามเพศที่เลือก)"],
+    "voice_tone": ["GEMINI_ANIME_AUTO", "ANIME_ACTION", "GEMINI_TTS_FEMALE", "GEMINI_TTS_DEEP", "STORY_BRIGHT", "NORMAL"],
     "voice_gender": ["FEMALE", "MALE"],
     "aspect_ratio": ["9:16", "16:9"],
     "telegram_target": ["AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)", "ANIME (ส่งเข้ากลุ่ม Animerender)", "YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)", "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)"],

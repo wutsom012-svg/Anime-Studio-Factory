@@ -1,4 +1,4 @@
-name: 🎬 Dharma Studio (V7.3 -> Thai Sheet Control + Drive MP4 + Telegram)
+name: 🎬 Dharma Studio (V8.4.1 -> Thai Sheet Control + Drive MP4 + Telegram)
 env:
   PREFER_GEMINI_TTS: '1'
   CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
@@ -11,29 +11,29 @@ on:
         type: choice
         default: SHEET
         options:
-        - SHEET
-        - RANDOM
+          - SHEET
+          - RANDOM
       story_mode:
         description: 2. โหมดเล่าเรื่อง (CLASSIC=เรื่องเล่า | HOOK=ฮุคตบธรรม | TRIPITAKA=สารคดี | WALK=เดินคุย | SURREAL=ศิลปะ)
         required: true
         type: choice
         default: CLASSIC_STORY_PREMIUM
         options:
-        - CLASSIC_STORY_PREMIUM
-        - HOOK_TRIPITAKA
-        - TRIPITAKA_SERIES
-        - WALK_TON_FRIEND
-        - WALK_NEN_DHARMA
-        - SURREAL_DHARMA_ART
-        - AUTO_RANDOM
+          - CLASSIC_STORY_PREMIUM
+          - HOOK_TRIPITAKA
+          - TRIPITAKA_SERIES
+          - WALK_TON_FRIEND
+          - WALK_NEN_DHARMA
+          - SURREAL_DHARMA_ART
+          - AUTO_RANDOM
       execution_stage:
         description: 3. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
         required: true
         type: choice
         default: FULL_VIDEO
         options:
-        - FULL_VIDEO
-        - SCRIPT_ONLY_REVIEW
+          - FULL_VIDEO
+          - SCRIPT_ONLY_REVIEW
       ep_query:
         description: 4. รหัสตอนในชีต (เช่น 2570-01-01 หรือเว้นว่างเพื่อดึงตอนถัดไปอัตโนมัติ)
         required: false
@@ -44,185 +44,209 @@ on:
         required: false
         type: string
         default: ''
+permissions:
+  contents: write
 jobs:
   render-dharma:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    steps:
-    - name: Checkout Repo
-      uses: actions/checkout@v4
-    - name: Setup Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-    - name: Setup Node.js 22 (HyperFrames Only)
-      if: startsWith(inputs.render_engine, 'HYPERFRAMES')
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22'
-    - name: Install FFmpeg, Kanit Fonts & Python Deps
-      run: 'sudo apt-get update -qq
-
-        sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
-
-        pip install pyyaml -q requests pillow numpy edge-tts google-genai
-
-        mkdir -p _fonts
-
-        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
-
-        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
-
-        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
-
-        '
-    - name: Install HyperFrames & Playwright Chromium
-      if: startsWith(inputs.render_engine, 'HYPERFRAMES')
-      run: 'npm install --no-save playwright
-
-        npx playwright install chromium --with-deps
-
-        '
-    - name: Render via HyperFrames Cinema (HTML5 + GSAP)
-      if: startsWith(inputs.render_engine, 'HYPERFRAMES')
-      env:
-        EP_CODE: ${{ inputs.ep_code }}
-        SCRIPT_SOURCE: ${{ inputs.script_source }}
-        STORY_MODE: ${{ inputs.story_mode }}
-        DURATION_MODE: SHORT_90S
-        DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-        GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-        DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
-        CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
-        CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-        CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
-        ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-        FAL_KEY: ${{ secrets.FAL_KEY }}
-        KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
-        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
-        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
-        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
-        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
-        DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      run: 'python scripts/dharma_hyperframes_engine.py
-
-        node scripts/hf_render_runner.mjs
-
-        '
-    - name: Render via Fast PIL Engine (V5.1)
-      if: startsWith(inputs.render_engine, 'FAST_PIL')
-      env:
-        EP_CODE: ${{ inputs.ep_code }}
-        SCRIPT_SOURCE: ${{ inputs.script_source }}
-        STORY_MODE: ${{ inputs.story_mode }}
-        DURATION_MODE: SHORT_90S
-        DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-        GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-        DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
-        CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
-        CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-        CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
-        ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-        FAL_KEY: ${{ secrets.FAL_KEY }}
-        KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
-        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
-        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
-        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
-        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
-        DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      run: python scripts/dharma_hybrid_engine.py
-    - name: Deliver MP4 to Google Drive & Telegram (V7.3)
-      env:
-        VIDEO_FILE: ${{ env.DHARMA_MP4 }}
-        CUSTOM_CAPTION: ${{ env.DHARMA_CAPTION }}
-        ASPECT_RATIO: '9:16'
-        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}
-        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
-        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
-        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
-        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
-        DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-      run: "python3 - <<'PY'\nimport glob, json, os, subprocess, sys, requests\nfrom pathlib import Path\nsys.path.insert(0,\
-        \ 'scripts')\nfrom dharma_drive_sync import fetch_sheet_control_settings, upload_mp4_to_drive\n\ncfg = fetch_sheet_control_settings()\n\
-        send_tg = bool(cfg.get('send_telegram', True))\ndrive_mode = str(cfg.get('upload_drive_mode', 'MP4_AND_IMAGES')).upper()\n\
-        \ncands = []\nfor pat in ('**/*.mp4', '/tmp/**/*.mp4', '/tmp/*.mp4'):\n    for p in glob.glob(pat, recursive=True):\n\
-        \        bn = os.path.basename(p)\n        if os.path.isfile(p) and os.path.getsize(p) > 50_000 and not bn.startswith(('tg_ready_',\
-        \ 'drive_upload_')):\n            cands.append(p)\nmp4s = sorted(set(cands), key=os.path.getmtime, reverse=True)\n\
-        if not mp4s:\n    print('ℹ️ ไม่พบไฟล์ MP4 ในรอบนี้ (อาจเป็นโหมด SCRIPT_ONLY_REVIEW หรือรอตัวละครใหม่)', flush=True)\n\
-        \    raise SystemExit(0)\n\nmp4 = mp4s[0]\nsize_mb = os.path.getsize(mp4) / (1024 * 1024)\nprobe = subprocess.run([\n\
-        \    'ffprobe', '-v', 'error', '-select_streams', 'v:0',\n    '-show_entries', 'stream=width,height,sample_aspect_ratio,display_aspect_ratio:format=duration',\n\
-        \    '-of', 'json', mp4\n], capture_output=True, text=True)\ninfo = json.loads(probe.stdout or '{}')\nst0 = (info.get('streams')\
-        \ or [{}])[0]\nw = int(st0.get('width') or 720)\nh = int(st0.get('height') or 1280)\ndur = max(1, int(float((info.get('format')\
-        \ or {}).get('duration') or 60)))\nsar = str(st0.get('sample_aspect_ratio') or '1:1')\nprint(f'\U0001F4D0 ตรวจ MP4:\
-        \ {mp4} | {size_mb:.2f} MB | {w}x{h} | SAR={sar} | {dur}s', flush=True)\n\nsend_mp4 = mp4\nif (w >= h) or (sar not\
-        \ in ('1:1', '0:1', 'N/A')) or (size_mb > 42.0):\n    out_p = str(Path(mp4).with_name('tg_ready_9x16.mp4'))\n    target_v_kbps\
-        \ = max(900, min(2600, int((36 * 8192) / dur) - 128))\n    subprocess.run([\n        'ffmpeg', '-y', '-i', mp4,\n\
-        \        '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16',\n\
-        \        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'fast',\n        '-crf', '24', '-maxrate', f'{target_v_kbps}k',\
-        \ '-bufsize', f'{target_v_kbps*2}k',\n        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out_p\n  \
-        \  ], check=True)\n    send_mp4, w, h = out_p, 720, 1280\n\nep_code = os.environ.get('EP_QUERY', '').strip() or 'DHARMA_CLIP'\n\
-        title, principle, sutta_ref, tag_str = '', '', '', ''\nfor meta_p in sorted(glob.glob('**/*meta*.json', recursive=True)\
-        \ + glob.glob('**/*script*.json', recursive=True), key=os.path.getmtime, reverse=True):\n    try:\n        mj = json.loads(Path(meta_p).read_text(encoding='utf-8'))\n\
-        \        if mj.get('title'):\n            ep_code = str(mj.get('episode_code') or ep_code).strip()\n            title\
-        \ = str(mj.get('title') or '').strip()\n            principle = str(mj.get('dharma_principle') or '').strip()\n  \
-        \          sutta_ref = str(mj.get('sutta_ref') or '').strip()\n            tags = mj.get('hashtags') or []\n     \
-        \       tag_str = ' '.join(tags) if isinstance(tags, list) else str(tags)\n            break\n    except Exception:\n\
-        \        pass\n\ndrive_video_url = ''\nif drive_mode == 'MP4_AND_IMAGES':\n    drive_video_url = upload_mp4_to_drive(ep_code,\
-        \ send_mp4)\nelse:\n    print(f'ℹ️ ข้ามการอัปโหลด MP4 ขึ้น Drive (โหมดในชีต: {drive_mode})', flush=True)\n\nif not\
-        \ send_tg:\n    print('ℹ️ ปิดการส่งเข้า Telegram ตามตั้งค่าในแท็บ \U0001F39B️ ตั้งค่าการผลิต', flush=True)\n    raise\
-        \ SystemExit(0)\n\ntok = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()\ncid = os.environ.get('TELEGRAM_CHAT_ID',\
-        \ '').strip()\nif not tok or not cid:\n    raise RuntimeError('❌ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID')\n\
-        \nthumb = 'tg_thumb_9x16.jpg'\nsubprocess.run(['ffmpeg', '-y', '-ss', '00:00:01', '-i', send_mp4, '-vframes', '1',\
-        \ '-vf', 'scale=180:320,setsar=1', '-q:v', '4', thumb], capture_output=True)\n\ncap_lines = [f'\U0001F3AC [{ep_code}]\
-        \ {title}' if title else f'\U0001F3AC {ep_code}']\nif principle: cap_lines.append(f'\U0001FAB7 หลักธรรม: {principle}')\n\
-        if sutta_ref: cap_lines.append(f'\U0001F4D6 อ้างอิง: {sutta_ref}')\nif drive_video_url: cap_lines.append(f'☁️ Google\
-        \ Drive: {drive_video_url}')\nif tag_str: cap_lines.append('\\n' + tag_str)\ncaption = '\\n'.join(cap_lines).strip()[:980]\n\
-        \nwith open(send_mp4, 'rb') as vf:\n    files = {'video': (f'{ep_code}.mp4', vf, 'video/mp4')}\n    tf = open(thumb,\
-        \ 'rb') if (os.path.exists(thumb) and os.path.getsize(thumb) > 500) else None\n    if tf: files['thumbnail'] = ('thumb.jpg',\
-        \ tf, 'image/jpeg')\n    try:\n        r = requests.post(\n            f'https://api.telegram.org/bot{tok}/sendVideo',\n\
-        \            data={'chat_id': cid, 'width': str(w), 'height': str(h), 'duration': str(dur), 'supports_streaming':\
-        \ 'true', 'caption': caption},\n            files=files, timeout=240\n        )\n    finally:\n        if tf: tf.close()\n\
-        print(f'\U0001F4E4 Telegram sendVideo HTTP {r.status_code}: {r.text[:220]}', flush=True)\nr.raise_for_status()\nprint('\U0001F389\
-        \ ส่งคลิปขึ้นทั้ง Google Drive และ Telegram สำเร็จ 100%!', flush=True)\nPY\n"
-      if: success()
-    - name: Upload MP4 & Preview Artifact
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: dharma-studio-${{ github.run_number }}
-        path: 'dharma_*.mp4
-
-          _hf_project/index.html
-
-          _hf_project/meta.json
-
-          '
-        retention-days: 7
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      BOTNOI_TOKEN: ${{ secrets.BOTNOI_TOKEN }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      FAL_KEY: ${{ secrets.FAL_KEY }}
+      KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      SCRIPT_SOURCE: ${{ github.event.inputs.script_source || 'SHEET' }}
-      EP_QUERY: ${{ github.event.inputs.ep_query || '' }}
-      EXECUTION_STAGE: ${{ github.event.inputs.execution_stage || 'FULL_VIDEO' }}
+      ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+      YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+      PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+      PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-      STORY_MODE: ${{ github.event.inputs.story_mode || 'AUTO_RANDOM' }}
-permissions:
-  contents: write
+      SCRIPT_SOURCE: ${{ inputs.script_source }}
+      STORY_MODE: ${{ inputs.story_mode }}
+      EXECUTION_STAGE: ${{ inputs.execution_stage }}
+      EP_QUERY: ${{ inputs.ep_query }}
+      EP_CODE: ${{ inputs.ep_query }}
+      DURATION_MODE: SHORT_90S
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js 22 (HyperFrames Only)
+        if: inputs.execution_stage != 'SCRIPT_ONLY_REVIEW'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Kanit Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
+          pip install pyyaml -q requests pillow numpy edge-tts google-genai
+          mkdir -p _fonts
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
+
+      - name: Install HyperFrames & Playwright Chromium
+        if: inputs.execution_stage != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Build Dharma Script, Audio & HyperFrames Bundle
+        run: python scripts/dharma_hyperframes_engine.py
+
+      - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
+        if: inputs.execution_stage != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          if [ -f "_hf_project/meta.json" ]; then
+            node scripts/hf_render_runner.mjs
+          else
+            echo "ℹ️ ข้ามการเรนเดอร์ (หยุดรอตัวละครใหม่หรือไม่มีโปรเจกต์ _hf_project)"
+          fi
+
+      - name: Deliver MP4 to Google Drive & Telegram (V8.4.1 Safe Filter)
+        if: success() && inputs.execution_stage != 'SCRIPT_ONLY_REVIEW'
+        env:
+          VIDEO_FILE: ${{ env.DHARMA_MP4 }}
+          CUSTOM_CAPTION: ${{ env.DHARMA_CAPTION }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, subprocess, sys, time, requests
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from dharma_drive_sync import fetch_sheet_control_settings, upload_mp4_to_drive
+
+          cfg = fetch_sheet_control_settings()
+          send_tg = bool(cfg.get('send_telegram', True))
+          drive_mode = str(cfg.get('upload_drive_mode', 'MP4_AND_IMAGES')).upper()
+
+          mp4 = None
+          hint = str(os.environ.get('VIDEO_FILE', '') or '').strip()
+          if hint and os.path.isfile(hint) and os.path.getsize(hint) > 50_000:
+              mp4 = hint
+          if not mp4:
+              now = time.time()
+              cands = []
+              for pat in ('dharma_*.mp4', '_hf_project/*.mp4', '_hf_work/*.mp4'):
+                  for p in glob.glob(pat):
+                      bn = os.path.basename(p)
+                      if os.path.isfile(p) and os.path.getsize(p) > 50_000 and not bn.startswith(('tg_ready_', 'drive_upload_')) and (now - os.path.getmtime(p)) < 3600:
+                          cands.append(p)
+              mp4s = sorted(set(cands), key=os.path.getmtime, reverse=True)
+              mp4 = mp4s[0] if mp4s else None
+
+          if not mp4:
+              print('ℹ️ ไม่พบไฟล์ MP4 ของ Dharma ในรอบนี้ (อาจเป็นโหมด SCRIPT_ONLY_REVIEW หรือรอตัวละครใหม่)', flush=True)
+              raise SystemExit(0)
+
+          size_mb = os.path.getsize(mp4) / (1024 * 1024)
+          probe = subprocess.run([
+              'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+              '-show_entries', 'stream=width,height,sample_aspect_ratio,display_aspect_ratio:format=duration',
+              '-of', 'json', mp4
+          ], capture_output=True, text=True)
+          info = json.loads(probe.stdout or '{}')
+          st0 = (info.get('streams') or [{}])[0]
+          w = int(st0.get('width') or 720)
+          h = int(st0.get('height') or 1280)
+          dur = max(1, int(float((info.get('format') or {}).get('duration') or 60)))
+          sar = str(st0.get('sample_aspect_ratio') or '1:1')
+          print(f'📐 ตรวจ MP4: {mp4} | {size_mb:.2f} MB | {w}x{h} | SAR={sar} | {dur}s', flush=True)
+
+          send_mp4 = mp4
+          if (w >= h) or (sar not in ('1:1', '0:1', 'N/A')) or (size_mb > 42.0):
+              out_p = str(Path(mp4).with_name('tg_ready_9x16.mp4'))
+              target_v_kbps = max(900, min(2600, int((36 * 8192) / dur) - 128))
+              subprocess.run([
+                  'ffmpeg', '-y', '-i', mp4,
+                  '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16',
+                  '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'fast',
+                  '-crf', '24', '-maxrate', f'{target_v_kbps}k', '-bufsize', f'{target_v_kbps*2}k',
+                  '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out_p
+              ], check=True)
+              send_mp4, w, h = out_p, 720, 1280
+
+          ep_code = os.environ.get('EP_QUERY', '').strip() or 'DHARMA_CLIP'
+          title, principle, sutta_ref, tag_str = '', '', '', ''
+          meta_file = Path('_hf_project/meta.json')
+          if meta_file.exists():
+              try:
+                  mj = json.loads(meta_file.read_text(encoding='utf-8'))
+                  ep_code = str(mj.get('episode_code') or ep_code).strip()
+                  title = str(mj.get('title') or '').strip()
+                  principle = str(mj.get('dharma_principle') or '').strip()
+                  sutta_ref = str(mj.get('sutta_ref') or '').strip()
+                  tags = mj.get('hashtags') or []
+                  tag_str = ' '.join(tags) if isinstance(tags, list) else str(tags)
+              except Exception:
+                  pass
+
+          drive_video_url = ''
+          if drive_mode == 'MP4_AND_IMAGES':
+              drive_video_url = upload_mp4_to_drive(ep_code, send_mp4)
+          else:
+              print(f'ℹ️ ข้ามการอัปโหลด MP4 ขึ้น Drive (โหมดในชีต: {drive_mode})', flush=True)
+
+          if not send_tg:
+              print('ℹ️ ปิดการส่งเข้า Telegram ตามตั้งค่าในแท็บ 🎛️ ตั้งค่าการผลิต', flush=True)
+              raise SystemExit(0)
+
+          tok = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
+          cid = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
+          if not tok or not cid:
+              raise RuntimeError('❌ ไม่พบ TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID')
+
+          thumb = 'tg_thumb_9x16.jpg'
+          subprocess.run(['ffmpeg', '-y', '-ss', '00:00:01', '-i', send_mp4, '-vframes', '1', '-vf', 'scale=180:320,setsar=1', '-q:v', '4', thumb], capture_output=True)
+
+          cap_lines = [f'🎬 [{ep_code}] {title}' if title else f'🎬 {ep_code}']
+          if principle: cap_lines.append(f'🪷 หลักธรรม: {principle}')
+          if sutta_ref: cap_lines.append(f'📖 อ้างอิง: {sutta_ref}')
+          if drive_video_url: cap_lines.append(f'☁️ Google Drive: {drive_video_url}')
+          if tag_str: cap_lines.append('\n' + tag_str)
+          caption = '\n'.join(cap_lines).strip()[:980]
+
+          with open(send_mp4, 'rb') as vf:
+              files = {'video': (f'{ep_code}.mp4', vf, 'video/mp4')}
+              tf = open(thumb, 'rb') if (os.path.exists(thumb) and os.path.getsize(thumb) > 500) else None
+              if tf: files['thumbnail'] = ('thumb.jpg', tf, 'image/jpeg')
+              try:
+                  r = requests.post(
+                      f'https://api.telegram.org/bot{tok}/sendVideo',
+                      data={'chat_id': cid, 'width': str(w), 'height': str(h), 'duration': str(dur), 'supports_streaming': 'true', 'caption': caption},
+                      files=files, timeout=240
+                  )
+              finally:
+                  if tf: tf.close()
+          print(f'📤 Telegram sendVideo HTTP {r.status_code}: {r.text[:220]}', flush=True)
+          r.raise_for_status()
+          print('🎉 ส่งคลิปธรรมะขึ้น Google Drive และ Telegram สำเร็จ 100%!', flush=True)
+          PY
+
+      - name: Upload MP4 & Preview Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dharma-studio-${{ github.run_number }}
+          path: |
+            dharma_*.mp4
+            _hf_project/index.html
+            _hf_project/meta.json
+          retention-days: 7

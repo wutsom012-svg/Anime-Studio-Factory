@@ -5,7 +5,7 @@ def _v7_apply_paid_first_keys():
     paid = (os.environ.get("DHARMA_LLM_KEY") or "").strip()
     if not paid:
         return
-    prio = str(os.environ.get("KEY_PRIORITY", "PAID_FIRST")).strip().upper()
+    prio = str(os.environ.get("KEY_PRIORITY", "FREE_FIRST")).strip().upper()
     existing = [k.strip() for k in (os.environ.get("GEMINI_API_KEYS") or "").replace("\n", ",").split(",") if k.strip() and k.strip() != paid]
     if prio == "PAID_FIRST":
         os.environ["GEMINI_API_KEYS"] = ",".join([paid] + existing)
@@ -283,11 +283,12 @@ def main():
     models_to_try = list(dict.fromkeys([MODEL_NAME, "gemini-2.5-flash", "gemini-flash-latest"]))
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
-    req_timeout = 150 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 90
+    req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65
     result_json = None
 
     for mdl in models_to_try:
         overload_hits = 0
+        timeout_hits = 0
         for idx, key in enumerate(keys, start=1):
             print(f"🚀 Calling {mdl} with key #{idx}/{len(keys)} (timeout={req_timeout}s)...", flush=True)
             url = f"{api_base}/{mdl}:generateContent?key={key}"
@@ -317,8 +318,11 @@ def main():
                 else:
                     print(f"⚠️ Key #{idx} failed (HTTP {resp.status_code}): {resp.text[:140]}", flush=True)
             except requests.exceptions.Timeout:
-                print(f"⏱️ {mdl} Key #{idx} timed out ({req_timeout}s) -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
-                break
+                timeout_hits += 1
+                print(f"⏱️ {mdl} Key #{idx} timed out ({req_timeout}s) -> ลองคีย์ถัดไป ({timeout_hits}/3)", flush=True)
+                if timeout_hits >= 3:
+                    print(f"⚡ {mdl} ค้างเกิน 3 คีย์ -> ข้ามไปโมเดลถัดไป!", flush=True)
+                    break
             except Exception as e:
                 safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
                 print(f"⚠️ Key #{idx} exception: {safe_err}", flush=True)
