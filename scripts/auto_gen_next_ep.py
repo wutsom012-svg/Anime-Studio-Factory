@@ -75,34 +75,72 @@ def clean_json_text(raw: str) -> str:
     return txt.strip()
 
 
-def _load_anime_vendor_prompt_pack(max_chars: int = 5500) -> str:
-    from pathlib import Path as _Path
-    vendor_root = _Path(__file__).resolve().parent.parent / "vendor"
-    if not vendor_root.exists():
+def _load_anime_vendor_prompt_pack(max_chars: int = 12000) -> str:
+    try:
+        import sys as _sys
+        from pathlib import Path as _Path
+        _sd = str(_Path(__file__).resolve().parent)
+        if _sd not in _sys.path:
+            _sys.path.insert(0, _sd)
+        from vendor_craft_loader import load_3stage_vendor_packs
+        s1, s2, _ = load_3stage_vendor_packs("ANIME_RECAP")
+        combined = (s1 + "\n\n" + s2).strip()
+        return combined[:max_chars]
+    except Exception as e:
+        print(f"⚠️ anime vendor loader warning: {e}", flush=True)
         return ""
-    file_specs = [
-        ("visual-skills/image/references/golden-rules.md", 1200),
-        ("visual-skills/image/references/de-slop.md", 1100),
-        ("visual-skills/image/references/characters.md", 900),
-        ("cinematic-video-prompt-skill/references/01-camera-angles-and-movement.md", 1100),
-        ("cinematic-video-prompt-skill/references/03-composition.md", 800),
-        ("ai-shortfilm-prompts/cheatsheet.md", 800),
-    ]
-    parts = []
-    total = 0
-    for rel_path, cap in file_specs:
-        if total >= max_chars:
-            break
-        fp = vendor_root / rel_path
-        if not fp.exists() or not fp.is_file():
-            continue
-        txt = fp.read_text(encoding="utf-8", errors="ignore").strip()
-        if not txt:
-            continue
-        take = min(cap, max_chars - total)
-        parts.append(f"=== FILE: vendor/{rel_path} ===\n{txt[:take]}")
-        total += take
-    return "\n\n".join(parts).strip()
+
+
+def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -> dict:
+    if not isinstance(result_json, dict) or not (result_json.get("scenes") or []):
+        return result_json
+    try:
+        import sys as _sys
+        from pathlib import Path as _Path
+        _sd = str(_Path(__file__).resolve().parent)
+        if _sd not in _sys.path:
+            _sys.path.insert(0, _sd)
+        from vendor_craft_loader import load_3stage_vendor_packs
+        _, _, judge_rules = load_3stage_vendor_packs("ANIME_RECAP")
+        if not judge_rules:
+            return result_json
+        orig_scenes = result_json.get("scenes") or []
+        polish_prompt = (
+            "คุณคือทีม FilmAgent Debate-Judge (Anime Director + Cinematographer + Retention Editor) ตรวจและอัปเกรดสตอรี่บอร์ดอนิเมะ JSON นี้ให้ระดับเทพ:\n\n"
+            + judge_rules
+            + "\n\nเช็กลิสต์แก้ให้เทพ (ห้ามลดจำนวนซีน, คงโครงสร้าง JSON เดิม 100%):\n"
+            + "1. ซีน 1 ต้องเปิดด้วย Viral Hook หยุดนิ้วใน 0-3 วิ และบทพากย์ (narration) ทุกซีนเป็นภาษาพูดช่องสปอยล์อนิเมะกระชับมันส์ (ห้าม ?/! ซ้อนกัน ห้ามภาษาแปลนิยายแข็งๆ)\n"
+            + "2. ทุกซีนต้องสลับมุมกล้อง/ระยะภาพชัดเจน (ห้ามยืนหน้าตรงซ้ำกัน 2 ซีนติด) และล็อกหน้าตา สีผม สีตา ชุด และลักษณะสัตว์อสูรให้เหมือนกันเป๊ะทุกซีน\n"
+            + "3. ล้างคำ AI slop boost (ultra detailed, 8k, masterpiece) ออกจาก image_prompt แล้วแทนด้วย [Camera Size & Angle] + [Dynamic Action/Prop] + [Lighting/Depth] + `Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, vertical 9:16`\n\n"
+            + "JSON ร่างที่ต้องตรวจแก้:\n"
+            + json.dumps(result_json, ensure_ascii=False)
+            + "\n\nตอบกลับเป็น JSON ที่อัปเกรดแล้วเท่านั้น:"
+        )
+        print("🎬 [Anime Pass 2: FilmAgent Debate-Judge] กำลังตรวจแก้บท + มุมกล้อง + ล็อกหน้าตัวละคร...", flush=True)
+        for mdl in ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"):
+            for idx, key in enumerate(keys, start=1):
+                try:
+                    url = f"{api_base}/{mdl}:generateContent?key={key}"
+                    r = requests.post(
+                        url,
+                        json={
+                            "contents": [{"parts": [{"text": polish_prompt}]}],
+                            "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
+                        },
+                        timeout=60,
+                    )
+                    if r.status_code == 200:
+                        raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        upgraded = json.loads(clean_json_text(raw))
+                        if isinstance(upgraded, dict) and isinstance(upgraded.get("scenes"), list) and len(upgraded["scenes"]) >= len(orig_scenes):
+                            print(f"✨ [Anime Debate-Judge สำเร็จด้วย {mdl} key #{idx}] อัปเกรดครบ {len(upgraded['scenes'])} ซีน!", flush=True)
+                            return upgraded
+                except Exception as ex:
+                    safe_ex = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
+                    print(f"⚠️ Judge {mdl} key #{idx}: {safe_ex[:90]}", flush=True)
+    except Exception as e:
+        print(f"⚠️ [Anime Debate-Judge ข้ามไปใช้ร่าง Pass 1]: {str(e)[:110]}", flush=True)
+    return result_json
 
 
 def main():
@@ -330,6 +368,7 @@ def main():
             break
 
     assert result_json, "❌ All Gemini API keys failed to generate storyboard"
+    result_json = _v85_polish_anime_storyboard(result_json, keys, api_base)
 
     result_json["is_video_series"] = True
     result_json["ep_number"] = ep_label

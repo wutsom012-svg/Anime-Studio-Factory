@@ -2374,53 +2374,17 @@ def _extract_rea_image_prompting(prompting_yaml_path: Path) -> str:
 
 
 def _load_upstream_director_pack(story_mode_key: str = "") -> tuple[str, str]:
-    from pathlib import Path as _Path
-    vendor_root = _Path(__file__).resolve().parent.parent / "vendor"
-    if not vendor_root.exists():
+    try:
+        import sys as _sys
+        _sd = str(Path(__file__).resolve().parent)
+        if _sd not in _sys.path:
+            _sys.path.insert(0, _sd)
+        from vendor_craft_loader import load_3stage_vendor_packs
+        s1, s2, _ = load_3stage_vendor_packs(story_mode_key)
+        return s1, s2
+    except Exception as e:
+        print(f"⚠️ vendor_craft_loader fallback: {e}", flush=True)
         return "", ""
-
-    def _pull_files(file_specs: list[tuple[str, int]]) -> tuple[str, list[str]]:
-        chunks = []
-        loaded = []
-        for rel_path, cap in file_specs:
-            fp = vendor_root / rel_path
-            if not fp.exists() or not fp.is_file():
-                continue
-            txt = fp.read_text(encoding="utf-8", errors="ignore").strip()
-            if not txt:
-                continue
-            chunks.append(f"=== FILE: vendor/{rel_path} ===\n{txt[:cap]}")
-            loaded.append(f"vendor/{rel_path} ({min(len(txt), cap):,} chars)")
-        return "\n\n".join(chunks).strip(), loaded
-
-    vs_cd_candidates = [
-        "visual-skills/creative-director/SKILL.md",
-        "visual-skills/director/SKILL.md",
-        "visual-skills/video/SKILL.md",
-    ]
-    pass1_specs = [(p, 1600) for p in vs_cd_candidates] + [
-        ("visual-skills/image/references/creative-direction.md", 1600),
-        ("visual-skills/image/references/golden-rules.md", 1500),
-        ("visual-skills/image/references/de-slop.md", 1400),
-        *(() if str(story_mode_key or "").upper().startswith("WALK_") else (("visual-skills/image/references/characters.md", 1000),)),
-        ("ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md", 2400),
-    ]
-
-    pass2_specs = [
-        ("cinematic-video-prompt-skill/references/01-camera-angles-and-movement.md", 2200),
-        ("cinematic-video-prompt-skill/references/02-lighting.md", 1600),
-        ("cinematic-video-prompt-skill/references/03-composition.md", 1600),
-        ("ai-shortfilm-prompts/cheatsheet.md", 1600),
-    ]
-
-    director_out, d_loaded = _pull_files(pass1_specs)
-    camera_out, c_loaded = _pull_files(pass2_specs)
-    print(
-        f"📚 [Vendor Real Pull] Director={len(director_out):,} chars ({len(d_loaded)} files) | "
-        f"Camera={len(camera_out):,} chars ({len(c_loaded)} files)",
-        flush=True,
-    )
-    return director_out, camera_out
 # =========================================================================
 
 
@@ -2984,6 +2948,54 @@ def _call_llm_raw_text(prompt: str) -> str:
     return "" 
 
 
+def _v85_filmagent_judge_polish(script_data: dict, story_mode_key: str, style_lock: str, shots_n: int) -> dict:
+    if not isinstance(script_data, dict) or not (script_data.get("scenes") or []):
+        return script_data
+    # ถ้าเป็นบทสำเร็จรูปจาก V7.7 Fast-Track (ผู้ใช้ตรวจเองแล้ว) ข้าม Pass 3 เพื่อรักษาโควตา 0 Token
+    if _v77_load_prebuilt_script_json(os.environ.get("EP_QUERY", "")):
+        return script_data
+    try:
+        import sys as _sys
+        _sd = str(Path(__file__).resolve().parent)
+        if _sd not in _sys.path:
+            _sys.path.insert(0, _sd)
+        from vendor_craft_loader import load_3stage_vendor_packs
+        _, _, judge_rules = load_3stage_vendor_packs(story_mode_key)
+        if not judge_rules:
+            return script_data
+        orig_scenes = script_data.get("scenes") or []
+        is_walk = str(story_mode_key or "").upper().startswith("WALK_")
+        walk_guard = (
+            "โหมด WALK_: ห้ามมีคน/มือ/ใบหน้าใน shots หรือ bg_prompt เด็ดขาด (ฉากหลัง 2D โล่งไร้คนเท่านั้น)"
+            if is_walk else
+            "ห้ามซ้ำขนาด/มุมกล้องติดกัน 2 ช็อต และต้องเอาวัตถุ/เหตุการณ์จริงในบทมาอยู่ในภาพ (ห้ามภาพวอลเปเปอร์กว้างๆ ซ้ำซาก)"
+        )
+        judge_prompt = (
+            "คุณคือทีมกองถ่าย Debate-Judge (Director + Cinematographer + Retention Editor) ตรวจและอัปเกรด JSON บท+ภาพด้านล่างให้ระดับหนังโรง:\n\n"
+            + judge_rules
+            + "\n\nภารกิจตรวจแก้ (UPGRADE — ห้ามลดจำนวนซีน, คงโครงสร้าง JSON เดิม 100%):\n"
+            + "1. บทพูดไทย (text): ถ้าซีน 1 เปิดจืดหรือเป็นคำทักทายเรื่อยเปื่อย -> เขียนใหม่ให้หยุดนิ้วใน 0-3 วิ! ถ้าซีนไหนเป็นภาษาไลฟ์โค้ช/คำเทศน์แข็งๆ -> แปลงเป็นภาษาพูดมนุษย์จริงที่มีรายละเอียดชีวิต (Micro-Specificity) และคง [pause] + speaker + voice_preset เดิมครบ\n"
+            + f"2. พร้อมท์ภาพ FLUX (shots จำนวน {shots_n} ข้อ/ซีน): ลบคำ AI slop boost (เช่น masterpiece, ultra detailed, 8k, hyperrealistic) ออกให้หมด แล้วแทนด้วยคำบรรยาย [Camera Size & Angle] + [Concrete Subject/Action/Prop] + [Specific Light/Lens/Atmosphere] ตามสไตล์ `{style_lock}`\n"
+            + f"3. {walk_guard}\n"
+            + "4. คงจำนวนซีนเท่าเดิม, คง dharma_principle, sutta_ref, bullet_card, hero_quote ให้ครบและคมกว่าเดิม\n\n"
+            + "JSON ร่างที่ต้องตรวจแก้:\n"
+            + json.dumps(script_data, ensure_ascii=False)
+            + "\n\nตอบกลับเป็น JSON ที่อัปเกรดเสร็จแล้วเท่านั้น:"
+        )
+        print("🎬 [Pass 3: FilmAgent Debate-Judge] กำลังตรวจแก้บท + อัปเกรดมุมกล้อง/พรอมพ์ภาพ...", flush=True)
+        polished = call_llm_for_script(judge_prompt)
+        if isinstance(polished, dict) and isinstance(polished.get("scenes"), list) and len(polished["scenes"]) >= max(4, len(orig_scenes) - 1):
+            polished["story_mode"] = story_mode_key
+            polished.setdefault("episode_code", script_data.get("episode_code", ""))
+            polished.setdefault("dharma_principle", script_data.get("dharma_principle", ""))
+            polished.setdefault("sutta_ref", script_data.get("sutta_ref", ""))
+            print(f"✨ [Pass 3 Debate-Judge ผ่าน!] อัปเกรดสำเร็จ: {polished.get('title', '')} ({len(polished['scenes'])} ซีน)", flush=True)
+            return polished
+    except Exception as e:
+        print(f"⚠️ [Pass 3 Debate-Judge ข้ามไปใช้ร่าง Pass 2]: {str(e)[:120]}", flush=True)
+    return script_data
+
+
 def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_code: str = "") -> dict:
     import random
     from datetime import datetime
@@ -3086,6 +3098,13 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
             cleaned_shots.append(s)
         sc["shots"] = cleaned_shots or [cfg["style_lock"]]
         sc["bg_prompt"] = sc["shots"][0]
+    data = _v85_filmagent_judge_polish(data, story_mode_key, cfg["style_lock"], shots_n)
+    for _sc in (data.get("scenes") or []):
+        _sc["type"] = "story_image"
+        _shs = [str(x).strip() for x in (_sc.get("shots") or []) if str(x).strip()][:shots_n]
+        if _shs:
+            _sc["shots"] = _shs
+            _sc["bg_prompt"] = _shs[0]
     data = _v78_lock_single_style(data)
     data = _v73_apply_voice_and_style_overrides(data)
     return data
