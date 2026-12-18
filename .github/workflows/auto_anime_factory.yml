@@ -25,7 +25,7 @@ on:
         description: เสียงพากย์หลัก
         required: true
         type: choice
-        default: FEMALE
+        default: MALE
         options:
         - FEMALE
         - MALE
