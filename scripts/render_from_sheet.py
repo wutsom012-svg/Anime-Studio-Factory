@@ -1041,8 +1041,8 @@ def _v294_resolve_voice_cfg(default_voice=None):
 
     if "GEMINI_ANIME" in tone or "ANIME_HYPE" in tone or "TON" in tone:
         if is_male:
-            return "GEMINI_ANIME_MALE", "th-TH-NiwatNeural", "+8%", "+0Hz", "Gemini AI สูตรเสียงต้น (Fenrir ธรรมชาติ -> Fallback Niwat +8%)"
-        return "GEMINI_ANIME_FEMALE", "th-TH-PremwadeeNeural", "+8%", "+0Hz", "Gemini AI เสียงหญิงธรรมชาติ (Aoede -> Fallback Premwadee +8%)"
+            return "GEMINI_ANIME_MALE", "th-TH-NiwatNeural", "+22%", "+0Hz", "Gemini AI สูตรเสียงต้น (Fenrir ธรรมชาติ -> Fallback Niwat +8%)"
+        return "GEMINI_ANIME_FEMALE", "th-TH-PremwadeeNeural", "+22%", "+0Hz", "Gemini AI เสียงหญิงธรรมชาติ (Aoede -> Fallback Premwadee +8%)"
     if "GEMINI_TTS_DEEP" in tone:
         return "GEMINI_DEEP", "th-TH-NiwatNeural", "-4%", "+0Hz", "Gemini AI เสียงชายสุขุม (Charon -> Fallback Niwat)"
     if "GEMINI_TTS_FEMALE" in tone:
@@ -1337,9 +1337,8 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
     if not p.exists() or p.stat().st_size < 1500:
         return 0.0
 
-    # 🛡️ Hard Recursion Guard: ห้ามไฟล์ชั่วคราว/ไฟล์ fallback วนกลับมาตรวจซ้ำเด็ดขาด!
     low_stem = p.stem.lower()
-    if any(tag in low_stem for tag in ("_niwat", "_v893", "_v903", "_paced", "_fix", "_edge")):
+    if any(tag in low_stem for tag in ("_niwat", "_v893", "_v903", "_v904", "_paced", "_fix", "_edge")):
         return _v893_probe_dur(str(p))
 
     raw_txt = str(text or "").strip()
@@ -1348,11 +1347,10 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
 
     g_str = str(voice_gender or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
     is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
-    replaced_with_edge = False
 
     dur_now = _v893_probe_dur(str(p))
     f0 = _v893_estimate_f0_hz(str(p)) if (is_male and clean_th) else 0.0
-    max_dur = min(14.0, max(9.5, len(clean_th) / 4.2)) if clean_th else 14.0
+    max_dur = min(13.0, max(8.5, len(clean_th) / 4.5)) if clean_th else 13.0
 
     need_fallback_reason = ""
     if is_male and f0 > 162.0:
@@ -1362,27 +1360,17 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
 
     if need_fallback_reason and clean_th:
         voice_id = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
-        print(f"🛡️ [V9.0.3 Safe Audio Guard] {p.name}: {need_fallback_reason} -> สลับ {voice_id} ตรง (ไม่วนลูป!)", flush=True)
-        tmp_edge = p.with_name(p.stem + "_v903_edge.mp3")
+        print(f"🛡️ [V9.0.4 Safe Audio Guard] {p.name}: {need_fallback_reason} -> สลับ {voice_id} (+22%)", flush=True)
+        tmp_edge = p.with_name(p.stem + "_v904_edge.mp3")
         try:
             rr = _sp.run(
-                [
-                    _sys.executable, "-m", "edge_tts",
-                    "--voice", voice_id,
-                    "--rate=+8%",
-                    "--pitch=-2Hz" if is_male else "+0Hz",
-                    "--text", clean_th,
-                    "--write-media", str(tmp_edge),
-                ],
+                [_sys.executable, "-m", "edge_tts", "--voice", voice_id, "--rate=+22%", "--pitch=-1Hz" if is_male else "+0Hz", "--text", clean_th, "--write-media", str(tmp_edge)],
                 capture_output=True, text=True, timeout=45,
             )
             if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
                 tmp_edge.replace(p)
-                replaced_with_edge = True
-            else:
-                print(f"⚠️ [V9.0.3 Safe Audio Guard] edge_tts CLI err: {rr.stderr[:100]}", flush=True)
         except Exception as _ge:
-            print(f"⚠️ [V9.0.3 Safe Audio Guard] err: {str(_ge)[:100]}", flush=True)
+            print(f"⚠️ [V9.0.4 Safe Audio Guard] err: {str(_ge)[:100]}", flush=True)
         finally:
             if tmp_edge.exists():
                 try:
@@ -1390,24 +1378,29 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
                 except Exception:
                     pass
 
+    # Dynamic Adaptive Pacing: ตัดเงียบหัว-ท้ายแน่น + เร่งสปีดอัตโนมัติให้ได้ ~16.5 cps (กระชับสไตล์รีแคป!)
     dur_before = _v893_probe_dur(str(p))
     txt_len = len(clean_th)
-    cps = (txt_len / dur_before) if (dur_before > 0.4 and txt_len > 0) else 10.0
-    use_tempo = 1.0 if (replaced_with_edge or cps >= 14.5) else _V893_TARGET_TEMPO
+    cps = (txt_len / dur_before) if (dur_before > 0.35 and txt_len > 0) else 12.0
+    target_cps = 16.5
+    if cps < target_cps:
+        use_tempo = min(1.38, max(1.06, target_cps / max(cps, 6.0)))
+    else:
+        use_tempo = 1.0
 
     af_parts = [
-        "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-46dB",
+        "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-44dB",
         "areverse",
-        "silenceremove=start_periods=1:start_silence=0.12:start_threshold=-46dB",
+        "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-44dB",
         "areverse",
     ]
-    if use_tempo > 1.01:
+    if use_tempo > 1.02:
         af_parts.append(f"atempo={use_tempo:.2f}")
-    af_parts.append("apad=pad_dur=0.24")
+    af_parts.append("apad=pad_dur=0.08")
     af_chain = ",".join(af_parts)
 
     final_dur = dur_before
-    tmp_out = p.with_name(p.stem + "_v903_paced.mp3")
+    tmp_out = p.with_name(p.stem + "_v904_paced.mp3")
     try:
         ff = _sp.run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_out)],
@@ -1415,13 +1408,13 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
         )
         if ff.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1500:
             dur_after = _v893_probe_dur(str(tmp_out))
-            if dur_before <= 0 or dur_after >= dur_before * 0.55:
+            if dur_before <= 0 or dur_after >= dur_before * 0.45:
                 tmp_out.replace(p)
                 final_dur = dur_after
                 if dur_before > 0 and dur_after > 0:
-                    print(f"⚡ [V9.0.3 Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f})", flush=True)
+                    print(f"⚡ [V9.0.4 Turbo Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f} -> {txt_len / max(dur_after, 0.1):.1f})", flush=True)
     except Exception as _pe:
-        print(f"⚠️ [V9.0.3 Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
+        print(f"⚠️ [V9.0.4 Turbo Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
     finally:
         if tmp_out.exists():
             try:
@@ -1634,6 +1627,49 @@ if "GEMINI_CHARON_25_HYBRID" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tt
     def _v294_try_gemini_tts(*args, **kwargs):
         return False
 # === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD END] ===
+
+
+# === [V9.0.4 VOICE_ENGINE_SELECT START] ===
+# บายพาส Gemini TTS (ที่อ่านช้า/เสียงแกว่ง/ติด timeout 35 วิ) -> ใช้ Edge TTS ไทยแท้สปีด +22% นิ่ง 100% และไว 50 เท่า!
+if "_v294_try_gemini_tts" in globals():
+    def _v294_try_gemini_tts(*args, **kwargs):
+        import inspect as _insp, os as _os, subprocess as _sp, sys as _sys
+        from pathlib import Path as _Path
+        try:
+            _ba = _insp.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs) if "_v893_orig__v294_try_gemini_tts" in globals() else None
+            _ap = None
+            _tx = ""
+            if _ba:
+                _ba.apply_defaults()
+                _am = _ba.arguments
+                _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
+                _tx = next((_am[k] for k in _am if any(w in k.lower() for w in ("text", "narr", "script", "line"))), "")
+            if not _ap and len(args) >= 2:
+                _tx, _ap = args[0], args[1]
+            if _ap and _tx:
+                if str(_Path(__file__).resolve().parent) not in _sys.path:
+                    _sys.path.insert(0, str(_Path(__file__).resolve().parent))
+                try:
+                    from thai_tts_normalizer import normalize_for_tts as _norm_fast
+                    _tx = _norm_fast(str(_tx), mode="ANIME")
+                except Exception:
+                    pass
+                g_str = str(_os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
+                is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
+                vid = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
+                p_out = _Path(str(_ap))
+                p_out.parent.mkdir(parents=True, exist_ok=True)
+                rr = _sp.run(
+                    [_sys.executable, "-m", "edge_tts", "--voice", vid, "--rate=+22%", "--pitch=-1Hz" if is_male else "+0Hz", "--text", str(_tx).strip(), "--write-media", str(p_out)],
+                    capture_output=True, text=True, timeout=40,
+                )
+                if rr.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1500:
+                    _v893_postprocess_tts_audio(p_out, str(_tx), g_str)
+                    return True
+        except Exception as _ef:
+            print(f"⚠️ [V9.0.4 Edge Fast] fallback: {str(_ef)[:90]}", flush=True)
+        return False
+# === [V9.0.4 VOICE_ENGINE_SELECT END] ===
 
 if __name__ == "__main__":
     try:

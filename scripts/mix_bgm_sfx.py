@@ -502,5 +502,31 @@ def build_sfx_track(*args, **kwargs):
 
 # === [V9.0.2 SFX_OPT_IN END] ===
 
+
+# === [V9.0.4 LOCAL_BGM_AND_KILL_DRONE START] ===
+import sys as _v904_sys
+from pathlib import Path as _v904_Path
+if str(_v904_Path(__file__).resolve().parent) not in _v904_sys.path:
+    _v904_sys.path.insert(0, str(_v904_Path(__file__).resolve().parent))
+from v896_free_router import pick_local_bgm as _v904_pick_local_bgm
+
+_v904_orig_bgm_try_generate_lyria_bgm = try_generate_lyria_bgm
+def try_generate_lyria_bgm(*args, **kwargs):
+    import inspect as _insp
+    try:
+        _ba = _insp.signature(_v904_orig_bgm_try_generate_lyria_bgm).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "wav", "mp3", "file", "dest"))), None)
+        _dur = next((_am[k] for k in _am if any(w in k.lower() for w in ("dur", "sec", "len"))), 60.0)
+        _tone = next((_am[k] for k in _am if any(w in k.lower() for w in ("tone", "mood", "cat", "style", "prompt"))), "anime")
+        if _ap and _v904_pick_local_bgm(_ap, float(_dur or 60.0), category=str(_tone or "anime")):
+            return True
+    except Exception as _be:
+        print(f"⚠️ [V9.0.4 Local BGM] {str(_be)[:90]}", flush=True)
+    return _v904_orig_bgm_try_generate_lyria_bgm(*args, **kwargs)
+
+# === [V9.0.4 LOCAL_BGM_AND_KILL_DRONE END] ===
+
 if __name__ == "__main__":
     main()
