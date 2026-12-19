@@ -1,0 +1,74 @@
+{
+  "style_lock": "Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, no text, no watermark",
+  "characters": [
+    {
+      "id": "su_muchen",
+      "name": "Su Muchen (ซูมู่เฉิน)",
+      "file": "su_muchen.png",
+      "keywords": [
+        "su muchen",
+        "muchen",
+        "ซูมู่เฉิน",
+        "มู่เฉิน"
+      ],
+      "visual_note": "18-year-old handsome young man, sharp dark eyes, messy jet-black hair, sleek dark-navy and black tactical academy jacket with silver trim, calm confident expression. NEVER draw him as an old man or with beard.",
+      "seed_prompt": "Character reference portrait, upper body facing slightly 3/4, 18-year-old handsome Asian young man Su Muchen, messy jet-black hair, sharp dark eyes, wearing a sleek dark-navy and black tactical beast-tamer academy jacket with silver trim, clean neutral dark studio background, Solo Leveling manhwa anime cel-shaded style, crisp lineart, no text, no watermark"
+    },
+    {
+      "id": "yin_hong",
+      "name": "Yin Hong (อิ่นหง)",
+      "file": "yin_hong.png",
+      "keywords": [
+        "yin hong",
+        "yinhong",
+        "อิ่นหง",
+        "อินหง",
+        "อาหง",
+        "พี่หง"
+      ],
+      "visual_note": "18-year-old MALE classmate, short dark-brown hair, athletic build, deep teal-and-charcoal beast-tamer training jacket. Strictly MALE, never female, never dress, never braid.",
+      "seed_prompt": "Character reference portrait, upper body facing slightly 3/4, 18-year-old handsome Asian young MAN Yin Hong, short neat dark-brown hair, friendly determined eyes, athletic build, wearing a deep teal and charcoal tactical beast-tamer academy jacket, clean neutral dark studio background, Solo Leveling manhwa anime cel-shaded style, crisp lineart, no text, no watermark"
+    },
+    {
+      "id": "lin_suxian",
+      "name": "Lin Suxian (หลินซู่เสียน)",
+      "file": "lin_suxian.png",
+      "keywords": [
+        "lin suxian",
+        "suxian",
+        "หลินซู่เสียน",
+        "ซู่เสียน"
+      ],
+      "visual_note": "18-year-old graceful young woman, long silky black hair tied half-up, calm dark eyes, crisp white and ice-blue beast-tamer academy coat.",
+      "seed_prompt": "Character reference portrait, upper body facing slightly 3/4, 18-year-old graceful Asian young woman Lin Suxian, long silky black hair tied half-up, calm expressive eyes, wearing a crisp white and ice-blue beast-tamer academy uniform coat, clean neutral dark studio background, Solo Leveling manhwa anime cel-shaded style, crisp lineart, no text, no watermark"
+    },
+    {
+      "id": "dragon_fish",
+      "name": "Dragon-Leaping Fish (ปลากระโดดมังกร)",
+      "file": "dragon_fish.png",
+      "keywords": [
+        "dragon-leaping fish",
+        "dragon fish",
+        "dragon carp",
+        "leaping fish",
+        "ปลากระโดดมังกร",
+        "ปลามังกร"
+      ],
+      "visual_note": "Fierce mythical crimson-red and metallic gold dragon-scaled koi fish with two long golden dragon whiskers, glowing amber eyes, sharp translucent gold fins. Keep exact crimson-gold koi dragon species in every shot.",
+      "seed_prompt": "Creature reference sheet, side-3/4 view of a fierce mythical crimson-red and metallic gold Dragon-Leaping Fish (dragon koi), gleaming crimson and gold scales, two flowing golden dragon whiskers, glowing golden-amber eyes, sharp flame-like golden fins, clean dark studio background, Solo Leveling manhwa anime cel-shaded style, no text, no watermark"
+    },
+    {
+      "id": "qilin",
+      "name": "Qilin Beast (กิเลน)",
+      "file": "qilin.png",
+      "keywords": [
+        "qilin",
+        "kirin",
+        "กิเลน",
+        "กิเลนศักดิ์สิทธิ์"
+      ],
+      "visual_note": "Majestic azure-blue and gold mythical Qilin spirit beast with glowing golden antlers, flowing electric-blue mane, luminous sapphire scales.",
+      "seed_prompt": "Creature reference portrait, 3/4 view of a majestic mythical Qilin spirit beast, luminous azure-blue scales, glowing golden branching antlers, flowing electric-blue energy mane, fierce noble golden eyes, clean dark studio background, Solo Leveling manhwa anime cel-shaded style, no text, no watermark"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "style_lock": "Cohesive 35mm Thai indie cinema film still (GDH lighting), natural Kodak film grain, warm atmospheric lighting, no text, no watermark",
+  "characters": [
+    {
+      "id": "ton",
+      "name": "Ton (ต้น)",
+      "file": "ton.png",
+      "keywords": [
+        "ton",
+        "ต้น",
+        "young thai man",
+        "office worker",
+        "ชายหนุ่ม"
+      ],
+      "visual_note": "27-year-old Thai young man, short neat black hair, warm thoughtful eyes, wearing a relaxed off-white linen button-down shirt over a light t-shirt.",
+      "seed_prompt": "Character reference portrait, 27-year-old Thai young man named Ton, short neat black hair, warm thoughtful eyes, wearing a casual off-white linen shirt, soft golden afternoon window light, 35mm Thai indie cinema film still (GDH aesthetic), natural skin texture, clean warm neutral background, no text, no watermark"
+    },
+    {
+      "id": "friend",
+      "name": "Friend (เพื่อน)",
+      "file": "friend.png",
+      "keywords": [
+        "friend",
+        "เพื่อน",
+        "best friend",
+        "woman",
+        "หญิงสาว"
+      ],
+      "visual_note": "26-year-old Thai young woman, shoulder-length dark-brown hair, expressive kind eyes, wearing a soft sage-green cotton blouse.",
+      "seed_prompt": "Character reference portrait, 26-year-old Thai young woman, shoulder-length dark-brown hair, expressive warm eyes, wearing a soft sage-green casual cotton blouse, soft golden afternoon light, 35mm Thai indie cinema film still (GDH aesthetic), clean warm neutral background, no text, no watermark"
+    },
+    {
+      "id": "nen",
+      "name": "Little Novice (เณรน้อย)",
+      "file": "nen.png",
+      "keywords": [
+        "novice",
+        "little monk",
+        "samanera",
+        "เณร",
+        "เณรน้อย"
+      ],
+      "visual_note": "10-year-old serene Thai Buddhist novice monk (Samanera), shaved head, gentle innocent smile, wearing neat traditional saffron-ochre Theravada robes.",
+      "seed_prompt": "Character reference portrait, 10-year-old serene Thai Buddhist novice monk (Samanera), shaved head, gentle bright innocent smile, wearing neat traditional saffron-ochre Theravada monastic robes, warm morning temple sunlight, cohesive 2D theatrical anime film still, soft golden glow, clean neutral background, no text, no watermark"
+    },
+    {
+      "id": "dharma_bro",
+      "name": "Brother Dharma (พี่ธรรม)",
+      "file": "dharma_bro.png",
+      "keywords": [
+        "brother dharma",
+        "senior monk",
+        "monk",
+        "พี่ธรรม",
+        "หลวงพี่",
+        "พระภิกษุ"
+      ],
+      "visual_note": "32-year-old calm compassionate Thai Buddhist monk, shaved head, gentle peaceful gaze, wearing neat deep ochre-brown Theravada monastic robes.",
+      "seed_prompt": "Character reference portrait, 32-year-old calm compassionate Thai Buddhist monk, shaved head, peaceful warm expression, wearing neat deep ochre-brown Theravada monastic robes, warm morning temple sunlight, cohesive 2D theatrical anime film still, clean neutral background, no text, no watermark"
+    }
+  ]
+}

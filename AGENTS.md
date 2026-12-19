@@ -40,3 +40,5 @@
 - [2026-12-19] **V8.9.7 Dharma Sync + Thai Normalizer + GitHub BGM Pool:** ซิงก์ Parallel Race 8 คีย์ + `gemini-3.8-flash-tts` เข้า `Dharma Studio`, ติดพจนานุกรมแก้คำอ่านไทย (`scripts/thai_tts_normalizer.py`: `ทว่า`->`ทะว่า`, `อิ่นหง`->`อิ่น หง`, ห้ามคำแปลแข็งอย่าง `ทีมใหญ่` ให้ใช้ `ฝูงใหญ่`) ทั้ง 2 โรงงาน และดึงเพลง BGM ไร้ลิขสิทธิ์จาก GitHub ลง `assets/bgm/`
 
 - [2026-12-19] **V8.9.7 Pure-Thai TTS Guard:** ห้ามส่งคำสั่งภาษาอังกฤษ (`Speak strictly...`) ปนใน `contents` ของ `gemini-3.8-flash-tts` (รุ่น 3.8 อ่านคำสั่งออกเสียง!) ดักตัดเหลือบทไทยล้วน 100% + กันคลิปเสียงยาวผิดปกติเกิน 9.5 วิ
+
+- [2026-12-19] **V9.0 Hybrid Nano Banana + Dharma Pure-Thai TTS Sync:** แยกคีย์จ่ายเงิน `GEMINI_IMAGE_PAID_KEY` เฉพาะซีนตัวละครใน `assets/chars/` (Hard Cap Anime=10/Dharma=8 ภาพ ~10-15฿/ตอน, ซีนวิวใช้ CF FLUX $0) + ซิงก์ Pure-Thai TTS Guard & Over-Length Guard ให้ฝั่ง Dharma Studio ครบ 100%

@@ -3466,5 +3466,96 @@ def _tts_gemini_single_chunk(*args, **kwargs):
 # === [V8.9.7 DHARMA_SYNC END] ===
 
 
+
+# === [V9.0 DHARMA_PURE_THAI_AND_HYBRID START] ===
+
+def _v90_dharma_pure_thai_guard(text: str, keep_pause_tag: bool = True) -> str:
+    import re as _re
+    if not text:
+        return ""
+    s = str(text).strip()
+    if ":" in s:
+        head, tail = s.split(":", 1)
+        if len(_re.findall(r"[A-Za-z]", head)) >= 8 and len(_re.findall(r"[\u0E00-\u0E7F]", head)) <= 2 and len(_re.findall(r"[\u0E00-\u0E7F]", tail)) >= 4:
+            s = tail.strip()
+    if keep_pause_tag:
+        s = _re.sub(r"\[pause\]", " §§§ ", s, flags=_re.IGNORECASE)
+    s = _re.sub(r"[\(\[\*][A-Za-z0-9\s,.;:'\"\-_/!]+[\)\]\*]", " ", s)
+    s = _re.sub(r"[A-Za-z]{2,}", " ", s)
+    if keep_pause_tag:
+        s = s.replace("§§§", "[pause]")
+    return _re.sub(r"\s{2,}", " ", s).strip(" :;-")
+
+
+def _v90_dharma_probe_dur(audio_path: str) -> float:
+    import subprocess as _sp
+    try:
+        r = _sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)], capture_output=True, text=True, timeout=15)
+        return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else 0.0
+    except Exception:
+        return 0.0
+
+
+_v90_orig_norm_tts = _v897_norm_tts
+def _v897_norm_tts(text: str, mode: str = "DHARMA") -> str:
+    cleaned = _v90_dharma_pure_thai_guard(text, keep_pause_tag=True)
+    return _v90_orig_norm_tts(cleaned, mode=mode)
+
+_v90_orig_dharma_post = _v897_dharma_postprocess_tts
+def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str = "") -> None:
+    import subprocess as _sp, sys as _sys
+    from pathlib import Path as _Path
+    p = _Path(str(audio_path)) if audio_path else None
+    if p and p.exists() and p.stat().st_size > 1500 and spoken_text:
+        clean_th = _v90_dharma_pure_thai_guard(spoken_text, keep_pause_tag=False)
+        dur = _v90_dharma_probe_dur(str(p))
+        max_allowed = min(19.0, max(13.0, len(clean_th) / 4.2))
+        if dur > max_allowed:
+            print(f"🚨 [V9.0 Dharma Over-Length Guard] เสียง {p.name} ยาวผิดปกติ ({dur:.1f}s > {max_allowed:.1f}s) -> เจนใหม่สะอาดด้วย Edge TTS!", flush=True)
+            vh = str(voice_hint or "").lower()
+            is_fem = any(k in vh for k in ("female", "หญิง", "aoede", "kore", "premwadee", "achara", "friend"))
+            voice_id = "th-TH-PremwadeeNeural" if is_fem else "th-TH-NiwatNeural"
+            tmp_fix = p.with_name(p.stem + "_v90_fix.mp3")
+            try:
+                rr = _sp.run([_sys.executable, "-m", "edge_tts", "--voice", voice_id, "--rate=+6%", "--text", clean_th, "--write-media", str(tmp_fix)], capture_output=True, text=True, timeout=45)
+                if rr.returncode == 0 and tmp_fix.exists() and tmp_fix.stat().st_size > 1500:
+                    tmp_fix.replace(p)
+            except Exception:
+                pass
+            finally:
+                if tmp_fix.exists():
+                    try:
+                        tmp_fix.unlink()
+                    except Exception:
+                        pass
+    return _v90_orig_dharma_post(audio_path, spoken_text, voice_hint)
+
+_v90_orig_img_generate_hybrid_scene_image = generate_hybrid_scene_image
+def generate_hybrid_scene_image(*args, **kwargs):
+    import inspect as _insp, os as _os, sys as _sys
+    from pathlib import Path as _Path
+    try:
+        if str(_Path(__file__).resolve().parent) not in _sys.path:
+            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
+        from nano_banana_hybrid import try_generate_hybrid_image as _v90_try_nb
+        _ba = _insp.signature(_v90_orig_img_generate_hybrid_scene_image).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _pr = next((_am[k] for k in _am if any(w in k.lower() for w in ("prompt", "desc"))), "")
+        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "img", "file", "dest", "png", "jpg"))), None)
+        _ar = next((_am[k] for k in _am if any(w in k.lower() for w in ("aspect", "ratio"))), _os.environ.get("ASPECT_RATIO", "9:16"))
+        _cat = next((_am[k] for k in _am if any(w in k.lower() for w in ("cat", "shot_type", "kind"))), "")
+        _nar = next((_am[k] for k in _am if any(w in k.lower() for w in ("narr", "caption", "spoken"))), "")
+        for _v in _am.values():
+            if isinstance(_v, dict):
+                _cat = _cat or _v.get("shot_category", "")
+                _nar = _nar or _v.get("narration", "") or _v.get("text", "")
+        if _pr and _ap and _v90_try_nb(str(_pr), _ap, studio="dharma", narration=str(_nar or ""), shot_category=str(_cat or ""), aspect_ratio=str(_ar or "9:16")):
+            return True
+    except Exception as _nbe:
+        print(f"⚠️ [V9.0 Nano Banana hook fallback -> FLUX] {str(_nbe)[:90]}", flush=True)
+    return _v90_orig_img_generate_hybrid_scene_image(*args, **kwargs)
+# === [V9.0 DHARMA_PURE_THAI_AND_HYBRID END] ===
+
 if __name__ == "__main__":
     main()

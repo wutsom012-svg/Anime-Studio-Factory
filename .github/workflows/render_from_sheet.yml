@@ -2,6 +2,14 @@ name: Render MP4 from Sheet (Pure Factory)
 on:
   workflow_dispatch:
     inputs:
+      image_engine:
+        description: '🍌 โหมดสร้างภาพ (HYBRID ล็อกหน้า ~10฿/ตอน | FREE_FLUX_ONLY 0฿)'
+        required: false
+        default: 'HYBRID_NANO_BANANA'
+        type: choice
+        options:
+          - HYBRID_NANO_BANANA
+          - FREE_FLUX_ONLY
       ep_number:
         description: ชื่อตอนในแท็บ video_series (ใส่ LATEST เพื่อเอาตอนล่าสุด)
         required: true
@@ -116,6 +124,10 @@ jobs:
         CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
         HF_TOKEN: ${{ secrets.HF_TOKEN }}
         GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+        IMAGE_ENGINE: ${{ github.event.inputs.image_engine || 'HYBRID_NANO_BANANA' }}
+        MAX_PAID_IMAGES_PER_RUN: '10'
+        NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
         EP_NUMBER: ${{ github.event.inputs.ep_number }}
         ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio }}
         VOICE_GENDER: ${{ github.event.inputs.voice_gender }}

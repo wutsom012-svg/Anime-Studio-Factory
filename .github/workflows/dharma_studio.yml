@@ -5,6 +5,14 @@ env:
 on:
   workflow_dispatch:
     inputs:
+      image_engine:
+        description: '🍌 โหมดสร้างภาพ (HYBRID ล็อกหน้า ~10฿/ตอน | FREE_FLUX_ONLY 0฿)'
+        required: false
+        default: 'HYBRID_NANO_BANANA'
+        type: choice
+        options:
+          - HYBRID_NANO_BANANA
+          - FREE_FLUX_ONLY
       script_source:
         description: 1. แหล่งที่มาของบท (SHEET = ดึงจากชีตพร้อมหลักธรรม | RANDOM = สุ่มใหม่)
         required: true
@@ -54,6 +62,10 @@ jobs:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
       DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+      IMAGE_ENGINE: ${{ github.event.inputs.image_engine || 'HYBRID_NANO_BANANA' }}
+      MAX_PAID_IMAGES_PER_RUN: '8'
+      NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
       GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}

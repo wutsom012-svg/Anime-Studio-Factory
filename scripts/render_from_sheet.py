@@ -290,6 +290,34 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
 
     print("❌ เจนภาพไม่สำเร็จ (ทุกบัญชี Cloudflare เต็มหรือคีย์ไม่ถูกต้อง)", flush=True)
     return False
+
+# === [V9.0 HYBRID_NANO_BANANA_ANIME START] ===
+_v90_orig_img__generate_image_cf_pool = _generate_image_cf_pool
+def _generate_image_cf_pool(*args, **kwargs):
+    import inspect as _insp, os as _os, sys as _sys
+    from pathlib import Path as _Path
+    try:
+        if str(_Path(__file__).resolve().parent) not in _sys.path:
+            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
+        from nano_banana_hybrid import try_generate_hybrid_image as _v90_try_nb
+        _ba = _insp.signature(_v90_orig_img__generate_image_cf_pool).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _pr = next((_am[k] for k in _am if any(w in k.lower() for w in ("prompt", "desc"))), "")
+        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "img", "file", "dest", "png", "jpg"))), None)
+        _ar = next((_am[k] for k in _am if any(w in k.lower() for w in ("aspect", "ratio"))), _os.environ.get("ASPECT_RATIO", "9:16"))
+        _cat = next((_am[k] for k in _am if any(w in k.lower() for w in ("cat", "shot_type", "kind"))), "")
+        _nar = next((_am[k] for k in _am if any(w in k.lower() for w in ("narr", "caption", "spoken"))), "")
+        for _v in _am.values():
+            if isinstance(_v, dict):
+                _cat = _cat or _v.get("shot_category", "")
+                _nar = _nar or _v.get("narration", "") or _v.get("text", "")
+        if _pr and _ap and _v90_try_nb(str(_pr), _ap, studio="anime", narration=str(_nar or ""), shot_category=str(_cat or ""), aspect_ratio=str(_ar or "9:16")):
+            return True
+    except Exception as _nbe:
+        print(f"⚠️ [V9.0 Nano Banana hook fallback -> FLUX] {str(_nbe)[:90]}", flush=True)
+    return _v90_orig_img__generate_image_cf_pool(*args, **kwargs)
+# === [V9.0 HYBRID_NANO_BANANA_ANIME END] ===
 # === [END V28.0 CF MULTI-ACCOUNT POOL] ===
 
 def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
