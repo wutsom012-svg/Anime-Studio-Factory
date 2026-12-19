@@ -1121,7 +1121,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     expect_gender = "MALE" if style_mode in ("GEMINI_ANIME_MALE", "GEMINI_DEEP") else "FEMALE"
 
     if style_mode == "GEMINI_ANIME_MALE":
-        voice_name = "Fenrir"
+        voice_name = "Charon"
         base_style_hint = (
             "Speak strictly in a clear, steady 26-year-old Thai MALE voice (baritone) narrating an engaging anime story to a close friend. "
             "Maintain a confident, natural storytelling pace with crisp Bangkok Thai pronunciation, no whispering, no shouting:\n"
@@ -1151,7 +1151,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
 
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
-    mdl = "gemini-3.8-flash-tts"
+    mdl = "gemini-2.5-flash-preview-tts"
     timeout_hits = 0
     max_timeout_hits = max(4, len(keys))
     gender_retries = 0
@@ -1212,7 +1212,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                             best_pcm, best_f0 = pcm_bytes, f0
 
                         wrong_gender = (
-                            (expect_gender == "MALE" and f0 > 148.0)
+                            (expect_gender == "MALE" and f0 > 162.0)
                             or (expect_gender == "FEMALE" and 0.0 < f0 < 162.0)
                         )
                         if wrong_gender and gender_retries < max_gender_retries:
@@ -1251,7 +1251,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     return False
 
 # === [V8.9.3 VOICE_GUARD_AND_PACE START] ===
-_V893_MALE_F0_MAX_HZ = 148.0
+_V893_MALE_F0_MAX_HZ = 162.0
 _V893_TARGET_TEMPO = 1.08
 
 def _v893_estimate_f0_hz(audio_path: str) -> float:
@@ -1329,7 +1329,7 @@ def _v893_probe_dur(audio_path: str) -> float:
 
 
 def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = "") -> float:
-    import os as _os, subprocess as _sp, sys as _sys
+    import os as _os, re as _re, subprocess as _sp, sys as _sys
     from pathlib import Path as _Path
     if not audio_path:
         return 0.0
@@ -1337,45 +1337,63 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
     if not p.exists() or p.stat().st_size < 1500:
         return 0.0
 
+    # 🛡️ Hard Recursion Guard: ห้ามไฟล์ชั่วคราว/ไฟล์ fallback วนกลับมาตรวจซ้ำเด็ดขาด!
+    low_stem = p.stem.lower()
+    if any(tag in low_stem for tag in ("_niwat", "_v893", "_v903", "_paced", "_fix", "_edge")):
+        return _v893_probe_dur(str(p))
+
+    raw_txt = str(text or "").strip()
+    clean_th = _re.sub(r"[A-Za-z]{2,}", " ", raw_txt)
+    clean_th = _re.sub(r"\s{2,}", " ", clean_th).strip() or raw_txt
+
     g_str = str(voice_gender or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
     is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
-    replaced_with_niwat = False
+    replaced_with_edge = False
 
-    # 1) Strict Male Gender Guard (F0 <= 158 Hz -> ถ้าเกินสลับ NiwatNeural +10% ชายแท้ทันที)
-    if str(text or "").strip():
-        _dur_chk = _v893_probe_dur(str(p))
-        _tlen_chk = len(str(text).strip())
-        _max_ok_dur = max(9.5, _tlen_chk / 3.8)
-        _is_overlong = (_dur_chk > _max_ok_dur)
-        f0 = _v893_estimate_f0_hz(str(p)) if is_male else 0.0
-        _need_fallback = (is_male and f0 > _V893_MALE_F0_MAX_HZ) or _is_overlong
-        if _need_fallback:
-            _reason = f"ความยาวผิดปกติ {_dur_chk:.1f}s > {_max_ok_dur:.1f}s (กันอ่านอังกฤษ/หลอน)" if _is_overlong else f"เสียงหญิงหลุด F0={f0:.1f} Hz > {_V893_MALE_F0_MAX_HZ:.0f} Hz"
-            _fb_voice = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
-            print(f"🛡️ [V8.9.7 Audio Guard] {p.name}: {_reason} -> สลับ {_fb_voice} (+10%) ทันที!", flush=True)
-            tmp_edge = p.with_name(p.stem + "_v893_niwat.mp3")
-            try:
-                rr = _sp.run(
-                    [_sys.executable, "-m", "edge_tts", "--voice", _fb_voice, "--rate=+10%", "--pitch=-2Hz" if is_male else "+0Hz", "--text", str(text).strip(), "--write-media", str(tmp_edge)],
-                    capture_output=True, text=True, timeout=45,
-                )
-                if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
-                    tmp_edge.replace(p)
-                    replaced_with_niwat = True
-            except Exception as _ge:
-                print(f"⚠️ [V8.9.3 Gender Guard] fallback err: {str(_ge)[:100]}", flush=True)
-            finally:
-                if tmp_edge.exists():
-                    try:
-                        tmp_edge.unlink()
-                    except Exception:
-                        pass
+    dur_now = _v893_probe_dur(str(p))
+    f0 = _v893_estimate_f0_hz(str(p)) if (is_male and clean_th) else 0.0
+    max_dur = min(14.0, max(9.5, len(clean_th) / 4.2)) if clean_th else 14.0
 
-    # 2) Safe Edge-Silence Trim (-46dB, หาง 120ms กันตัดคำไทย) + Fast Pacing (1.08x)
+    need_fallback_reason = ""
+    if is_male and f0 > 162.0:
+        need_fallback_reason = f"เสียงหญิงหลุด (F0={f0:.1f} Hz > 162 Hz)"
+    elif dur_now > max_dur:
+        need_fallback_reason = f"เสียงหลอนยาวผิดปกติ ({dur_now:.1f}s > {max_dur:.1f}s)"
+
+    if need_fallback_reason and clean_th:
+        voice_id = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
+        print(f"🛡️ [V9.0.3 Safe Audio Guard] {p.name}: {need_fallback_reason} -> สลับ {voice_id} ตรง (ไม่วนลูป!)", flush=True)
+        tmp_edge = p.with_name(p.stem + "_v903_edge.mp3")
+        try:
+            rr = _sp.run(
+                [
+                    _sys.executable, "-m", "edge_tts",
+                    "--voice", voice_id,
+                    "--rate=+8%",
+                    "--pitch=-2Hz" if is_male else "+0Hz",
+                    "--text", clean_th,
+                    "--write-media", str(tmp_edge),
+                ],
+                capture_output=True, text=True, timeout=45,
+            )
+            if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
+                tmp_edge.replace(p)
+                replaced_with_edge = True
+            else:
+                print(f"⚠️ [V9.0.3 Safe Audio Guard] edge_tts CLI err: {rr.stderr[:100]}", flush=True)
+        except Exception as _ge:
+            print(f"⚠️ [V9.0.3 Safe Audio Guard] err: {str(_ge)[:100]}", flush=True)
+        finally:
+            if tmp_edge.exists():
+                try:
+                    tmp_edge.unlink()
+                except Exception:
+                    pass
+
     dur_before = _v893_probe_dur(str(p))
-    txt_len = len(str(text or "").strip())
+    txt_len = len(clean_th)
     cps = (txt_len / dur_before) if (dur_before > 0.4 and txt_len > 0) else 10.0
-    use_tempo = 1.0 if (replaced_with_niwat or cps >= 14.5) else _V893_TARGET_TEMPO
+    use_tempo = 1.0 if (replaced_with_edge or cps >= 14.5) else _V893_TARGET_TEMPO
 
     af_parts = [
         "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-46dB",
@@ -1389,7 +1407,7 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
     af_chain = ",".join(af_parts)
 
     final_dur = dur_before
-    tmp_out = p.with_name(p.stem + "_v893_paced.mp3")
+    tmp_out = p.with_name(p.stem + "_v903_paced.mp3")
     try:
         ff = _sp.run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_out)],
@@ -1401,9 +1419,9 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
                 tmp_out.replace(p)
                 final_dur = dur_after
                 if dur_before > 0 and dur_after > 0:
-                    print(f"⚡ [V8.9.3 Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f})", flush=True)
+                    print(f"⚡ [V9.0.3 Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f})", flush=True)
     except Exception as _pe:
-        print(f"⚠️ [V8.9.3 Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
+        print(f"⚠️ [V9.0.3 Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
     finally:
         if tmp_out.exists():
             try:
@@ -1556,6 +1574,62 @@ def _v294_install_tts_hooks():
 
 _v294_install_tts_hooks()
 # === [END V29.4 VOICE ENGINE] ===
+
+
+# === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD START] ===
+def _v903_sanitize_flux_prompt(prompt: str, strict: bool = False) -> str:
+    import re as _re
+    s = str(prompt or "")
+    reps = {
+        r"\bblood\w*\b": "crimson spiritual energy",
+        r"\bgore\b|\bgory\b": "intense battle aura",
+        r"\bslaughter\w*\b|\bmassacre\w*\b": "overwhelming clash",
+        r"\bkill\w*\b|\bmurder\w*\b": "defeat",
+        r"\bdead\b|\bcorpse\w*\b|\bdeath\b": "fallen",
+        r"\bbrutal\w*\b|\bviolent\w*\b|\bviolence\b": "fierce dramatic",
+        r"\bpierc\w*\b|\bpenetrat\w*\b|\bthrust\w*\b|\bstab\w*\b": "striking",
+        r"\bnaked\b|\bnude\b|\bbare\b|\bexposed\b|\bundress\w*\b": "armored",
+        r"\bcleavage\b|\bbreast\w*\b|\bchest\b|\bthigh\w*\b|\bhip\w*\b|\bwaist\b|\bcurves?\b|\bskin\b|\bflesh\b|\bsweat\w*\b": "tactical uniform",
+        r"\bseduct\w*\b|\bsensual\w*\b|\bsexy\b|\balluring\b|\bprovocative\b|\btempt\w*\b|\blust\w*\b": "elegant noble",
+        r"\bmoan\w*\b|\bgasp\w*\b|\bscream\w*\b": "shouting",
+        r"\bwhip\w*\b|\btortur\w*\b|\bbound\b|\bchain\w*\b|\bstrangl\w*\b|\bchok\w*\b": "energy-sealed",
+        r"\bweapon\w*\b|\bknife\b|\bknives\b|\bblade\w*\b|\bsword\w*\b|\bgun\w*\b": "glowing spirit artifact",
+        r"\bdemon\w*\b|\bdevil\w*\b|\bhell\w*\b": "shadow spirit",
+    }
+    for _pat, _rep in reps.items():
+        s = _re.sub(_pat, _rep, s, flags=_re.IGNORECASE)
+    if strict:
+        s = (
+            "Cinematic dramatic fantasy anime scene, dynamic rim lighting, glowing golden and blue mystical aura, "
+            "Solo Leveling manhwa anime film still, crisp cel shading, vertical 9:16, safe for all ages, no text, no watermark"
+        )
+    return _re.sub(r"\s{2,}", " ", s).strip()
+
+
+if "_generate_image_cf_pool" in globals():
+    _v903_orig_cf_pool = _generate_image_cf_pool
+    def _generate_image_cf_pool(*args, **kwargs):
+        import inspect as _insp
+        _ba = _insp.signature(_v903_orig_cf_pool).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _pk = next((k for k in _ba.arguments if any(w in k.lower() for w in ("prompt", "desc"))), None)
+        if _pk and isinstance(_ba.arguments[_pk], str):
+            _orig_p = _ba.arguments[_pk]
+            _safe_p = _v903_sanitize_flux_prompt(_orig_p, strict=False)
+            if _safe_p != _orig_p:
+                print("🧹 [V9.0.3 FLUX NSFW Guard] ปรับคำเสี่ยงก่อนส่ง FLUX กัน HTTP 400 (code 8007)", flush=True)
+                _ba.arguments[_pk] = _safe_p
+        _ok = _v903_orig_cf_pool(*_ba.args, **_ba.kwargs)
+        if not _ok and _pk and isinstance(_ba.arguments[_pk], str):
+            print("🛡️ [V9.0.3 FLUX NSFW Retry] รอบแรกไม่ผ่าน -> ยิงซ้ำด้วยพรอมพ์ปลอดภัย 100%", flush=True)
+            _ba.arguments[_pk] = _v903_sanitize_flux_prompt(_ba.arguments[_pk], strict=True)
+            _ok = _v903_orig_cf_pool(*_ba.args, **_ba.kwargs)
+        return _ok
+
+if "GEMINI_CHARON_25_HYBRID" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tts" in globals():
+    def _v294_try_gemini_tts(*args, **kwargs):
+        return False
+# === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD END] ===
 
 if __name__ == "__main__":
     try:

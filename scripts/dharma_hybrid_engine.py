@@ -3366,7 +3366,7 @@ def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str =
     replaced = False
     if is_explicit_male and spoken_text.strip():
         f0 = _v897_dharma_est_f0(str(p))
-        if f0 > 148.0:
+        if f0 > 162.0:
             print(f"🛡️ [V8.9.7 Dharma Male Guard] เสียงหญิงหลุดใน {p.name} (F0={f0:.1f}Hz) -> สลับ NiwatNeural (+6%)!", flush=True)
             tmp_e = p.with_name(p.stem + "_v897_niwat.mp3")
             try:
@@ -3556,6 +3556,39 @@ def generate_hybrid_scene_image(*args, **kwargs):
         print(f"⚠️ [V9.0 Nano Banana hook fallback -> FLUX] {str(_nbe)[:90]}", flush=True)
     return _v90_orig_img_generate_hybrid_scene_image(*args, **kwargs)
 # === [V9.0 DHARMA_PURE_THAI_AND_HYBRID END] ===
+
+
+# === [V9.0.3 DHARMA_NSFW_GUARD START] ===
+def _v903_dharma_sanitize_prompt(prompt: str, strict: bool = False) -> str:
+    import re as _re
+    s = str(prompt or "")
+    reps = {
+        r"\bblood\w*\b": "warm sunset glow",
+        r"\bkill\w*\b|\bmurder\w*\b|\bdead\b|\bdeath\b|\bcorpse\w*\b": "fading shadow",
+        r"\bnaked\b|\bnude\b|\bbare\b|\bexposed\b|\bskin\b|\bchest\b": "modest linen clothing",
+        r"\bviolent\w*\b|\bbrutal\w*\b|\bsuffering\b|\btortur\w*\b": "quiet emotional contemplation",
+    }
+    for _pat, _rep in reps.items():
+        s = _re.sub(_pat, _rep, s, flags=_re.IGNORECASE)
+    if strict:
+        s = "Peaceful cinematic Thai temple courtyard in soft golden morning light, warm atmospheric photography, 35mm film grain, vertical 9:16, safe for all ages, no text"
+    return _re.sub(r"\s{2,}", " ", s).strip()
+
+if "generate_hybrid_scene_image" in globals():
+    _v903_orig_dh_img = generate_hybrid_scene_image
+    def generate_hybrid_scene_image(*args, **kwargs):
+        import inspect as _insp
+        _ba = _insp.signature(_v903_orig_dh_img).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _pk = next((k for k in _ba.arguments if any(w in k.lower() for w in ("prompt", "desc"))), None)
+        if _pk and isinstance(_ba.arguments[_pk], str):
+            _ba.arguments[_pk] = _v903_dharma_sanitize_prompt(_ba.arguments[_pk], strict=False)
+        _res = _v903_orig_dh_img(*_ba.args, **_ba.kwargs)
+        if not _res and _pk and isinstance(_ba.arguments[_pk], str):
+            _ba.arguments[_pk] = _v903_dharma_sanitize_prompt(_ba.arguments[_pk], strict=True)
+            _res = _v903_orig_dh_img(*_ba.args, **_ba.kwargs)
+        return _res
+# === [V9.0.3 DHARMA_NSFW_GUARD END] ===
 
 if __name__ == "__main__":
     main()
