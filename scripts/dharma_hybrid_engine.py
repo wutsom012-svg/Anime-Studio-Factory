@@ -3442,7 +3442,29 @@ def synthesize_soft_dharma_bgm(*args, **kwargs):
         print(f"⚠️ [V8.9.7 Dharma BGM fallback] {str(_be)[:90]}", flush=True)
     return _v897_orig_synthesize_soft_dharma_bgm(*args, **kwargs)
 
+
+_v897_gemtts__tts_gemini_single_chunk = _tts_gemini_single_chunk
+def _tts_gemini_single_chunk(*args, **kwargs):
+    import inspect as _insp
+    _ba = _insp.signature(_v897_gemtts__tts_gemini_single_chunk).bind_partial(*args, **kwargs)
+    _ba.apply_defaults()
+    _tk = next((k for k in _ba.arguments if any(w in k.lower() for w in ("text", "narr", "script", "line"))), None)
+    _orig_t = ""
+    if _tk and isinstance(_ba.arguments[_tk], str):
+        _orig_t = _ba.arguments[_tk]
+        _ba.arguments[_tk] = _v897_norm_tts(_orig_t, mode="DHARMA")
+    _res = _v897_gemtts__tts_gemini_single_chunk(*_ba.args, **_ba.kwargs)
+    try:
+        _ap = next((_ba.arguments[k] for k in _ba.arguments if any(w in k.lower() for w in ("out", "path", "mp3", "wav", "file", "dest"))), None)
+        _vh = " ".join(str(_ba.arguments[k]) for k in _ba.arguments if any(w in k.lower() for w in ("voice", "speaker", "gender", "preset", "cfg")))
+        if not _ap and isinstance(_res, (str, _v897_Path)):
+            _ap = _res
+        _v897_dharma_postprocess_tts(_ap, _ba.arguments.get(_tk, _orig_t) if _tk else "", _vh)
+    except Exception as _ge:
+        print(f"⚠️ [V8.9.7b Dharma GeminiTTS post] {str(_ge)[:90]}", flush=True)
+    return _res
 # === [V8.9.7 DHARMA_SYNC END] ===
+
 
 if __name__ == "__main__":
     main()
