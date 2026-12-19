@@ -48,3 +48,5 @@
 - [2026-12-19] **V9.0.3 TTS Loop Fix & FLUX NSFW Guard:** หยุดลูปซ้อน `_v893_niwat.mp3` ด้วย direct `edge_tts` subprocess + hard recursion guard, ปรับเพดานเสียงชายเป็น 162 Hz, สลับ TTS หลักจาก `3.8-flash-tts` เป็น `2.5-flash-preview-tts` + เสียง `Charon`, และติด FLUX NSFW Auto-Sanitizer กัน HTTP 400 code 8007 ทั้ง 2 โรงงาน
 
 - [2026-12-19] **V9.0.4 Turbo Anime Voice & Kill Ghost Drone BGM:** เปลี่ยนเสียงอนิเมะเป็น `EDGE_NIWAT_FAST_PRO` (สปีด +22% / เป้า 16.5 cps + หางเสียง 0.08s ตัดความเนิบนาบ), ผูก `assets/bgm/` หน้า Lyria ใน `mix_bgm_sfx.py` และบล็อก Ambient Drone สังเคราะห์ ('เสียงเปรต') ถาวร
+
+- [2026-12-19] **V9.1 Clean Google TTS Reset:** รื้อ Wrapper เสียงที่ซ้อนทับ 5 ชั้น (`V8.9.2`–`V9.0.4`) และ F0 Gender Guard ออกทั้งหมด เหลือฟังก์ชัน Google TTS ชั้นเดียว (`GEMINI_GOOGLE_TTS`, ชาย=`Puck`, สปีด `1.22x`, สำรอง `gTTS`) ไม่วนลูป 100%

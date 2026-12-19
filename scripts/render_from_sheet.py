@@ -8,57 +8,8 @@ import base64
 import requests
 
 # === [V8.9.7 PURE_THAI_TTS_GUARD START] ===
-def _v897_strip_tts_english_directive(raw_text: str) -> str:
-    import re as _re
-    s = str(raw_text or "").strip()
-    if not s:
-        return s
-    has_thai = bool(_re.search(r"[\u0E00-\u0E7F]", s))
-    has_eng_dir = bool(_re.search(
-        r"(?:Speak\s+strictly|Narrate\s+in|Read\s+aloud|Maintain\s+a\s+confident|Bangkok\s+Thai|no\s+whispering|no\s+shouting|baritone|storytelling\s+pace|Thai\s+(?:male|female)\s+voice)",
-        s,
-        flags=_re.IGNORECASE,
-    ))
-    if has_thai and has_eng_dir:
-        m_th = _re.search(r"[\u0E00-\u0E7F]", s)
-        if m_th:
-            cleaned = s[m_th.start():].strip().strip('"\' :：\n\r\t')
-            if cleaned:
-                return cleaned
-    if has_thai:
-        m_th = _re.search(r"[\u0E00-\u0E7F]", s)
-        if m_th and m_th.start() >= 25:
-            prefix = s[:m_th.start()]
-            if not _re.search(r"[\u0E00-\u0E7F]", prefix) and any(
-                w in prefix.lower() for w in ("voice", "speak", "tone", "style", "thai", "read", "narrat", "pace", "whisper")
-            ):
-                cleaned = s[m_th.start():].strip('"\' :：\n\r\t')
-                if cleaned:
-                    return cleaned
-    return s
 
-_v897_orig_requests_post = requests.post
 
-def _v897_safe_requests_post(url, *args, **kwargs):
-    try:
-        url_s = str(url or "")
-        if "-tts:generateContent" in url_s and isinstance(kwargs.get("json"), dict):
-            payload = kwargs["json"]
-            contents = payload.get("contents")
-            if isinstance(contents, list):
-                for item in contents:
-                    parts = item.get("parts") if isinstance(item, dict) else None
-                    if isinstance(parts, list):
-                        for pt in parts:
-                            if isinstance(pt, dict) and isinstance(pt.get("text"), str):
-                                orig_t = pt["text"]
-                                pure_t = _v897_strip_tts_english_directive(orig_t)
-                                if pure_t != orig_t:
-                                    pt["text"] = pure_t
-                                    print(f"🔇 [V8.9.7 Pure-Thai TTS] ตัดคำสั่งอังกฤษออกแล้ว (เหลือบทไทยล้วน {len(pure_t)} ตัวอักษร)", flush=True)
-    except Exception as _e:
-        print(f"⚠️ [V8.9.7 Guard] {str(_e)[:90]}", flush=True)
-    return _v897_orig_requests_post(url, *args, **kwargs)
 
 requests.post = _v897_safe_requests_post
 # === [V8.9.7 PURE_THAI_TTS_GUARD END] ===
@@ -1102,362 +1053,173 @@ def _v295_estimate_median_f0_hz(pcm_bytes, sr=24000):
     f0s.sort()
     return f0s[len(f0s) // 2]
 
-def _v294_try_gemini_tts(text, out_path, style_mode):
-    global _V294_GEMINI_TTS_CURSOR, _V294_GEMINI_TTS_DEAD
-    if _V294_GEMINI_TTS_DEAD:
-        return False
-    # [V8.6 FREE_ONLY TTS GUARD]
-    _paid_block = str(os.getenv("DHARMA_LLM_KEY", "") or "").strip()
-    raw_keys = os.getenv("GEMINI_API_KEYS", "").strip()
-    keys = [k.strip() for k in raw_keys.split(",") if k.strip() and k.strip() != _paid_block]
-    if not keys:
-        return False
-
-    import base64 as _b64
-    import re as _re
-    import subprocess as _sp
-    _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
-
-    expect_gender = "MALE" if style_mode in ("GEMINI_ANIME_MALE", "GEMINI_DEEP") else "FEMALE"
-
-    if style_mode == "GEMINI_ANIME_MALE":
-        voice_name = "Puck"
-        base_style_hint = (
-            "Speak strictly in a clear, steady 26-year-old Thai MALE voice (baritone) narrating an engaging anime story to a close friend. "
-            "Maintain a confident, natural storytelling pace with crisp Bangkok Thai pronunciation, no whispering, no shouting:\n"
-        )
-        retry_reinforce = "IMPORTANT: Use a DEEP THAI MALE VOICE ONLY (never female). Clear natural Thai storytelling:\n"
-    elif style_mode == "GEMINI_ANIME_FEMALE":
-        voice_name = "Aoede"
-        base_style_hint = (
-            "Speak strictly in a clear, steady young Thai FEMALE voice narrating an engaging anime story to a close friend. "
-            "Maintain a confident, natural storytelling pace with authentic everyday Bangkok Thai pronunciation:\n"
-        )
-        retry_reinforce = "IMPORTANT: Use a CLEAR YOUNG THAI FEMALE VOICE ONLY (never male). Clear natural Thai storytelling:\n"
-    elif style_mode == "GEMINI_DEEP":
-        voice_name = "Puck"
-        base_style_hint = "Speak strictly in a warm, steady, deep Thai MALE documentary narrator voice with clear human rhythm:\n"
-        retry_reinforce = "IMPORTANT: Use a DEEP THAI MALE VOICE ONLY (never female):\n"
-    else:
-        voice_name = "Aoede"
-        base_style_hint = "Speak strictly in a natural, warm, clear young Thai FEMALE voice with authentic everyday Thai pronunciation:\n"
-        retry_reinforce = "IMPORTANT: Use a CLEAR THAI FEMALE VOICE ONLY (never male):\n"
-
-    clean_text = str(text or "").strip()
-    clean_text = _re.sub(r"[?!؟]+", " ", clean_text)
-    clean_text = _re.sub(r"\.{2,}", " ", clean_text)
-    clean_text = _re.sub(r"[…—–-]+", " ", clean_text)
-    clean_text = _re.sub(r"\s+", " ", clean_text).strip()
-
-    gen_host = ".".join(["generativelanguage", "googleapis", "com"])
-    api_base = "https" + "://" + gen_host + "/v1beta/models"
-    mdl = "gemini-2.5-flash-preview-tts"
-    timeout_hits = 0
-    max_timeout_hits = max(4, len(keys))
-    gender_retries = 0
-    max_gender_retries = 2
-    best_pcm = None
-    best_f0 = None
-
-    def _encode_pcm_to_mp3(pcm_data):
-        p_out = Path(out_path)
-        pcm_tmp = p_out.with_suffix(".v294.pcm")
-        pcm_tmp.write_bytes(pcm_data)
-        ff = _orig_run(
-            [
-                "ffmpeg", "-y", "-v", "error",
-                "-f", "s16le", "-ar", "24000", "-ac", "1",
-                "-i", str(pcm_tmp),
-                "-c:a", "libmp3lame", "-b:a", "192k",
-                str(p_out),
-            ],
-            capture_output=True, text=True, timeout=30
-        )
-        pcm_tmp.unlink(missing_ok=True)
-        return ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 400
-
-    total_steps = len(keys) + max_gender_retries
-    for _ in range(total_steps):
-        idx = _V294_GEMINI_TTS_CURSOR % len(keys)
-        _V294_GEMINI_TTS_CURSOR = (idx + 1) % len(keys)
-        key = keys[idx]
-        url = f"{api_base}/{mdl}:generateContent?key={key}"
-        active_hint = (retry_reinforce + base_style_hint) if gender_retries > 0 else base_style_hint
-        payload = {
-            "contents": [{"parts": [{"text": active_hint + clean_text}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": voice_name}
-                    }
-                }
-            }
-        }
-        try:
-            r = requests.post(url, json=payload, timeout=35)
-            if r.status_code == 200:
-                cands = r.json().get("candidates") or []
-                parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
-                for pt in parts:
-                    inline = pt.get("inlineData") or pt.get("inline_data")
-                    if inline and inline.get("data"):
-                        pcm_bytes = _b64.b64decode(inline["data"])
-                        f0 = _v295_estimate_median_f0_hz(pcm_bytes, 24000)
-                        if best_pcm is None:
-                            best_pcm, best_f0 = pcm_bytes, f0
-                        elif expect_gender == "MALE" and f0 > 0 and (best_f0 == 0 or f0 < best_f0):
-                            best_pcm, best_f0 = pcm_bytes, f0
-                        elif expect_gender == "FEMALE" and f0 > best_f0:
-                            best_pcm, best_f0 = pcm_bytes, f0
-
-                        wrong_gender = (
-                            (expect_gender == "MALE" and f0 > 162.0)
-                            or (expect_gender == "FEMALE" and 0.0 < f0 < 162.0)
-                        )
-                        if wrong_gender and gender_retries < max_gender_retries:
-                            gender_retries += 1
-                            print(
-                                f"🛡️ [Gender Guard] ตรวจพบเสียงหลุดเพศ (F0={f0:.0f}Hz, ต้องการ {expect_gender}) -> รีเจนรอบ {gender_retries}/{max_gender_retries}",
-                                flush=True,
-                            )
-                            break
-
-                        if _encode_pcm_to_mp3(best_pcm if wrong_gender else pcm_bytes):
-                            return True
-            elif r.status_code == 404:
-                _V294_GEMINI_TTS_DEAD = True
-                print("⚠️ Gemini TTS ไม่รองรับบนคีย์นี้ (404) -> สลับกลับ Edge-TTS", flush=True)
-                return False
-            elif r.status_code == 429:
-                print(f"⚠️ Gemini TTS คีย์ #{idx + 1} ติดโควต้า (429) -> ขยับไปคีย์ถัดไป", flush=True)
-            else:
-                print(f"⚠️ Gemini TTS HTTP {r.status_code} (คีย์ #{idx + 1})", flush=True)
-        except requests.exceptions.Timeout:
-            timeout_hits += 1
-            print(f"⏱️ Gemini TTS คีย์ #{idx + 1} timed out (35s) -> ขยับหนีไปคีย์ถัดไป ({timeout_hits}/{max_timeout_hits})", flush=True)
-            if timeout_hits >= max_timeout_hits:
-                if best_pcm and _encode_pcm_to_mp3(best_pcm):
-                    return True
-                print("⚡ Gemini TTS ช้าเกินทุกคีย์ในซีนนี้ -> สลับใช้ Edge-TTS สำรอง", flush=True)
-                return False
-        except Exception as ex:
-            safe_err = _re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
-            print(f"⚠️ Gemini TTS error (คีย์ #{idx + 1}): {safe_err}", flush=True)
-
-    if best_pcm and _encode_pcm_to_mp3(best_pcm):
-        return True
-    print("⚡ Gemini TTS ไม่สำเร็จในซีนนี้ -> ใช้ Edge-TTS สำรอง (ไม่ปิดตายซีนถัดไป)", flush=True)
-    return False
-
-# === [V8.9.3 VOICE_GUARD_AND_PACE START] ===
-_V893_MALE_F0_MAX_HZ = 162.0
-_V893_TARGET_TEMPO = 1.08
-
-def _v893_estimate_f0_hz(audio_path: str) -> float:
-    import array, math, subprocess
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
-            capture_output=True,
-            timeout=20,
-        )
-        if proc.returncode != 0 or len(proc.stdout) < 4000:
-            return 0.0
-        pcm = array.array("h")
-        pcm.frombytes(proc.stdout)
-        n = len(pcm)
-        if n < 2000:
-            return 0.0
-        sr, frame_len, hop, min_lag, max_lag = 8000, 320, 160, 25, 114
-        try:
-            import numpy as _np
-            arr = _np.asarray(pcm, dtype=_np.float32) / 32768.0
-            rms_all = float(_np.sqrt(_np.mean(arr * arr)) + 1e-9)
-            f0s = []
-            for st in range(0, n - frame_len, hop):
-                fr = arr[st : st + frame_len]
-                if float(_np.sqrt(_np.mean(fr * fr))) < rms_all * 0.35:
-                    continue
-                fr = fr - _np.mean(fr)
-                corr = _np.correlate(fr, fr, mode="full")[frame_len - 1 :]
-                if corr[0] <= 1e-9:
-                    continue
-                corr = corr / corr[0]
-                seg = corr[min_lag : max_lag + 1]
-                pk = int(_np.argmax(seg))
-                if float(seg[pk]) >= 0.45:
-                    f0s.append(sr / (min_lag + pk))
-            return float(_np.median(f0s)) if f0s else 0.0
-        except Exception:
-            rms_all = math.sqrt(sum(x * x for x in pcm) / n) + 1e-9
-            f0s = []
-            for st in range(0, n - frame_len, hop * 2):
-                fr = pcm[st : st + frame_len]
-                if math.sqrt(sum(x * x for x in fr) / frame_len) < rms_all * 0.38:
-                    continue
-                mv = sum(fr) / frame_len
-                nf = [x - mv for x in fr]
-                e0 = sum(x * x for x in nf)
-                if e0 <= 1e-6:
-                    continue
-                br, bl = 0.0, 0
-                for lag in range(min_lag, max_lag + 1):
-                    rv = sum(nf[i] * nf[i + lag] for i in range(frame_len - lag)) / e0
-                    if rv > br:
-                        br, bl = rv, lag
-                if br >= 0.45 and bl > 0:
-                    f0s.append(sr / bl)
-            if not f0s:
-                return 0.0
-            f0s.sort()
-            return float(f0s[len(f0s) // 2])
-    except Exception:
-        return 0.0
-
-
-def _v893_probe_dur(audio_path: str) -> float:
-    import subprocess
-    try:
-        r = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
-            capture_output=True, text=True, timeout=15,
-        )
-        return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else 0.0
-    except Exception:
-        return 0.0
-
-
-def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = "") -> float:
-    import os as _os, re as _re, subprocess as _sp, sys as _sys
+# === [V9.1 CLEAN_GOOGLE_TTS START] ===
+def _v294_try_gemini_tts(*args, **kwargs):
+    """V9.1 Clean Google TTS: โค้ดชั้นเดียวสะอาด 100% (ไม่มี Wrapper ซ้อน, ไม่มี F0 Loop, ไม่มี recursion)"""
+    import base64 as _b64, os as _os, random as _rnd, re as _re, subprocess as _sp, sys as _sys
     from pathlib import Path as _Path
-    if not audio_path:
-        return 0.0
-    p = _Path(str(audio_path))
-    if not p.exists() or p.stat().st_size < 1500:
-        return 0.0
+    import requests as _req
 
-    low_stem = p.stem.lower()
-    if any(tag in low_stem for tag in ("_niwat", "_v893", "_v903", "_v904", "_paced", "_fix", "_edge")):
-        return _v893_probe_dur(str(p))
+    arg_names = ['text', 'out_path', 'style_mode']
+    am = {}
+    for _i, _v in enumerate(args):
+        if _i < len(arg_names):
+            am[arg_names[_i]] = _v
+    am.update(kwargs)
 
-    raw_txt = str(text or "").strip()
-    clean_th = _re.sub(r"[A-Za-z]{2,}", " ", raw_txt)
-    clean_th = _re.sub(r"\s{2,}", " ", clean_th).strip() or raw_txt
+    text_val = next((am[k] for k in am if any(w in k.lower() for w in ("text", "narr", "script", "line"))), "")
+    out_val = next((am[k] for k in am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
+    gender_val = next((am[k] for k in am if any(w in k.lower() for w in ("gender", "voice"))), "")
 
-    g_str = str(voice_gender or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
-    is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
+    if not text_val and len(args) >= 1 and isinstance(args[0], str):
+        text_val = args[0]
+    if not out_val and len(args) >= 2:
+        out_val = args[1]
+    if not text_val or not out_val:
+        return False
 
-    dur_now = _v893_probe_dur(str(p))
-    f0 = _v893_estimate_f0_hz(str(p)) if (is_male and clean_th) else 0.0
-    max_dur = min(13.0, max(8.5, len(clean_th) / 4.5)) if clean_th else 13.0
+    # 1) ปรับคำอ่านไทย (เช่น ทว่า -> ทะว่า, อิ่นหง -> อิ่น หง) และล้างคำสั่งอังกฤษออกให้เหลือไทยล้วน
+    spoken = str(text_val).strip()
+    if ":" in spoken:
+        _hd, _tl = spoken.split(":", 1)
+        if len(_re.findall(r"[A-Za-z]", _hd)) >= 8 and len(_re.findall(r"[\u0E00-\u0E7F]", _tl)) >= 4:
+            spoken = _tl.strip()
+    spoken = _re.sub(r"[A-Za-z]{2,}", " ", spoken)
+    try:
+        if str(_Path(__file__).resolve().parent) not in _sys.path:
+            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
+        from thai_tts_normalizer import normalize_for_tts as _norm_th
+        spoken = _norm_th(spoken, mode="ANIME")
+    except Exception:
+        pass
+    spoken = _re.sub(r"\s{2,}", " ", spoken).strip()
+    if not spoken:
+        return False
 
-    need_fallback_reason = ""
-    if is_male and f0 > 162.0:
-        need_fallback_reason = f"เสียงหญิงหลุด (F0={f0:.1f} Hz > 162 Hz)"
-    elif dur_now > max_dur:
-        need_fallback_reason = f"เสียงหลอนยาวผิดปกติ ({dur_now:.1f}s > {max_dur:.1f}s)"
+    p_out = _Path(str(out_val))
+    p_out.parent.mkdir(parents=True, exist_ok=True)
+    speed = 1.22
+    mode = "GEMINI_GOOGLE_TTS"
 
-    if need_fallback_reason and clean_th:
-        voice_id = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
-        print(f"🛡️ [V9.0.4 Safe Audio Guard] {p.name}: {need_fallback_reason} -> สลับ {voice_id} (+22%)", flush=True)
-        tmp_edge = p.with_name(p.stem + "_v904_edge.mp3")
+    g_raw = str(gender_val or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
+    is_female = any(k in g_raw for k in ("FEMALE", "หญิง", "PREMWADEE", "ACHARA", "AOEDE", "KORE"))
+    voice_name = "Aoede" if is_female else "Puck"
+
+    af_chain = (
+        "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-44dB,"
+        "areverse,"
+        "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-44dB,"
+        "areverse,"
+        f"atempo={speed:.2f},"
+        "apad=pad_dur=0.07"
+    )
+
+    def _run_gtts_google(dest_mp3: _Path) -> bool:
+        tmp_g = dest_mp3.with_name(dest_mp3.stem + "_v91_gtts.mp3")
         try:
-            rr = _sp.run(
-                [_sys.executable, "-m", "edge_tts", "--voice", voice_id, "--rate=+22%", "--pitch=-1Hz" if is_male else "+0Hz", "--text", clean_th, "--write-media", str(tmp_edge)],
-                capture_output=True, text=True, timeout=45,
+            try:
+                from gtts import gTTS as _gTTS
+            except ImportError:
+                _sp.run([_sys.executable, "-m", "pip", "install", "-q", "gTTS"], capture_output=True, timeout=45)
+                from gtts import gTTS as _gTTS
+            _gTTS(text=spoken, lang="th", slow=False).save(str(tmp_g))
+            if not tmp_g.exists() or tmp_g.stat().st_size < 1000:
+                return False
+            ff = _sp.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_g), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(dest_mp3)],
+                capture_output=True, text=True, timeout=25,
             )
-            if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
-                tmp_edge.replace(p)
+            if ff.returncode == 0 and dest_mp3.exists() and dest_mp3.stat().st_size > 1000:
+                print(f"🎙️ [V9.1 Google Translate TTS] {dest_mp3.name} (th, {speed:.2f}x) เรียบร้อย!", flush=True)
+                return True
+            tmp_g.replace(dest_mp3)
+            return True
         except Exception as _ge:
-            print(f"⚠️ [V9.0.4 Safe Audio Guard] err: {str(_ge)[:100]}", flush=True)
+            print(f"⚠️ [V9.1 gTTS] err: {str(_ge)[:90]}", flush=True)
+            return False
         finally:
-            if tmp_edge.exists():
+            if tmp_g.exists():
                 try:
-                    tmp_edge.unlink()
+                    tmp_g.unlink()
                 except Exception:
                     pass
 
-    # Dynamic Adaptive Pacing: ตัดเงียบหัว-ท้ายแน่น + เร่งสปีดอัตโนมัติให้ได้ ~16.5 cps (กระชับสไตล์รีแคป!)
-    dur_before = _v893_probe_dur(str(p))
-    txt_len = len(clean_th)
-    cps = (txt_len / dur_before) if (dur_before > 0.35 and txt_len > 0) else 12.0
-    target_cps = 16.5
-    if cps < target_cps:
-        use_tempo = min(1.38, max(1.06, target_cps / max(cps, 6.0)))
-    else:
-        use_tempo = 1.0
+    # โหมด 1: ใช้ Google Translate TTS (gTTS) ตรง 100% (ฟรี 0 คีย์ เร็วมาก)
+    if mode == "GTTS_GOOGLE_TRANSLATE":
+        return _run_gtts_google(p_out)
 
-    af_parts = [
-        "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-44dB",
-        "areverse",
-        "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-44dB",
-        "areverse",
-    ]
-    if use_tempo > 1.02:
-        af_parts.append(f"atempo={use_tempo:.2f}")
-    af_parts.append("apad=pad_dur=0.08")
-    af_chain = ",".join(af_parts)
+    # โหมด 2: ใช้ Google Gemini TTS (8 คีย์ฟรีสุ่มสลับ, gemini-2.5-flash-preview-tts, ล็อกเสียงชาย/หญิงตรง)
+    raw_keys = _os.environ.get("GEMINI_API_KEYS", "") or _os.environ.get("GEMINI_API_KEY", "")
+    keys = [k.strip() for k in _re.split(r"[\s,;]+", raw_keys) if k.strip() and not k.strip().endswith("NOXA")]
+    keys = list(dict.fromkeys(keys))
+    _rnd.shuffle(keys)
 
-    final_dur = dur_before
-    tmp_out = p.with_name(p.stem + "_v904_paced.mp3")
-    try:
-        ff = _sp.run(
-            ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_out)],
-            capture_output=True, text=True, timeout=30,
-        )
-        if ff.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1500:
-            dur_after = _v893_probe_dur(str(tmp_out))
-            if dur_before <= 0 or dur_after >= dur_before * 0.45:
-                tmp_out.replace(p)
-                final_dur = dur_after
-                if dur_before > 0 and dur_after > 0:
-                    print(f"⚡ [V9.0.4 Turbo Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f} -> {txt_len / max(dur_after, 0.1):.1f})", flush=True)
-    except Exception as _pe:
-        print(f"⚠️ [V9.0.4 Turbo Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
-    finally:
-        if tmp_out.exists():
+    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts"]
+    api_base = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    for mdl in tts_models:
+        for k_idx, api_key in enumerate(keys[:4], start=1):
+            tmp_raw = p_out.with_name(p_out.stem + "_v91_gem.raw")
             try:
-                tmp_out.unlink()
-            except Exception:
-                pass
-    return final_dur
+                resp = _req.post(
+                    f"{api_base}/{mdl}:generateContent?key={api_key}",
+                    json={
+                        "contents": [{"parts": [{"text": spoken}]}],
+                        "generationConfig": {
+                            "responseModalities": ["AUDIO"],
+                            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
+                        },
+                    },
+                    timeout=24,
+                )
+                if resp.status_code != 200:
+                    continue
+                cands = resp.json().get("candidates") or []
+                b64_data, mime = "", ""
+                for c in cands:
+                    for prt in (c.get("content") or {}).get("parts") or []:
+                        idata = prt.get("inlineData") or prt.get("inline_data") or {}
+                        if idata.get("data"):
+                            b64_data = idata["data"]
+                            mime = str(idata.get("mimeType") or idata.get("mime_type") or "").lower()
+                            break
+                    if b64_data:
+                        break
+                if not b64_data:
+                    continue
 
-_v893_orig__v294_try_gemini_tts = _v294_try_gemini_tts
-def _v294_try_gemini_tts(*args, **kwargs):
-    import inspect as _insp
-    from pathlib import Path as _Path
-    import inspect as _insp_n, sys as _sys_n
-    from pathlib import Path as _Path_n
-    if str(_Path_n(__file__).resolve().parent) not in _sys_n.path:
-        _sys_n.path.insert(0, str(_Path_n(__file__).resolve().parent))
-    try:
-        from thai_tts_normalizer import normalize_for_tts as _v897_norm_anime
-        _ba_n = _insp_n.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs)
-        _ba_n.apply_defaults()
-        _tk_n = next((k for k in _ba_n.arguments if any(w in k.lower() for w in ('text', 'narr', 'script', 'line'))), None)
-        if _tk_n and isinstance(_ba_n.arguments[_tk_n], str):
-            _ba_n.arguments[_tk_n] = _v897_norm_anime(_ba_n.arguments[_tk_n], mode='ANIME')
-            args, kwargs = _ba_n.args, _ba_n.kwargs
-    except Exception:
-        pass
-    _res = _v893_orig__v294_try_gemini_tts(*args, **kwargs)
-    try:
-        _ba = _insp.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs)
-        _ba.apply_defaults()
-        _am = _ba.arguments
-        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
-        _tx = next((_am[k] for k in _am if any(w in k.lower() for w in ("text", "narr", "script", "line"))), "")
-        _gd = next((_am[k] for k in _am if "gender" in k.lower()), "")
-        if not _ap and isinstance(_res, (str, _Path)):
-            _ap = _res
-        _new_dur = _v893_postprocess_tts_audio(_ap, str(_tx or ""), str(_gd or ""))
-        if isinstance(_res, (int, float)) and not isinstance(_res, bool) and _new_dur > 0.3:
-            return _new_dur
-    except Exception as _we:
-        print(f"⚠️ [V8.9.3 Wrapper] {str(_we)[:100]}", flush=True)
-    return _res
-# === [V8.9.3 VOICE_GUARD_AND_PACE END] ===
+                raw_bytes = _b64.b64decode(b64_data)
+                if len(raw_bytes) < 2000:
+                    continue
+                tmp_raw.write_bytes(raw_bytes)
+
+                if "l16" in mime or "pcm" in mime or not mime:
+                    sr_m = _re.search(r"rate=(\d+)", mime)
+                    sr_val = sr_m.group(1) if sr_m else "24000"
+                    cmd = ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", sr_val, "-ac", "1", "-i", str(tmp_raw), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)]
+                else:
+                    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_raw), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)]
+
+                ff = _sp.run(cmd, capture_output=True, text=True, timeout=25)
+                if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
+                    print(f"🎙️ [V9.1 Google Gemini TTS] {p_out.name} -> {mdl} ({voice_name} | {speed:.2f}x | K#{k_idx}) เรียบร้อย!", flush=True)
+                    return True
+            except Exception as _ex:
+                safe_e = _re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(_ex))[:65]
+                print(f"⚠️ [V9.1 Google Gemini TTS] {mdl} K#{k_idx}: {safe_e}", flush=True)
+            finally:
+                if tmp_raw.exists():
+                    try:
+                        tmp_raw.unlink()
+                    except Exception:
+                        pass
+
+    # ถ้าคีย์ Gemini ล่มหมด -> ตกไป Google Translate TTS (gTTS) ทันที ไม่ค้าง ไม่ลูป!
+    print(f"↪️ [V9.1 Fallback] Gemini TTS ไม่ว่าง -> สลับ Google Translate TTS (gTTS) ให้ {p_out.name}", flush=True)
+    return _run_gtts_google(p_out)
+# === [V9.1 CLEAN_GOOGLE_TTS END] ===
+
+
 
 def _v294_apply_clean_eq(audio_path):
     if str(os.getenv("AUDIO_PODCAST_EQ", "true")).lower() not in ("1", "true", "yes", "on"):
@@ -1623,9 +1385,6 @@ if "_generate_image_cf_pool" in globals():
             _ok = _v903_orig_cf_pool(*_ba.args, **_ba.kwargs)
         return _ok
 
-if "GEMINI_CHARON_25_HYBRID" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tts" in globals():
-    def _v294_try_gemini_tts(*args, **kwargs):
-        return False
 # === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD END] ===
 
 
@@ -1633,47 +1392,6 @@ if "GEMINI_CHARON_25_HYBRID" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tt
 
 
 
-# === [V9.0.4 VOICE_ENGINE_SELECT START] ===
-# บายพาส Gemini TTS (ที่อ่านช้า/เสียงแกว่ง/ติด timeout 35 วิ) -> ใช้ Edge TTS ไทยแท้สปีด +22% นิ่ง 100% และไว 50 เท่า!
-if "_v294_try_gemini_tts" in globals():
-    def _v294_try_gemini_tts(*args, **kwargs):
-        import inspect as _insp, os as _os, subprocess as _sp, sys as _sys
-        from pathlib import Path as _Path
-        try:
-            _ba = _insp.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs) if "_v893_orig__v294_try_gemini_tts" in globals() else None
-            _ap = None
-            _tx = ""
-            if _ba:
-                _ba.apply_defaults()
-                _am = _ba.arguments
-                _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
-                _tx = next((_am[k] for k in _am if any(w in k.lower() for w in ("text", "narr", "script", "line"))), "")
-            if not _ap and len(args) >= 2:
-                _tx, _ap = args[0], args[1]
-            if _ap and _tx:
-                if str(_Path(__file__).resolve().parent) not in _sys.path:
-                    _sys.path.insert(0, str(_Path(__file__).resolve().parent))
-                try:
-                    from thai_tts_normalizer import normalize_for_tts as _norm_fast
-                    _tx = _norm_fast(str(_tx), mode="ANIME")
-                except Exception:
-                    pass
-                g_str = str(_os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
-                is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
-                vid = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
-                p_out = _Path(str(_ap))
-                p_out.parent.mkdir(parents=True, exist_ok=True)
-                rr = _sp.run(
-                    [_sys.executable, "-m", "edge_tts", "--voice", vid, "--rate=+22%", "--pitch=-1Hz" if is_male else "+0Hz", "--text", str(_tx).strip(), "--write-media", str(p_out)],
-                    capture_output=True, text=True, timeout=40,
-                )
-                if rr.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1500:
-                    _v893_postprocess_tts_audio(p_out, str(_tx), g_str)
-                    return True
-        except Exception as _ef:
-            print(f"⚠️ [V9.0.4 Edge Fast] fallback: {str(_ef)[:90]}", flush=True)
-        return False
-# === [V9.0.4 VOICE_ENGINE_SELECT END] ===
 
 if __name__ == "__main__":
     try:
