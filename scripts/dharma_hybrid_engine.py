@@ -3366,7 +3366,7 @@ def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str =
     replaced = False
     if is_explicit_male and spoken_text.strip():
         f0 = _v897_dharma_est_f0(str(p))
-        if f0 > 158.0:
+        if f0 > 148.0:
             print(f"🛡️ [V8.9.7 Dharma Male Guard] เสียงหญิงหลุดใน {p.name} (F0={f0:.1f}Hz) -> สลับ NiwatNeural (+6%)!", flush=True)
             tmp_e = p.with_name(p.stem + "_v897_niwat.mp3")
             try:
@@ -3389,7 +3389,7 @@ def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str =
     af = "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-46dB,areverse,silenceremove=start_periods=1:start_silence=0.12:start_threshold=-46dB,areverse"
     if not replaced:
         af += ",atempo=1.04"
-    af += ",apad=pad_dur=0.10"
+    af += ",apad=pad_dur=0.24"
     try:
         ff = _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af, "-c:a", codec, str(tmp_p)], capture_output=True, text=True, timeout=30)
         if ff.returncode == 0 and tmp_p.exists() and tmp_p.stat().st_size > 1500:

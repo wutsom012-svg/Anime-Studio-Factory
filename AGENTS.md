@@ -42,3 +42,5 @@
 - [2026-12-19] **V8.9.7 Pure-Thai TTS Guard:** ห้ามส่งคำสั่งภาษาอังกฤษ (`Speak strictly...`) ปนใน `contents` ของ `gemini-3.8-flash-tts` (รุ่น 3.8 อ่านคำสั่งออกเสียง!) ดักตัดเหลือบทไทยล้วน 100% + กันคลิปเสียงยาวผิดปกติเกิน 9.5 วิ
 
 - [2026-12-19] **V9.0 Hybrid Nano Banana + Dharma Pure-Thai TTS Sync:** แยกคีย์จ่ายเงิน `GEMINI_IMAGE_PAID_KEY` เฉพาะซีนตัวละครใน `assets/chars/` (Hard Cap Anime=10/Dharma=8 ภาพ ~10-15฿/ตอน, ซีนวิวใช้ CF FLUX $0) + ซิงก์ Pure-Thai TTS Guard & Over-Length Guard ให้ฝั่ง Dharma Studio ครบ 100%
+
+- [2026-12-19] **V9.0.2 Free-by-Default & Opt-In Checkboxes (Anime + Dharma Sync):** ล็อกค่าเริ่มต้นทุก Workflow และ `cron` เป็นฟรี 0 บาท (`FREE_FLUX_ONLY`) + ปิดเสียงเปลี่ยนฉากกระแทกเป็นค่าเริ่มต้น (`enable_transition_sfx: false`), เพิ่มช่องติ๊ก Checkbox ใน Actions เพื่อเปิด Nano Banana / SFX เฉพาะตอนต้องการ, กด Male Guard <= 148 Hz และเพิ่มหางเสียง 0.24s กันตัดคำท้าย

@@ -487,5 +487,20 @@ def main():
     shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+
+# === [V9.0.2 SFX_OPT_IN START] ===
+import os as _v902_os
+def _v902_sfx_enabled() -> bool:
+    return _v902_os.environ.get("ENABLE_TRANSITION_SFX", "false").strip().lower() in ("true", "1", "yes", "on")
+
+
+_v902_orig_build_sfx_track = build_sfx_track
+def build_sfx_track(*args, **kwargs):
+    if not _v902_sfx_enabled():
+        return None
+    return _v902_orig_build_sfx_track(*args, **kwargs)
+
+# === [V9.0.2 SFX_OPT_IN END] ===
+
 if __name__ == "__main__":
     main()

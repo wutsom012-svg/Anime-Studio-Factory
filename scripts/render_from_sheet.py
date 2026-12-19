@@ -1212,7 +1212,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                             best_pcm, best_f0 = pcm_bytes, f0
 
                         wrong_gender = (
-                            (expect_gender == "MALE" and f0 > 158.0)
+                            (expect_gender == "MALE" and f0 > 148.0)
                             or (expect_gender == "FEMALE" and 0.0 < f0 < 162.0)
                         )
                         if wrong_gender and gender_retries < max_gender_retries:
@@ -1251,7 +1251,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
     return False
 
 # === [V8.9.3 VOICE_GUARD_AND_PACE START] ===
-_V893_MALE_F0_MAX_HZ = 158.0
+_V893_MALE_F0_MAX_HZ = 148.0
 _V893_TARGET_TEMPO = 1.08
 
 def _v893_estimate_f0_hz(audio_path: str) -> float:
@@ -1385,7 +1385,7 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
     ]
     if use_tempo > 1.01:
         af_parts.append(f"atempo={use_tempo:.2f}")
-    af_parts.append("apad=pad_dur=0.08")
+    af_parts.append("apad=pad_dur=0.24")
     af_chain = ",".join(af_parts)
 
     final_dur = dur_before

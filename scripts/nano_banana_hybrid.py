@@ -43,10 +43,16 @@ def get_budget_cap(studio: str = "anime") -> int:
 
 
 def is_hybrid_enabled() -> bool:
-    mode = os.environ.get("IMAGE_ENGINE", "HYBRID_NANO_BANANA").strip().upper()
-    if mode in ("FREE_FLUX_ONLY", "FLUX_ONLY", "FREE", "OFF", "FALSE", "0"):
+    # V9.0.2 Strict Free-by-Default: ปิดจ่ายเงินเป็นค่าเริ่มต้นเสมอ (รวมถึง cron) จะเปิดเฉพาะเมื่อติ๊ก checkbox เท่านั้น
+    tick = os.environ.get("USE_PAID_NANO_BANANA", "").strip().lower()
+    if tick in ("true", "1", "yes", "on"):
+        return bool(get_paid_image_key())
+    if tick in ("false", "0", "no", "off"):
         return False
-    return bool(get_paid_image_key())
+    mode = os.environ.get("IMAGE_ENGINE", "FREE_FLUX_ONLY").strip().upper()
+    if mode in ("HYBRID_NANO_BANANA", "NANO_BANANA", "PAID"):
+        return bool(get_paid_image_key())
+    return False
 
 
 def load_char_manifest(studio: str = "anime") -> list:

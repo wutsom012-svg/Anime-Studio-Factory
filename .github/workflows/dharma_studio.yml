@@ -5,14 +5,16 @@ env:
 on:
   workflow_dispatch:
     inputs:
-      image_engine:
-        description: '🍌 โหมดสร้างภาพ (HYBRID ล็อกหน้า ~10฿/ตอน | FREE_FLUX_ONLY 0฿)'
+      use_paid_nano_banana:
+        description: '🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)'
         required: false
-        default: 'HYBRID_NANO_BANANA'
-        type: choice
-        options:
-          - HYBRID_NANO_BANANA
-          - FREE_FLUX_ONLY
+        default: false
+        type: boolean
+      enable_transition_sfx:
+        description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
+        required: false
+        default: false
+        type: boolean
       script_source:
         description: 1. แหล่งที่มาของบท (SHEET = ดึงจากชีตพร้อมหลักธรรม | RANDOM = สุ่มใหม่)
         required: true
@@ -63,7 +65,9 @@ jobs:
       DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
-      IMAGE_ENGINE: ${{ github.event.inputs.image_engine || 'HYBRID_NANO_BANANA' }}
+      USE_PAID_NANO_BANANA: ${{ github.event.inputs.use_paid_nano_banana || 'false' }}
+      IMAGE_ENGINE: ${{ github.event.inputs.use_paid_nano_banana == 'true' && 'HYBRID_NANO_BANANA' || 'FREE_FLUX_ONLY' }}
+      ENABLE_TRANSITION_SFX: ${{ github.event.inputs.enable_transition_sfx || 'false' }}
       MAX_PAID_IMAGES_PER_RUN: '8'
       NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
       GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
