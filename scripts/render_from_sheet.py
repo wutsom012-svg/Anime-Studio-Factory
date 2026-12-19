@@ -970,6 +970,197 @@ def _v294_resolve_voice_cfg(default_voice=None):
         return "EDGE", "th-TH-PremwadeeNeural", "+4%", "+0Hz", "โทนเล่านิทานสดใส (Premwadee +4%, 0Hz)"
     return "EDGE", base_voice, "+6%", "+0Hz", f"โทนปกติ ({base_voice} +6%)"
 
+# === [V8.9.2 VOICE_GUARD_AND_PACE START] ===
+_V892_MALE_F0_MAX_HZ = 158.0
+_V892_TARGET_TEMPO = 1.08
+
+def _v892_estimate_f0_hz(audio_path: str) -> float:
+    import array, math, subprocess
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+            capture_output=True,
+            timeout=20,
+        )
+        if proc.returncode != 0 or len(proc.stdout) < 4000:
+            return 0.0
+        pcm = array.array("h")
+        pcm.frombytes(proc.stdout)
+        n = len(pcm)
+        if n < 2000:
+            return 0.0
+        sr = 8000
+        frame_len = 320   # 40ms
+        hop = 160         # 20ms
+        min_lag = 25      # 320 Hz
+        max_lag = 114     # 70 Hz
+        try:
+            import numpy as _np
+            arr = _np.asarray(pcm, dtype=_np.float32) / 32768.0
+            rms_all = float(_np.sqrt(_np.mean(arr * arr)) + 1e-9)
+            f0s = []
+            for st in range(0, n - frame_len, hop):
+                fr = arr[st : st + frame_len]
+                if float(_np.sqrt(_np.mean(fr * fr))) < rms_all * 0.35:
+                    continue
+                fr = fr - _np.mean(fr)
+                corr = _np.correlate(fr, fr, mode="full")[frame_len - 1 :]
+                if corr[0] <= 1e-9:
+                    continue
+                corr = corr / corr[0]
+                seg = corr[min_lag : max_lag + 1]
+                pk = int(_np.argmax(seg))
+                if float(seg[pk]) >= 0.45:
+                    f0s.append(sr / (min_lag + pk))
+            return float(_np.median(f0s)) if f0s else 0.0
+        except Exception:
+            rms_all = math.sqrt(sum(x * x for x in pcm) / n) + 1e-9
+            f0s = []
+            for st in range(0, n - frame_len, hop * 2):
+                fr = pcm[st : st + frame_len]
+                rms = math.sqrt(sum(x * x for x in fr) / frame_len)
+                if rms < rms_all * 0.38:
+                    continue
+                mean_v = sum(fr) / frame_len
+                nf = [x - mean_v for x in fr]
+                e0 = sum(x * x for x in nf)
+                if e0 <= 1e-6:
+                    continue
+                best_r, best_lag = 0.0, 0
+                for lag in range(min_lag, max_lag + 1):
+                    s = sum(nf[i] * nf[i + lag] for i in range(frame_len - lag))
+                    r_val = s / e0
+                    if r_val > best_r:
+                        best_r, best_lag = r_val, lag
+                if best_r >= 0.45 and best_lag > 0:
+                    f0s.append(sr / best_lag)
+            if not f0s:
+                return 0.0
+            f0s.sort()
+            return float(f0s[len(f0s) // 2])
+    except Exception:
+        return 0.0
+
+
+def _v892_probe_dur(audio_path: str) -> float:
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else 0.0
+    except Exception:
+        return 0.0
+
+
+def _v892_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = "") -> float:
+    import os as _os, subprocess as _sp, sys as _sys
+    from pathlib import Path as _Path
+    if not audio_path:
+        return 0.0
+    p = _Path(str(audio_path))
+    if not p.exists() or p.stat().st_size < 1500:
+        return 0.0
+
+    g_str = str(voice_gender or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
+    is_male = ("FEMALE" not in g_str and "หญิง" not in g_str)
+    replaced_with_niwat = False
+
+    # 1) Strict Male Gender Guard: ถ้า F0 > 158 Hz (เสียงหญิงหลุดจาก Gemini TTS) -> สลับ NiwatNeural (+10%) ทันที
+    if is_male and str(text or "").strip():
+        f0 = _v892_estimate_f0_hz(str(p))
+        if f0 > _V892_MALE_F0_MAX_HZ:
+            print(f"🛡️ [V8.9.2 Gender Guard] ตรวจพบเสียงหญิงหลุดใน {p.name} (F0={f0:.1f} Hz > {_V892_MALE_F0_MAX_HZ:.0f} Hz) -> สลับเป็นชายแท้ NiwatNeural (+10%) ทันที!", flush=True)
+            tmp_edge = p.with_name(p.stem + "_v892_niwat.mp3")
+            try:
+                clean_txt = str(text).strip()
+                cmd = [
+                    _sys.executable, "-m", "edge_tts",
+                    "--voice", "th-TH-NiwatNeural",
+                    "--rate=+10%",
+                    "--pitch=-2Hz",
+                    "--text", clean_txt,
+                    "--write-media", str(tmp_edge),
+                ]
+                rr = _sp.run(cmd, capture_output=True, text=True, timeout=45)
+                if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
+                    tmp_edge.replace(p)
+                    replaced_with_niwat = True
+                else:
+                    print(f"⚠️ [V8.9.2 Gender Guard] edge_tts fallback ไม่สำเร็จ: {rr.stderr[:100]}", flush=True)
+            except Exception as _ge:
+                print(f"⚠️ [V8.9.2 Gender Guard] fallback error: {str(_ge)[:100]}", flush=True)
+            finally:
+                if tmp_edge.exists():
+                    try:
+                        tmp_edge.unlink()
+                    except Exception:
+                        pass
+
+    # 2) Safe Edge-Silence Trim + Fast Pacing (1.08x เฉพาะเมื่อเสียงยังช้า ไม่เบิ้ลสปีด Niwat และไม่ตัดพยางค์ไทย)
+    dur_before = _v892_probe_dur(str(p))
+    txt_len = len(str(text or "").strip())
+    cps = (txt_len / dur_before) if (dur_before > 0.4 and txt_len > 0) else 10.0
+    use_tempo = 1.0 if (replaced_with_niwat or cps >= 14.5) else _V892_TARGET_TEMPO
+
+    af_parts = [
+        "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-46dB",
+        "areverse",
+        "silenceremove=start_periods=1:start_silence=0.12:start_threshold=-46dB",
+        "areverse",
+    ]
+    if use_tempo > 1.01:
+        af_parts.append(f"atempo={use_tempo:.2f}")
+    af_parts.append("apad=pad_dur=0.08")
+    af_chain = ",".join(af_parts)
+
+    final_dur = dur_before
+    tmp_out = p.with_name(p.stem + "_v892_paced.mp3")
+    try:
+        ff = _sp.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(tmp_out)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if ff.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1500:
+            dur_after = _v892_probe_dur(str(tmp_out))
+            if dur_before <= 0 or dur_after >= dur_before * 0.55:
+                tmp_out.replace(p)
+                final_dur = dur_after
+                if dur_before > 0 and dur_after > 0:
+                    print(f"⚡ [V8.9.2 Pace] {p.name}: {dur_before:.2f}s -> {dur_after:.2f}s (tempo={use_tempo:.2f}x | cps={cps:.1f})", flush=True)
+    except Exception as _pe:
+        print(f"⚠️ [V8.9.2 Pace] skip {p.name}: {str(_pe)[:90]}", flush=True)
+    finally:
+        if tmp_out.exists():
+            try:
+                tmp_out.unlink()
+            except Exception:
+                pass
+    return final_dur
+
+_v892_orig__v294_resolve_voice_cfg = _v294_resolve_voice_cfg
+def _v294_resolve_voice_cfg(*args, **kwargs):
+    import inspect as _insp
+    from pathlib import Path as _Path
+    _res = _v892_orig__v294_resolve_voice_cfg(*args, **kwargs)
+    try:
+        _ba = _insp.signature(_v892_orig__v294_resolve_voice_cfg).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
+        _tx = next((_am[k] for k in _am if any(w in k.lower() for w in ("text", "narr", "script", "line", "prompt"))), "")
+        _gd = next((_am[k] for k in _am if "gender" in k.lower()), "")
+        if not _ap and isinstance(_res, (str, _Path)):
+            _ap = _res
+        _new_dur = _v892_postprocess_tts_audio(_ap, str(_tx or ""), str(_gd or ""))
+        if isinstance(_res, (int, float)) and not isinstance(_res, bool) and _new_dur > 0.3:
+            return _new_dur
+    except Exception as _we:
+        print(f"⚠️ [V8.9.2 Wrapper] {str(_we)[:100]}", flush=True)
+    return _res
+# === [V8.9.2 VOICE_GUARD_AND_PACE END] ===
+
 def _v295_estimate_median_f0_hz(pcm_bytes, sr=24000):
     import math as _math
     import struct as _struct
@@ -1126,7 +1317,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
                             best_pcm, best_f0 = pcm_bytes, f0
 
                         wrong_gender = (
-                            (expect_gender == "MALE" and f0 > 180.0)
+                            (expect_gender == "MALE" and f0 > 158.0)
                             or (expect_gender == "FEMALE" and 0.0 < f0 < 162.0)
                         )
                         if wrong_gender and gender_retries < max_gender_retries:
