@@ -1066,7 +1066,7 @@ def _v294_try_gemini_tts(text, out_path, style_mode):
 
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
-    mdl = "gemini-2.5-flash-preview-tts"
+    mdl = "gemini-3.8-flash-tts"
     timeout_hits = 0
     max_timeout_hits = max(4, len(keys))
     gender_retries = 0

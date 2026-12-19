@@ -169,13 +169,13 @@ def _format_relevant_characters(characters: list, recap_summary: str = "", prev_
 
 
 def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None:
-    # V8.9: ถ้าทุกโมเดลเจอ HTTP 503 ช่วงพีค -> พัก 18 วิแล้วลองใหม่ด้วย gemini-2.5-flash-lite + 2.5-flash
+    # V8.9: ถ้าทุกโมเดลเจอ HTTP 503 ช่วงพีค -> พัก 18 วิแล้วลองใหม่ด้วย gemini-3.1-flash-lite + 2.5-flash
     import time as _time
     if not keys:
         return None
     print("⏳ [V8.9 503-Rescue] เซิร์ฟเวอร์ Google หนาแน่น -> พัก 18 วิแล้วลองใหม่ด้วยสายเบา (2.5-flash-lite)...", flush=True)
     _time.sleep(18)
-    for mdl in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"):
+    for mdl in ("gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"):
         for idx, key in enumerate(keys[:4], start=1):
             try:
                 print(f"🔁 [503-Rescue] ลอง {mdl} key #{idx}/{len(keys)}...", flush=True)
@@ -185,7 +185,7 @@ def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                     },
-                    timeout=95,
+                    timeout=55,
                 )
                 if r.status_code == 200:
                     raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -219,19 +219,25 @@ def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
         return ""
 
 
-def _get_time_aware_models(primary_heavy: str = "gemini-4-hydrogen", for_judge: bool = False) -> list:
+def _get_time_aware_models(primary_heavy: str = "gemini-4-helium", for_judge: bool = False) -> list:
     from datetime import datetime, timezone, timedelta
     now_th = datetime.now(timezone(timedelta(hours=7)))
     hour_th = now_th.hour
-    heavy = str(primary_heavy or "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    # ใช้ผลยิงจริงคีย์ฟรี: 4-helium / 3.8-flash / 2.5-flash (0.6s) / 3.1-flash-lite (0.4s)
+    # ตัด gemini-3.1-flash-lite (404) และ 4-neon/4-carbon (429 Paid-only) ออกถาวร
+    heavy_in = str(primary_heavy or "gemini-4-helium").strip()
+    if heavy_in in ("gemini-4-argon", "gemini-4-neon", "gemini-4-carbon", "gemini-2.5-pro", "gemini-3.1-flash-lite"):
+        heavy_in = "gemini-4-helium"
     is_morning_offpeak = (5 <= hour_th < 18)
     tag = "Judge" if for_judge else "Pass 1"
     if is_morning_offpeak:
-        order = list(dict.fromkeys([heavy, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"]))
-        print(f"🌅 [V8.9.1 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเช้า-บ่ายโล่ง) -> ดัน {heavy} ขึ้นอันดับ 1 (สำรอง 2.5-flash)", flush=True)
+        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite", heavy_in]))
+        if for_judge:
+            order = list(dict.fromkeys(["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"]))
+        print(f"🌅 [V8.9.4 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเช้า-บ่าย) -> คิวโมเดล: {' -> '.join(order)}", flush=True)
     else:
-        order = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", heavy]))
-        print(f"🌙 [V8.9.1 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเย็น-ดึกคนแน่น) -> ใช้ gemini-2.5-flash อันดับ 1 (กัน 503)", flush=True)
+        order = list(dict.fromkeys(["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]))
+        print(f"🌙 [V8.9.4 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเย็น-ดึก) -> คิวสายไว 200 OK: {' -> '.join(order)}", flush=True)
     return order
 
 
@@ -273,7 +279,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
                             "contents": [{"parts": [{"text": polish_prompt}]}],
                             "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                         },
-                        timeout=95,
+                        timeout=55,
                     )
                     if r.status_code == 200:
                         raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]

@@ -32,3 +32,5 @@
 - [2026-12-19] **V8.9 Full Repo Fix:** ขยายตัวละครเป็น 20 คนพร้อมคัดตามชื่อที่โผล่ในตอน + รองรับ `visual_anchor` + เพิ่ม Story Memory ย้อนหลัง 4 ตอน + เพิ่ม `gemini-2.5-flash-lite` & 503 Rescue + ย้าย `cron` หนี 20:00 น. + แกะ Prompt แท้จาก ViMax/ai-film-skills + รองรับ Local BGM Pool ใน `assets/bgm/`
 
 - [2026-12-19] **V8.9.2 Voice Gender Guard & Fast-Pace:** ล็อกเพดานเสียงชาย F0 <= 158 Hz (ถ้า Gemini TTS หลุดเสียงหญิงสลับ NiwatNeural +10% ทันที) + ตัดเงียบหัวท้ายอย่างปลอดภัย (-46dB, เหลือหาง 120ms กันตัดพยางค์ไทย) + เร่งจังหวะ 1.08x
+
+- [2026-12-19] **V8.9.4 Real-API Model & 3.8 TTS Upgrade:** ปลด `gemini-2.5-flash-lite` (404) แทนด้วย `gemini-3.1-flash-lite` (200 OK 0.4s) + ช่วงเช้าใช้ `gemini-4-helium -> gemini-3.8-flash -> gemini-2.5-flash` + อัปเกรดเสียงพากย์ฟรีเป็น `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts`
