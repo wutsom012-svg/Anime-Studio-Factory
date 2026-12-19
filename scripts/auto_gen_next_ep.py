@@ -81,6 +81,19 @@ def _build_prev_episode_context(episodes: list, recaps: list, target_num: int) -
         return "(ตอนที่ 1 — เริ่มต้นเรื่องใหม่)"
     prev_n = target_num - 1
     parts = []
+
+    # 0) Story So Far: สรุปเหตุการณ์ย้อนหลัง 3-4 ตอนก่อนหน้า (EP.N-4 .. EP.N-2) เพื่อไม่ให้ลืมปมเก่า
+    earlier_lines = []
+    for idx, r in enumerate(recaps or [], start=1):
+        rn = extract_num(r.get("chapter_title")) or idx
+        if max(1, target_num - 4) <= rn < prev_n:
+            s_txt = re.sub(r"\s+", " ", str(r.get("summary") or "")).strip()
+            if s_txt:
+                earlier_lines.append(f"  • EP.{rn}: {s_txt[:160]}")
+    if earlier_lines:
+        parts.append("- ภาพรวมเหตุการณ์ก่อนหน้า (Story So Far — จำปมสำคัญไว้ห้ามขัดแย้ง):\n" + "\n".join(earlier_lines[-3:]))
+
+    # 1) เหตุการณ์เต็มของตอนที่แล้ว (EP.N-1) จากแท็บ video_series
     for ep in reversed(episodes or []):
         ep_str = str(ep.get("ep_number", "")).strip().upper()
         if ep_str.startswith("CLIP"):
@@ -113,6 +126,8 @@ def _build_prev_episode_context(episodes: list, recaps: list, target_num: int) -
                 if vs:
                     parts.append("- บทท้ายตอนก่อนหน้า:\n  " + "\n  ".join(vs[-3:]))
             break
+
+    # 2) เรื่องย่อตอนก่อนหน้า (EP.N-1)
     for idx, r in enumerate(recaps or [], start=1):
         if (extract_num(r.get("chapter_title")) or idx) == prev_n:
             prev_sum = str(r.get("summary") or "").strip()
@@ -120,6 +135,71 @@ def _build_prev_episode_context(episodes: list, recaps: list, target_num: int) -
                 parts.append(f"- สรุปเนื้อเรื่องย่อตอนก่อนหน้า ({r.get('chapter_title', f'EP.{prev_n}')}): {prev_sum[:500]}")
             break
     return "\n".join(parts) if parts else f"(ต่อจากตอนที่ {prev_n})"
+
+
+def _format_relevant_characters(characters: list, recap_summary: str = "", prev_ctx: str = "", max_chars: int = 20) -> str:
+    # V8.9: ไม่ตัดทิ้งแค่ 8 คน! คัดตัวละครที่ชื่อโผล่ในตอนปัจจุบัน/ตอนก่อนหน้าขึ้นมาก่อน + รองรับคอลัมน์ visual_anchor
+    if not characters:
+        return "- ตามเนื้อเรื่องย่อ"
+    haystack = f"{recap_summary or ''} {prev_ctx or ''}"
+    featured, others = [], []
+    for c in characters:
+        if not isinstance(c, dict):
+            continue
+        nm = str(c.get("name") or "").strip()
+        if not nm:
+            continue
+        if nm in haystack:
+            featured.append(c)
+        else:
+            others.append(c)
+    picked = (featured + others)[:max_chars]
+    lines = []
+    for c in picked:
+        nm = str(c.get("name") or "").strip()
+        gd = str(c.get("gender") or "-").strip()
+        rl = str(c.get("role") or "-").strip()
+        tr = str(c.get("traits") or "-").strip()
+        va = str(c.get("visual_anchor") or c.get("appearance") or c.get("visual_prompt") or "").strip()
+        line = f"- {nm} (เพศ: {gd}, บทบาท: {rl}): {tr}"
+        if va:
+            line += f" | [LOCK VISUAL EN: {va}]"
+        lines.append(line)
+    return "\n".join(lines) if lines else "- ตามเนื้อเรื่องย่อ"
+
+
+def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None:
+    # V8.9: ถ้าทุกโมเดลเจอ HTTP 503 ช่วงพีค -> พัก 18 วิแล้วลองใหม่ด้วย gemini-2.5-flash-lite + 2.5-flash
+    import time as _time
+    if not keys:
+        return None
+    print("⏳ [V8.9 503-Rescue] เซิร์ฟเวอร์ Google หนาแน่น -> พัก 18 วิแล้วลองใหม่ด้วยสายเบา (2.5-flash-lite)...", flush=True)
+    _time.sleep(18)
+    for mdl in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"):
+        for idx, key in enumerate(keys[:4], start=1):
+            try:
+                print(f"🔁 [503-Rescue] ลอง {mdl} key #{idx}/{len(keys)}...", flush=True)
+                r = requests.post(
+                    f"{api_base}/{mdl}:generateContent?key={key}",
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
+                    },
+                    timeout=65,
+                )
+                if r.status_code == 200:
+                    raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    obj = json.loads(clean_json_text(raw))
+                    if isinstance(obj, dict) and (obj.get("scenes") or []):
+                        print(f"✅ [503-Rescue สำเร็จด้วย {mdl} key #{idx}] {len(obj['scenes'])} ซีน!", flush=True)
+                        return obj
+                elif r.status_code in (429, 503):
+                    print(f"⚠️ [503-Rescue] {mdl} key #{idx} HTTP {r.status_code}", flush=True)
+                    _time.sleep(3)
+            except Exception as ex:
+                safe_ex = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
+                print(f"⚠️ [503-Rescue] {mdl} key #{idx}: {safe_ex[:90]}", flush=True)
+    return None
 
 
 def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
@@ -167,7 +247,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดเสร็จแล้วเท่านั้น:"
         )
         print("🎬 [Anime Pass 2: Fast-Cut Micro-Beat + Serial Judge] กำลังซอยประโยคเป็น 14-16 ซีน + ตัดคำบรรยายชุดออกจากเสียงพากย์...", flush=True)
-        for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
+        for mdl in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"):
             for idx, key in enumerate(keys, start=1):
                 try:
                     url = f"{api_base}/{mdl}:generateContent?key={key}"
@@ -324,7 +404,7 @@ def main():
         print(f"🔗 Previous Episode Context: {len(prev_ep_context)} chars", flush=True)
         chars_txt = "\n".join(
             f"- {c.get('name', '')} ({c.get('gender', '-')}, {c.get('role', '-')}): {c.get('traits', '-')}"
-            for c in chars[:8]
+            for c in chars[:20]
         )
 
         prompt = f"""# ROLE: Elite Anime/Manhwa Recap Director (Viral Shorts/Reels Storytelling)
@@ -379,7 +459,7 @@ def main():
 }}"""
 
     # ยิงแค่ 3 โมเดลหลัก (คลีนๆ) + ประกอบ URL แบบแยกคำกันบั๊ก Markdown 100%
-    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
+    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", MODEL_NAME]))
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
     req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65
@@ -428,6 +508,8 @@ def main():
         if result_json:
             break
 
+    if not result_json:
+        result_json = _v89_retry_503_rescue(prompt, keys, api_base)
     assert result_json, "❌ All Gemini API keys failed to generate storyboard"
     result_json = _v85_polish_anime_storyboard(result_json, keys, api_base)
 

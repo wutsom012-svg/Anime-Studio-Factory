@@ -178,8 +178,31 @@ def load_3stage_vendor_packs(mode_key: str = "") -> tuple[str, str, str]:
     return stage1_pack, stage2_pack, stage3_pack
 
 
-def load_serial_continuity_vendor_pack(max_chars: int = 4800) -> str:
+def _extract_python_prompt_strings(py_path: Path, max_chars: int = 1000) -> str:
+    # แกะเฉพาะสตริง Prompt ตัวจริงออกจากไฟล์ .py ด้วย AST (ตัด import และโค้ดทิ้ง 100%)
+    import ast as _ast
+    try:
+        raw = py_path.read_text(encoding="utf-8", errors="ignore")
+        tree = _ast.parse(raw)
+    except Exception:
+        return ""
+    found = []
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.Constant) and isinstance(node.value, str):
+            val = node.value.strip()
+            if len(val) >= 120 and any(k in val.lower() for k in ("role", "task", "scene", "story", "script", "character", "shot", "novel", "continu", "prompt", "output", "you are", "narrative")):
+                if val not in found:
+                    found.append(val)
+    found.sort(key=len, reverse=True)
+    out = "\n\n".join(found[:2]).strip()
+    return out[:max_chars]
+
+
+def load_serial_continuity_vendor_pack(max_chars: int = 5200) -> str:
+    # V8.9: ดึงกฎความต่อเนื่องตอนต่อตอนตัวจริง (Verbatim Prompt เท่านั้น ไม่ติด import/sci-fi)
     blocks = []
+
+    # 1) หัวข้อ Continuity Interface ตัวจริงใน ai-storyboard-director-v5.2
     sb_cont = extract_md_sections(
         "ai-storyboard-director-v5.2/ai-storyboard-director5.2/ai-storyboard-director5.2-精编单文件.md",
         ("## 三、", "## 四、", "## 剧本切分总账", "## 人物档案锚"),
@@ -188,49 +211,62 @@ def load_serial_continuity_vendor_pack(max_chars: int = 4800) -> str:
     if sb_cont:
         blocks.append(sb_cont)
 
+    # 2) vendor/ViMax: ดึง camera-continuity/SKILL.md + แกะเฉพาะสตริง Prompt จริงใน agents/ และ agent_runtime/
     vmax_dir = VENDOR_ROOT / "ViMax"
     if vmax_dir.exists():
-        v_cands = sorted(
-            [
-                p for p in vmax_dir.rglob("*")
-                if p.is_file()
-                and p.suffix.lower() in (".md", ".txt", ".yaml", ".yml", ".py")
-                and p.stat().st_size > 200
-                and any(k in str(p.relative_to(vmax_dir)).lower() for k in ("novel", "screenwriter", "script", "storyboard", "character", "prompt"))
-            ],
-            key=lambda p: (
-                0 if any(k in p.name.lower() for k in ("novel", "screenwriter", "script_writer", "storyboard")) else 1,
-                0 if p.suffix.lower() in (".md", ".txt", ".yaml") else 1,
-                len(str(p)),
-            ),
-        )
-        v_used = 0
-        for fp in v_cands:
-            if v_used >= 1600:
-                break
-            raw = fp.read_text(encoding="utf-8", errors="ignore").strip()
-            if not raw:
-                continue
-            rel = str(fp.relative_to(VENDOR_ROOT))
-            take = min(900, 1600 - v_used)
-            blocks.append(f"=== [VERBATIM VIMAX: vendor/{rel}] ===\n{raw[:take]}")
-            v_used += take
+        cam_skill = vmax_dir / "agent_runtime/bundled_skills/camera-continuity/SKILL.md"
+        if cam_skill.exists() and cam_skill.stat().st_size > 100:
+            txt = cam_skill.read_text(encoding="utf-8", errors="ignore").strip()
+            blocks.append(f"=== [VERBATIM VIMAX: vendor/ViMax/agent_runtime/bundled_skills/camera-continuity/SKILL.md] ===\n{txt[:900]}")
 
+        py_targets = [
+            vmax_dir / "agents/screenwriter.py",
+            vmax_dir / "agents/novel_compressor.py",
+            vmax_dir / "agents/storyboard_artist.py",
+            vmax_dir / "agents/character_extractor.py",
+            vmax_dir / "agent_runtime/prompts.py",
+        ]
+        agents_sub = vmax_dir / "agents"
+        if agents_sub.exists():
+            for p in sorted(agents_sub.glob("*.py")):
+                if p not in py_targets:
+                    py_targets.append(p)
+
+        v_used = 0
+        for fp in py_targets:
+            if v_used >= 1650 or not fp.exists():
+                continue
+            prompt_only = _extract_python_prompt_strings(fp, max_chars=min(900, 1650 - v_used))
+            if prompt_only:
+                rel = str(fp.relative_to(VENDOR_ROOT))
+                blocks.append(f"=== [VERBATIM VIMAX PROMPT: vendor/{rel}] ===\n{prompt_only}")
+                v_used += len(prompt_only)
+
+    # 3) vendor/ai-film-skills: หลีกเลี่ยง hard-sci-fi/maintenance/research เลือกสาย narrative/storyboard/character/continuity ตัวจริง
     afs_dir = VENDOR_ROOT / "ai-film-skills"
     if afs_dir.exists():
-        a_cands = sorted(
-            [
-                p for p in afs_dir.rglob("*.md")
-                if p.is_file()
-                and p.stat().st_size > 250
-                and p.name.lower() != "readme.md"
-                and any(k in str(p.relative_to(afs_dir)).lower() for k in ("script", "story", "continu", "character", "series", "episode", "bible", "skill"))
-            ],
-            key=lambda p: (
-                0 if any(k in str(p.relative_to(afs_dir)).lower() for k in ("continu", "series", "episode", "bible", "script")) else 1,
-                len(str(p)),
-            ),
-        )
+        all_mds = [
+            p for p in afs_dir.rglob("*.md")
+            if p.is_file()
+            and p.stat().st_size > 300
+            and p.name.lower() not in ("readme.md", "changelog.md")
+            and "hard-sci-fi" not in str(p).lower()
+            and "sci-fi" not in str(p).lower()
+            and "maintenance" not in str(p).lower()
+            and "frozen-packages" not in str(p).lower()
+            and "research" not in str(p).lower()
+        ]
+        def _afs_rank(p: Path):
+            rel_l = str(p.relative_to(afs_dir)).lower()
+            is_exp = 1 if "experimental" in rel_l else 0
+            kw_score = 0
+            for kw in ("continu", "story", "script", "character", "series", "episode", "bible", "director", "storyboard"):
+                if kw in rel_l:
+                    kw_score -= 1
+            is_skill = 0 if p.name.upper() == "SKILL.MD" else 1
+            return (is_exp, kw_score, is_skill, len(rel_l))
+
+        a_cands = sorted(all_mds, key=_afs_rank)
         a_used = 0
         for fp in a_cands:
             if a_used >= 1800:
@@ -245,5 +281,5 @@ def load_serial_continuity_vendor_pack(max_chars: int = 4800) -> str:
 
     out = "\n\n".join(b for b in blocks if b).strip()[:max_chars]
     if out:
-        print(f"🔗 [V8.7 Continuity Vendor Pull] โหลดกฎต่อตอน Verbatim {len(out):,} chars ({len(blocks)} blocks)", flush=True)
+        print(f"🔗 [V8.9 Continuity Vendor Pull] โหลด Prompt แท้ Verbatim {len(out):,} chars ({len(blocks)} blocks)", flush=True)
     return out

@@ -86,6 +86,27 @@ def detect_theme(mode_str: str, sample_text: str) -> str:
 
 
 def try_generate_lyria_bgm(theme: str, out_wav: Path, tmp_dir: Path) -> bool:
+    # [V8.9 LOCAL_BGM_POOL] เช็กเพลงฟรีใน assets/bgm/ ก่อนยิง Lyria (0 API Call!)
+    try:
+        import random as _rnd, subprocess as _sp
+        _bgm_root = Path(__file__).resolve().parent.parent / 'assets' / 'bgm'
+        _tone_u = ('').upper()
+        _sub = _bgm_root / ('dharma' if ('DHARMA' in _tone_u or 'CALM' in _tone_u) else 'anime')
+        _pool = []
+        for _d in (_sub, _bgm_root):
+            if _d.exists():
+                _pool.extend([p for p in _d.iterdir() if p.is_file() and p.suffix.lower() in ('.mp3', '.wav', '.m4a', '.ogg') and p.stat().st_size > 10000])
+        if _pool:
+            _pick = _rnd.choice(_pool)
+            _target_dur = max(10.0, 60.0)
+            _p_out = Path(out_wav)
+            _codec = 'pcm_s16le' if _p_out.suffix.lower() == '.wav' else 'libmp3lame'
+            _ff = _sp.run(['ffmpeg', '-y', '-v', 'error', '-stream_loop', '-1', '-i', str(_pick), '-t', f'{_target_dur:.2f}', '-af', f'afade=t=in:st=0:d=1.2,afade=t=out:st={max(1.0, _target_dur - 2.0):.2f}:d=2.0', '-c:a', _codec, str(_p_out)], capture_output=True, text=True)
+            if _ff.returncode == 0 and _p_out.exists() and _p_out.stat().st_size > 4000:
+                print(f'🎵 [Local BGM Pool] ใช้เพลงฟรีใน Repo: {_pick.name} (0 API Quota!)', flush=True)
+                return True
+    except Exception as _le:
+        print(f'⚠️ Local BGM check skipped: {_le}', flush=True)
     keys = [k.strip() for k in RAW_KEYS.split(",") if k.strip()]
     if not keys:
         return False
