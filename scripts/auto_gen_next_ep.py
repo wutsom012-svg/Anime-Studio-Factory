@@ -240,6 +240,190 @@ def _get_time_aware_models(primary_heavy: str = "gemini-4-helium", for_judge: bo
         print(f"🌙 [V8.9.4 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเย็น-ดึก) -> คิวสายไว 200 OK: {' -> '.join(order)}", flush=True)
     return order
 
+# === [V8.9.6 PARALLEL_RACE START] ===
+_V896_HEAVY_WAIT_SEC = 25.0
+_V896_FLASH_DELAY_SEC = 3.0
+
+def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, for_judge: bool = False, temperature: float = 0.7):
+    import concurrent.futures as _cf
+    import random as _rnd
+    import threading as _th
+    import time as _time
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+
+    if not keys:
+        return None, []
+
+    # 1) สุ่มสลับคีย์ทุกรอบ เพื่อกระจายโควตาเท่าๆ กันครบทั้ง 8 คีย์ (ไม่กระจุกคีย์ #1-#3)
+    indexed_pool = [(i + 1, k) for i, k in enumerate(keys)]
+    _rnd.shuffle(indexed_pool)
+
+    def _pick(pos):
+        return indexed_pool[pos % len(indexed_pool)]
+
+    now_th = _dt.now(_tz(_td(hours=7)))
+    is_morning = (5 <= now_th.hour < 18)
+    tag = "Pass 2 Judge" if for_judge else "Pass 1 Storyboard"
+
+    if is_morning:
+        if for_judge:
+            p1, p2 = _pick(0), _pick(1)
+            used_items = [p1, p2]
+            race_plan = [
+                ("gemini-4-hydrogen", p1[0], p1[1], 1, 0.0),
+                ("gemini-2.5-flash", p2[0], p2[1], 2, min(2.5, _V896_FLASH_DELAY_SEC)),
+            ]
+            wait_cap = min(18.0, _V896_HEAVY_WAIT_SEC)
+        else:
+            p1, p2, p3 = _pick(0), _pick(1), _pick(2)
+            used_items = [p1, p2, p3]
+            race_plan = [
+                ("gemini-4-hydrogen", p1[0], p1[1], 1, 0.0),
+                ("gemini-4-helium", p2[0], p2[1], 2, 0.0),
+                ("gemini-2.5-flash", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
+            ]
+            wait_cap = _V896_HEAVY_WAIT_SEC
+        plan_parts = []
+        for m, ki, _, _, dl in race_plan:
+            sfx = f" +{dl:.0f}s" if dl > 0 else ""
+            plan_parts.append(f"{m}(K#{ki}{sfx})")
+        print(f"🏎️ [V8.9.6 Parallel Race {tag}] {now_th.strftime('%H:%M')} น. (เช้า-บ่าย) -> {' | '.join(plan_parts)} [รอลุ้นรุ่น 4 สูงสุด {wait_cap:.0f}s]", flush=True)
+    else:
+        p1, p2 = _pick(0), _pick(1)
+        used_items = [p1, p2]
+        race_plan = [
+            ("gemini-2.5-flash", p1[0], p1[1], 1, 0.0),
+            ("gemini-3.1-flash-lite", p2[0], p2[1], 2, _V896_FLASH_DELAY_SEC),
+        ]
+        wait_cap = 12.0
+        plan_parts = []
+        for m, ki, _, _, dl in race_plan:
+            sfx = f" +{dl:.0f}s" if dl > 0 else ""
+            plan_parts.append(f"{m}(K#{ki}{sfx})")
+        print(f"🌙 [V8.9.6 Parallel Race {tag}] {now_th.strftime('%H:%M')} น. (เย็น-ดึก) -> {' | '.join(plan_parts)}", flush=True)
+
+    # เรียงคีย์ที่ยังไม่ได้ใช้ (อีก 5-6 คีย์) ขึ้นหน้าสุดเผื่อ fallback หรือ Pass ถัดไป
+    used_set = {k for _, k in used_items}
+    remaining_keys = [k for _, k in indexed_pool if k not in used_set] + [k for _, k in used_items]
+
+    results = {}
+    errors = {}
+    lock = _th.Lock()
+    state_changed = _th.Event()
+    wake_insurance = _th.Event()
+    stop_race = _th.Event()
+    t0 = _time.monotonic()
+
+    total_prios = {pr for _, _, _, pr, _ in race_plan}
+    last_p = max(total_prios)
+    heavy_prios = {pr for pr in total_prios if pr < last_p}
+
+    def _call_one(mdl: str, k_idx: int, api_key: str, prio: int, delay: float):
+        if delay > 0:
+            wake_insurance.wait(timeout=delay)
+            if stop_race.is_set():
+                return
+            with lock:
+                if any(p in results for p in heavy_prios):
+                    return
+        if stop_race.is_set():
+            return
+        req_timeout = 38 if prio < last_p else 45
+        try:
+            resp = requests.post(
+                f"{api_base}/{mdl}:generateContent?key={api_key}",
+                json={
+                    "contents": [{"parts": [{"text": prompt_text}]}],
+                    "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"},
+                },
+                timeout=req_timeout,
+            )
+            dt_sec = _time.monotonic() - t0
+            if resp.status_code == 200:
+                raw_txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                parsed_obj = json.loads(clean_json_text(raw_txt))
+                if isinstance(parsed_obj, dict) and len(parsed_obj.get("scenes") or []) > 0:
+                    with lock:
+                        results[prio] = (mdl, k_idx, parsed_obj, dt_sec)
+                        if prio == 1:
+                            stop_race.set()
+                            wake_insurance.set()
+                        elif prio == last_p and not stop_race.is_set():
+                            print(f"🎒 [V8.9.6 Pocket] {mdl} (key #{k_idx}/{len(keys)}) เสร็จตุนไว้ในกระเป๋าแล้ว ({dt_sec:.1f}s) — รอลุ้นรุ่น 4 ต่ออีกนิด...", flush=True)
+                        state_changed.set()
+                    return
+                err_note = "empty scenes JSON"
+            else:
+                err_note = f"HTTP {resp.status_code}"
+        except Exception as _ex:
+            err_note = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(_ex))[:60]
+
+        with lock:
+            errors[prio] = (mdl, k_idx, err_note)
+            if all(p in errors for p in heavy_prios):
+                wake_insurance.set()
+            state_changed.set()
+
+    ex = _cf.ThreadPoolExecutor(max_workers=len(race_plan))
+    for mdl, k_idx, api_key, prio, delay in race_plan:
+        ex.submit(_call_one, mdl, k_idx, api_key, prio, delay)
+
+    chosen = None
+    helium_ready_at = None
+    helium_grace = 2.5
+
+    try:
+        while True:
+            elapsed = _time.monotonic() - t0
+            with lock:
+                # 1) ตัวท็อป (4-hydrogen ตอนเช้า / 2.5-flash ตอนดึก) ตอบผ่าน -> ใช้ทันที!
+                if 1 in results:
+                    chosen = results[1]
+                    break
+                # 2) 4-helium ตอบผ่าน -> ถ้า hydrogen พังไปแล้วเอาทันที ไม่งั้นให้เวลา hydrogen แซงอีก 2.5 วิ
+                if is_morning and not for_judge and 2 in results:
+                    if 1 in errors:
+                        chosen = results[2]
+                        break
+                    if helium_ready_at is None:
+                        helium_ready_at = elapsed
+                    if (elapsed - helium_ready_at) >= helium_grace or elapsed >= wait_cap:
+                        chosen = results[2]
+                        break
+                # 3) ตัวประกัน (2.5-flash ตอนเช้า / 3.1-flash-lite ตอนดึก) เสร็จรอในกระเป๋าแล้ว:
+                if last_p in results:
+                    all_heavy_failed = all(p in errors for p in heavy_prios)
+                    if all_heavy_failed or elapsed >= wait_cap:
+                        chosen = results[last_p]
+                        break
+                # 4) พังครบทุกเธรด -> ออกไปใช้คีย์ที่เหลืออีก 5 คีย์
+                if len(errors) >= len(race_plan):
+                    break
+                # 5) กันรอเกินเพดานรวม (wait_cap + 20s)
+                if elapsed >= wait_cap + 20.0:
+                    if results:
+                        chosen = results[min(results.keys())]
+                    break
+                state_changed.clear()
+
+            state_changed.wait(timeout=0.15)
+    finally:
+        stop_race.set()
+        wake_insurance.set()
+        ex.shutdown(wait=False, cancel_futures=True)
+
+    if chosen:
+        w_mdl, w_kidx, w_obj, w_dt = chosen
+        n_sc = len(w_obj.get("scenes") or [])
+        n_ch = sum(len(str(s.get("narration") or "")) for s in (w_obj.get("scenes") or []))
+        print(f"🏆 [V8.9.6 Winner {tag}] ชนะด้วย {w_mdl} (key #{w_kidx}/{len(keys)}) ใน {w_dt:.1f}s -> {n_sc} ซีน, {n_ch} ตัวอักษร!", flush=True)
+        return w_obj, remaining_keys
+
+    err_summary = ", ".join(f"{m}(K#{ki}):{em}" for m, ki, em in errors.values())
+    print(f"⚠️ [V8.9.6 Parallel Race {tag}] ทุกเธรดยังไม่ผ่าน ({err_summary}) -> ส่งต่อให้คีย์ที่เหลืออีก {max(0, len(keys) - len(used_items))} คีย์!", flush=True)
+    return None, remaining_keys
+# === [V8.9.6 PARALLEL_RACE END] ===
+
 
 def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -> dict:
     if not isinstance(result_json, dict) or not (result_json.get("scenes") or []):
@@ -269,6 +453,17 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดเสร็จแล้วเท่านั้น:"
         )
         print("🎬 [Anime Pass 2: Fast-Cut Micro-Beat + Serial Judge] กำลังซอยประโยคเป็น 14-16 ซีน + ตัดคำบรรยายชุดออกจากเสียงพากย์...", flush=True)
+        _j_race, _j_rem = _v896_parallel_race_generate(polish_prompt, keys, api_base, for_judge=True, temperature=0.55)  # [V8.9.6 HOOK_PASS2]
+        if isinstance(_j_race, dict) and len(_j_race.get('scenes') or []) >= 6:  # [V8.9.6 HOOK_PASS2]
+            _j_race.setdefault('is_video_series', True)  # [V8.9.6 HOOK_PASS2]
+            for _rk in ('ep_number', 'chapter_ref', 'episode_title'):  # [V8.9.6 HOOK_PASS2]
+                if not _j_race.get(_rk) and isinstance(result_json, dict) and result_json.get(_rk):  # [V8.9.6 HOOK_PASS2]
+                    _j_race[_rk] = result_json[_rk]  # [V8.9.6 HOOK_PASS2]
+            for _si, _sc in enumerate(_j_race['scenes'], start=1):  # [V8.9.6 HOOK_PASS2]
+                _sc['scene_no'] = _si  # [V8.9.6 HOOK_PASS2]
+                _sc['highlight'] = ''  # [V8.9.6 HOOK_PASS2]
+            _j_race['voice_script'] = '\n'.join(str(_s.get('narration') or '').strip() for _s in _j_race['scenes'] if str(_s.get('narration') or '').strip())  # [V8.9.6 HOOK_PASS2]
+            return _j_race  # [V8.9.6 HOOK_PASS2]
         for mdl in _get_time_aware_models(MODEL_NAME, for_judge=True):
             for idx, key in enumerate(keys, start=1):
                 try:
@@ -487,6 +682,13 @@ def main():
     req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65
     result_json = None
 
+    result_json, _v896_rem_keys = _v896_parallel_race_generate(prompt, keys, api_base, for_judge=False)  # [V8.9.6 HOOK_PASS1]
+    if _v896_rem_keys:  # [V8.9.6 HOOK_PASS1]
+        keys = _v896_rem_keys  # [V8.9.6 HOOK_PASS1]
+    if result_json:  # [V8.9.6 HOOK_PASS1]
+        models_to_try = []  # [V8.9.6 HOOK_PASS1]
+    else:  # [V8.9.6 HOOK_PASS1]
+        models_to_try = ['gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest']  # [V8.9.6 HOOK_PASS1]
     for mdl in models_to_try:
         overload_hits = 0
         timeout_hits = 0

@@ -34,3 +34,5 @@
 - [2026-12-19] **V8.9.2 Voice Gender Guard & Fast-Pace:** ล็อกเพดานเสียงชาย F0 <= 158 Hz (ถ้า Gemini TTS หลุดเสียงหญิงสลับ NiwatNeural +10% ทันที) + ตัดเงียบหัวท้ายอย่างปลอดภัย (-46dB, เหลือหาง 120ms กันตัดพยางค์ไทย) + เร่งจังหวะ 1.08x
 
 - [2026-12-19] **V8.9.4 Real-API Model & 3.8 TTS Upgrade:** ปลด `gemini-2.5-flash-lite` (404) แทนด้วย `gemini-3.1-flash-lite` (200 OK 0.4s) + ช่วงเช้าใช้ `gemini-4-helium -> gemini-3.8-flash -> gemini-2.5-flash` + อัปเกรดเสียงพากย์ฟรีเป็น `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts`
+
+- [2026-12-19] **V8.9.6 Quality-First Parallel Race:** สุ่มกระจายครบทั้ง 8 คีย์ฟรีทุกรอบ + ช่วงเช้า-บ่ายยิงคู่ขนาน `4-hydrogen` & `4-helium` แล้วตุน `2.5-flash` ที่ +3s (รอลุ้นรุ่น 4 สูงสุด 25s ถ้าแน่น/503 หยิบ Flash ในกระเป๋าใช้ทันที 0 วิ)
