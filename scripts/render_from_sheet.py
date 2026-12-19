@@ -1576,6 +1576,8 @@ _v294_install_tts_hooks()
 # === [END V29.4 VOICE ENGINE] ===
 
 
+
+
 # === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD START] ===
 def _v903_sanitize_flux_prompt(prompt: str, strict: bool = False) -> str:
     import re as _re
@@ -1626,7 +1628,7 @@ if "_generate_image_cf_pool" in globals():
             _ok = _v903_orig_cf_pool(*_ba.args, **_ba.kwargs)
         return _ok
 
-if "GEMINI_CHARON_25_HYBRID" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tts" in globals():
+if "EDGE_NIWAT_100_STABLE" == "EDGE_NIWAT_100_STABLE" and "_v294_try_gemini_tts" in globals():
     def _v294_try_gemini_tts(*args, **kwargs):
         return False
 # === [V9.0.3 TTS_AND_FLUX_NSFW_GUARD END] ===
