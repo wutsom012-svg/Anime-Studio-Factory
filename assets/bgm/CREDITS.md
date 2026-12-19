@@ -11,3 +11,9 @@
 | `dharma/bgm_dharma_03_solo-piano-level2-f-120.mp3` | `eolivelli/music-wizard` | `Apache-2.0` | `synthetic_samples/solo-piano-level2-f-120.mp3` |
 | `dharma/bgm_dharma_04_solo-flute-level4-a-138.mp3` | `eolivelli/music-wizard` | `Apache-2.0` | `synthetic_samples/solo-flute-level4-a-138.mp3` |
 | `anime/bgm_anime_04_trippington_in_game.mp3` | `zuujis-cc0/opengameart-music-26` | `CC0-1.0` | `zen-theme/trippington_in_game.ogg` |
+| `anime/bgm_anime_01_DarkTimes.mp3` | `archive.org/EerieCreepyAndScaryMusicForYourScoresDvds` | `CC-BY/PD` | `DarkTimes.mp3` |
+| `anime/bgm_anime_02_Kevin_MacLeod_-_00_-_Achaidh.mp3` | `archive.org/Kevin-MacLeod_Royalty-Free_2017_FullAlbum` | `CC-BY/PD` | `Royalty Free/Kevin MacLeod - 00 - Achaidh Cheide.mp3` |
+| `anime/bgm_anime_03_clean_piano_theme_1.mp3` | `Built-in Clean Chord Synth` | `CC0` | `preset_anime_1` |
+| `dharma/bgm_dharma_01_EP40_Section01.mp3` | `archive.org/KalamFalsfa_EP40` | `CC-BY/PD` | `EP40 Section01.mp3` |
+| `dharma/bgm_dharma_02_EP41_Section01.mp3` | `archive.org/KalamFalsfa_EP41` | `CC-BY/PD` | `EP41 Section01.mp3` |
+| `dharma/bgm_dharma_03_clean_piano_theme_1.mp3` | `Built-in Clean Chord Synth` | `CC0` | `preset_dharma_1` |
