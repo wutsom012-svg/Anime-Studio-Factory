@@ -185,7 +185,7 @@ def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                     },
-                    timeout=65,
+                    timeout=95,
                 )
                 if r.status_code == 200:
                     raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -219,6 +219,22 @@ def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
         return ""
 
 
+def _get_time_aware_models(primary_heavy: str = "gemini-4-hydrogen", for_judge: bool = False) -> list:
+    from datetime import datetime, timezone, timedelta
+    now_th = datetime.now(timezone(timedelta(hours=7)))
+    hour_th = now_th.hour
+    heavy = str(primary_heavy or "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    is_morning_offpeak = (5 <= hour_th < 18)
+    tag = "Judge" if for_judge else "Pass 1"
+    if is_morning_offpeak:
+        order = list(dict.fromkeys([heavy, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"]))
+        print(f"🌅 [V8.9.1 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเช้า-บ่ายโล่ง) -> ดัน {heavy} ขึ้นอันดับ 1 (สำรอง 2.5-flash)", flush=True)
+    else:
+        order = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", heavy]))
+        print(f"🌙 [V8.9.1 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเย็น-ดึกคนแน่น) -> ใช้ gemini-2.5-flash อันดับ 1 (กัน 503)", flush=True)
+    return order
+
+
 def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -> dict:
     if not isinstance(result_json, dict) or not (result_json.get("scenes") or []):
         return result_json
@@ -247,7 +263,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดเสร็จแล้วเท่านั้น:"
         )
         print("🎬 [Anime Pass 2: Fast-Cut Micro-Beat + Serial Judge] กำลังซอยประโยคเป็น 14-16 ซีน + ตัดคำบรรยายชุดออกจากเสียงพากย์...", flush=True)
-        for mdl in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"):
+        for mdl in _get_time_aware_models(MODEL_NAME, for_judge=True):
             for idx, key in enumerate(keys, start=1):
                 try:
                     url = f"{api_base}/{mdl}:generateContent?key={key}"
@@ -257,7 +273,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
                             "contents": [{"parts": [{"text": polish_prompt}]}],
                             "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                         },
-                        timeout=70,
+                        timeout=95,
                     )
                     if r.status_code == 200:
                         raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -459,7 +475,7 @@ def main():
 }}"""
 
     # ยิงแค่ 3 โมเดลหลัก (คลีนๆ) + ประกอบ URL แบบแยกคำกันบั๊ก Markdown 100%
-    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", MODEL_NAME]))
+    models_to_try = _get_time_aware_models(MODEL_NAME, for_judge=False)
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
     req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65
