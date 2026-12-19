@@ -10,3 +10,4 @@
 | `dharma/bgm_dharma_02_41-Gentle_Giraffe_by_Elffire.mp3` | `yuuniji/music` | `MIT` | `lofi_beats/41-Gentle_Giraffe_by_Elffire.mp3` |
 | `dharma/bgm_dharma_03_solo-piano-level2-f-120.mp3` | `eolivelli/music-wizard` | `Apache-2.0` | `synthetic_samples/solo-piano-level2-f-120.mp3` |
 | `dharma/bgm_dharma_04_solo-flute-level4-a-138.mp3` | `eolivelli/music-wizard` | `Apache-2.0` | `synthetic_samples/solo-flute-level4-a-138.mp3` |
+| `anime/bgm_anime_04_trippington_in_game.mp3` | `zuujis-cc0/opengameart-music-26` | `CC0-1.0` | `zen-theme/trippington_in_game.ogg` |
