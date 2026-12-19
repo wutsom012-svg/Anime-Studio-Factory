@@ -36,3 +36,5 @@
 - [2026-12-19] **V8.9.4 Real-API Model & 3.8 TTS Upgrade:** ปลด `gemini-2.5-flash-lite` (404) แทนด้วย `gemini-3.1-flash-lite` (200 OK 0.4s) + ช่วงเช้าใช้ `gemini-4-helium -> gemini-3.8-flash -> gemini-2.5-flash` + อัปเกรดเสียงพากย์ฟรีเป็น `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts`
 
 - [2026-12-19] **V8.9.6 Quality-First Parallel Race:** สุ่มกระจายครบทั้ง 8 คีย์ฟรีทุกรอบ + ช่วงเช้า-บ่ายยิงคู่ขนาน `4-hydrogen` & `4-helium` แล้วตุน `2.5-flash` ที่ +3s (รอลุ้นรุ่น 4 สูงสุด 25s ถ้าแน่น/503 หยิบ Flash ในกระเป๋าใช้ทันที 0 วิ)
+
+- [2026-12-19] **V8.9.7 Dharma Sync + Thai Normalizer + GitHub BGM Pool:** ซิงก์ Parallel Race 8 คีย์ + `gemini-3.8-flash-tts` เข้า `Dharma Studio`, ติดพจนานุกรมแก้คำอ่านไทย (`scripts/thai_tts_normalizer.py`: `ทว่า`->`ทะว่า`, `อิ่นหง`->`อิ่น หง`, ห้ามคำแปลแข็งอย่าง `ทีมใหญ่` ให้ใช้ `ฝูงใหญ่`) ทั้ง 2 โรงงาน และดึงเพลง BGM ไร้ลิขสิทธิ์จาก GitHub ลง `assets/bgm/`

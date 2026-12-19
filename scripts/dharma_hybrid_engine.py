@@ -700,7 +700,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
     FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
-    free_models = [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-2.5-flash-lite", 45)]
+    free_models = [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-3.1-flash-lite", 45)]
     paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]
 
     t_start = time.time()
@@ -2904,7 +2904,7 @@ def _call_llm_raw_text(prompt: str) -> str:
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-2.5-flash-lite", 45)]:
+            for mdl, req_timeout in [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-3.1-flash-lite", 45)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
@@ -3290,6 +3290,159 @@ def main():
     write_gh_env_multiline("DHARMA_CAPTION", caption)
     print(f"✅ Done Dharma V5.1: {final_mp4} ({final_mp4.stat().st_size / 1048576:.1f} MB | {total_dur:.1f}s)", flush=True)
 
+
+
+# === [V8.9.7 DHARMA_SYNC START] ===
+import sys as _v897_sys
+from pathlib import Path as _v897_Path
+if str(_v897_Path(__file__).resolve().parent) not in _v897_sys.path:
+    _v897_sys.path.insert(0, str(_v897_Path(__file__).resolve().parent))
+from thai_tts_normalizer import normalize_for_tts as _v897_norm_tts
+from v896_free_router import parallel_race_text as _v897_parallel_race, pick_local_bgm as _v897_pick_local_bgm
+
+_v897_orig_call_llm_for_script = call_llm_for_script
+def call_llm_for_script(*args, **kwargs):
+    import inspect as _insp, json as _json
+    try:
+        _ba = _insp.signature(_v897_orig_call_llm_for_script).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _pr = next((_am[k] for k in _am if any(w in k.lower() for w in ("prompt", "text", "msg", "user"))), "")
+        _sys_i = next((_am[k] for k in _am if "system" in k.lower()), "")
+        _temp = next((_am[k] for k in _am if "temp" in k.lower()), 0.7)
+        _exp_j = False or any(("json" in k.lower() and bool(_am[k])) for k in _am)
+        if isinstance(_pr, str) and len(_pr.strip()) >= 20:
+            _raw, _ = _v897_parallel_race(_pr, expect_json=_exp_j, temperature=float(_temp or 0.7), system_instruction=str(_sys_i or ""), tag="Dharma")
+            if _raw:
+                if False:
+                    _fb, _lb = _raw.find("{"), _raw.rfind("}")
+                    if _fb != -1 and _lb > _fb:
+                        return _json.loads(_raw[_fb : _lb + 1])
+                else:
+                    return _raw
+    except Exception as _le:
+        print(f"⚠️ [V8.9.7 Dharma LLM fallback] {str(_le)[:90]}", flush=True)
+    return _v897_orig_call_llm_for_script(*args, **kwargs)
+
+
+def _v897_dharma_est_f0(audio_path: str) -> float:
+    import array, subprocess
+    try:
+        pr = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio_path), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, timeout=20)
+        if pr.returncode != 0 or len(pr.stdout) < 4000:
+            return 0.0
+        pcm = array.array("h")
+        pcm.frombytes(pr.stdout)
+        import numpy as _np
+        arr = _np.asarray(pcm, dtype=_np.float32) / 32768.0
+        rms_all = float(_np.sqrt(_np.mean(arr * arr)) + 1e-9)
+        f0s = []
+        for st in range(0, len(arr) - 320, 160):
+            fr = arr[st : st + 320]
+            if float(_np.sqrt(_np.mean(fr * fr))) < rms_all * 0.35:
+                continue
+            fr = fr - _np.mean(fr)
+            c = _np.correlate(fr, fr, mode="full")[319:]
+            if c[0] <= 1e-9:
+                continue
+            c = c / c[0]
+            seg = c[25:115]
+            pk = int(_np.argmax(seg))
+            if float(seg[pk]) >= 0.45:
+                f0s.append(8000.0 / (25 + pk))
+        return float(_np.median(f0s)) if f0s else 0.0
+    except Exception:
+        return 0.0
+
+
+def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str = "") -> None:
+    import subprocess as _sp, sys as _sys
+    p = _v897_Path(str(audio_path)) if audio_path else None
+    if not p or not p.exists() or p.stat().st_size < 1500:
+        return
+    vh = str(voice_hint or "").lower()
+    is_explicit_female_or_child = any(k in vh for k in ("female", "หญิง", "aoede", "kore", "leda", "zephyr", "premwadee", "achara", "nen", "เณร", "friend"))
+    is_explicit_male = (not is_explicit_female_or_child) and any(k in vh for k in ("male", "ชาย", "fenrir", "charon", "puck", "orus", "niwat", "ton", "dharma", "narrator", "ต้น", "ธรรม"))
+    replaced = False
+    if is_explicit_male and spoken_text.strip():
+        f0 = _v897_dharma_est_f0(str(p))
+        if f0 > 158.0:
+            print(f"🛡️ [V8.9.7 Dharma Male Guard] เสียงหญิงหลุดใน {p.name} (F0={f0:.1f}Hz) -> สลับ NiwatNeural (+6%)!", flush=True)
+            tmp_e = p.with_name(p.stem + "_v897_niwat.mp3")
+            try:
+                clean_s = spoken_text.replace("[pause]", " , ").strip()
+                rr = _sp.run([_sys.executable, "-m", "edge_tts", "--voice", "th-TH-NiwatNeural", "--rate=+6%", "--pitch=-2Hz", "--text", clean_s, "--write-media", str(tmp_e)], capture_output=True, text=True, timeout=45)
+                if rr.returncode == 0 and tmp_e.exists() and tmp_e.stat().st_size > 1500:
+                    tmp_e.replace(p)
+                    replaced = True
+            except Exception:
+                pass
+            finally:
+                if tmp_e.exists():
+                    try:
+                        tmp_e.unlink()
+                    except Exception:
+                        pass
+
+    tmp_p = p.with_name(p.stem + "_v897_trim" + p.suffix)
+    codec = "pcm_s16le" if p.suffix.lower() == ".wav" else "libmp3lame"
+    af = "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-46dB,areverse,silenceremove=start_periods=1:start_silence=0.12:start_threshold=-46dB,areverse"
+    if not replaced:
+        af += ",atempo=1.04"
+    af += ",apad=pad_dur=0.10"
+    try:
+        ff = _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(p), "-af", af, "-c:a", codec, str(tmp_p)], capture_output=True, text=True, timeout=30)
+        if ff.returncode == 0 and tmp_p.exists() and tmp_p.stat().st_size > 1500:
+            tmp_p.replace(p)
+    except Exception:
+        pass
+    finally:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except Exception:
+                pass
+
+
+_v897_orig__edge_save_wave = _edge_save_wave
+async def _edge_save_wave(*args, **kwargs):
+    import inspect as _insp
+    _sig = _insp.signature(_v897_orig__edge_save_wave)
+    _ba = _sig.bind_partial(*args, **kwargs)
+    _ba.apply_defaults()
+    _tx_key = next((k for k in _ba.arguments if any(w in k.lower() for w in ("text", "narr", "script", "line"))), None)
+    _orig_tx = ""
+    if _tx_key and isinstance(_ba.arguments[_tx_key], str):
+        _orig_tx = _ba.arguments[_tx_key]
+        _ba.arguments[_tx_key] = _v897_norm_tts(_orig_tx, mode="DHARMA")
+    _res = await _v897_orig__edge_save_wave(*_ba.args, **_ba.kwargs)
+    try:
+        _ap = next((_ba.arguments[k] for k in _ba.arguments if any(w in k.lower() for w in ("out", "path", "mp3", "wav", "file", "dest"))), None)
+        _vh = " ".join(str(_ba.arguments[k]) for k in _ba.arguments if any(w in k.lower() for w in ("voice", "speaker", "gender", "preset")))
+        if not _ap and isinstance(_res, (str, _v897_Path)):
+            _ap = _res
+        _v897_dharma_postprocess_tts(_ap, _ba.arguments.get(_tx_key, _orig_tx) if _tx_key else "", _vh)
+    except Exception as _te:
+        print(f"⚠️ [V8.9.7 Dharma TTS post] {str(_te)[:90]}", flush=True)
+    return _res
+
+
+_v897_orig_synthesize_soft_dharma_bgm = synthesize_soft_dharma_bgm
+def synthesize_soft_dharma_bgm(*args, **kwargs):
+    import inspect as _insp
+    try:
+        _ba = _insp.signature(_v897_orig_synthesize_soft_dharma_bgm).bind_partial(*args, **kwargs)
+        _ba.apply_defaults()
+        _am = _ba.arguments
+        _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "file", "dest", "wav", "mp3"))), None)
+        _dur = next((_am[k] for k in _am if any(w in k.lower() for w in ("dur", "sec", "len"))), 60.0)
+        if _ap and _v897_pick_local_bgm(_ap, float(_dur or 60.0), category="dharma"):
+            return str(_ap)
+    except Exception as _be:
+        print(f"⚠️ [V8.9.7 Dharma BGM fallback] {str(_be)[:90]}", flush=True)
+    return _v897_orig_synthesize_soft_dharma_bgm(*args, **kwargs)
+
+# === [V8.9.7 DHARMA_SYNC END] ===
 
 if __name__ == "__main__":
     main()

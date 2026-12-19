@@ -1324,6 +1324,20 @@ _v893_orig__v294_try_gemini_tts = _v294_try_gemini_tts
 def _v294_try_gemini_tts(*args, **kwargs):
     import inspect as _insp
     from pathlib import Path as _Path
+    import inspect as _insp_n, sys as _sys_n
+    from pathlib import Path as _Path_n
+    if str(_Path_n(__file__).resolve().parent) not in _sys_n.path:
+        _sys_n.path.insert(0, str(_Path_n(__file__).resolve().parent))
+    try:
+        from thai_tts_normalizer import normalize_for_tts as _v897_norm_anime
+        _ba_n = _insp_n.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs)
+        _ba_n.apply_defaults()
+        _tk_n = next((k for k in _ba_n.arguments if any(w in k.lower() for w in ('text', 'narr', 'script', 'line'))), None)
+        if _tk_n and isinstance(_ba_n.arguments[_tk_n], str):
+            _ba_n.arguments[_tk_n] = _v897_norm_anime(_ba_n.arguments[_tk_n], mode='ANIME')
+            args, kwargs = _ba_n.args, _ba_n.kwargs
+    except Exception:
+        pass
     _res = _v893_orig__v294_try_gemini_tts(*args, **kwargs)
     try:
         _ba = _insp.signature(_v893_orig__v294_try_gemini_tts).bind_partial(*args, **kwargs)
