@@ -6,6 +6,62 @@ import html
 import time
 import base64
 import requests
+
+# === [V8.9.7 PURE_THAI_TTS_GUARD START] ===
+def _v897_strip_tts_english_directive(raw_text: str) -> str:
+    import re as _re
+    s = str(raw_text or "").strip()
+    if not s:
+        return s
+    has_thai = bool(_re.search(r"[\u0E00-\u0E7F]", s))
+    has_eng_dir = bool(_re.search(
+        r"(?:Speak\s+strictly|Narrate\s+in|Read\s+aloud|Maintain\s+a\s+confident|Bangkok\s+Thai|no\s+whispering|no\s+shouting|baritone|storytelling\s+pace|Thai\s+(?:male|female)\s+voice)",
+        s,
+        flags=_re.IGNORECASE,
+    ))
+    if has_thai and has_eng_dir:
+        m_th = _re.search(r"[\u0E00-\u0E7F]", s)
+        if m_th:
+            cleaned = s[m_th.start():].strip().strip('"\' :：\n\r\t')
+            if cleaned:
+                return cleaned
+    if has_thai:
+        m_th = _re.search(r"[\u0E00-\u0E7F]", s)
+        if m_th and m_th.start() >= 25:
+            prefix = s[:m_th.start()]
+            if not _re.search(r"[\u0E00-\u0E7F]", prefix) and any(
+                w in prefix.lower() for w in ("voice", "speak", "tone", "style", "thai", "read", "narrat", "pace", "whisper")
+            ):
+                cleaned = s[m_th.start():].strip('"\' :：\n\r\t')
+                if cleaned:
+                    return cleaned
+    return s
+
+_v897_orig_requests_post = requests.post
+
+def _v897_safe_requests_post(url, *args, **kwargs):
+    try:
+        url_s = str(url or "")
+        if "-tts:generateContent" in url_s and isinstance(kwargs.get("json"), dict):
+            payload = kwargs["json"]
+            contents = payload.get("contents")
+            if isinstance(contents, list):
+                for item in contents:
+                    parts = item.get("parts") if isinstance(item, dict) else None
+                    if isinstance(parts, list):
+                        for pt in parts:
+                            if isinstance(pt, dict) and isinstance(pt.get("text"), str):
+                                orig_t = pt["text"]
+                                pure_t = _v897_strip_tts_english_directive(orig_t)
+                                if pure_t != orig_t:
+                                    pt["text"] = pure_t
+                                    print(f"🔇 [V8.9.7 Pure-Thai TTS] ตัดคำสั่งอังกฤษออกแล้ว (เหลือบทไทยล้วน {len(pure_t)} ตัวอักษร)", flush=True)
+    except Exception as _e:
+        print(f"⚠️ [V8.9.7 Guard] {str(_e)[:90]}", flush=True)
+    return _v897_orig_requests_post(url, *args, **kwargs)
+
+requests.post = _v897_safe_requests_post
+# === [V8.9.7 PURE_THAI_TTS_GUARD END] ===
 from pathlib import Path
 
 from thai_normalizer import load_pronunciation_dict, normalize_thai_for_tts
@@ -1257,14 +1313,21 @@ def _v893_postprocess_tts_audio(audio_path, text: str = "", voice_gender: str = 
     replaced_with_niwat = False
 
     # 1) Strict Male Gender Guard (F0 <= 158 Hz -> ถ้าเกินสลับ NiwatNeural +10% ชายแท้ทันที)
-    if is_male and str(text or "").strip():
-        f0 = _v893_estimate_f0_hz(str(p))
-        if f0 > _V893_MALE_F0_MAX_HZ:
-            print(f"🛡️ [V8.9.3 Gender Guard] เสียงหญิงหลุดใน {p.name} (F0={f0:.1f} Hz > {_V893_MALE_F0_MAX_HZ:.0f} Hz) -> สลับ NiwatNeural (+10%) ทันที!", flush=True)
+    if str(text or "").strip():
+        _dur_chk = _v893_probe_dur(str(p))
+        _tlen_chk = len(str(text).strip())
+        _max_ok_dur = max(9.5, _tlen_chk / 3.8)
+        _is_overlong = (_dur_chk > _max_ok_dur)
+        f0 = _v893_estimate_f0_hz(str(p)) if is_male else 0.0
+        _need_fallback = (is_male and f0 > _V893_MALE_F0_MAX_HZ) or _is_overlong
+        if _need_fallback:
+            _reason = f"ความยาวผิดปกติ {_dur_chk:.1f}s > {_max_ok_dur:.1f}s (กันอ่านอังกฤษ/หลอน)" if _is_overlong else f"เสียงหญิงหลุด F0={f0:.1f} Hz > {_V893_MALE_F0_MAX_HZ:.0f} Hz"
+            _fb_voice = "th-TH-NiwatNeural" if is_male else "th-TH-PremwadeeNeural"
+            print(f"🛡️ [V8.9.7 Audio Guard] {p.name}: {_reason} -> สลับ {_fb_voice} (+10%) ทันที!", flush=True)
             tmp_edge = p.with_name(p.stem + "_v893_niwat.mp3")
             try:
                 rr = _sp.run(
-                    [_sys.executable, "-m", "edge_tts", "--voice", "th-TH-NiwatNeural", "--rate=+10%", "--pitch=-2Hz", "--text", str(text).strip(), "--write-media", str(tmp_edge)],
+                    [_sys.executable, "-m", "edge_tts", "--voice", _fb_voice, "--rate=+10%", "--pitch=-2Hz" if is_male else "+0Hz", "--text", str(text).strip(), "--write-media", str(tmp_edge)],
                     capture_output=True, text=True, timeout=45,
                 )
                 if rr.returncode == 0 and tmp_edge.exists() and tmp_edge.stat().st_size > 1500:
