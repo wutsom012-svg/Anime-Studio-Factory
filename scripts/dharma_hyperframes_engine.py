@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
 # Dharma Studio HyperFrames Cinema Engine (V6.0)
+# === [V9.2-D COMIC_TON_FRIEND_ALIAS START] ===
+import os as _v92d_os
+for _v92d_sk in ('STORY_MODE', 'DHARMA_STORY_MODE', 'INPUT_STORY_MODE'):
+    if _v92d_os.environ.get(_v92d_sk, '').strip().upper() == 'COMIC_TON_FRIEND':
+        _v92d_os.environ[_v92d_sk] = 'WALK_TON_FRIEND'
+        _v92d_os.environ['COMIC_ACTION_FX'] = 'true'
+        print('⚡🎭 [V9.2-H] COMIC_TON_FRIEND -> เปิดตัวละคร 2D ต้น/เพื่อน + เอฟเฟกต์คอมิก GitHub เต็มระบบ!', flush=True)
+# === [V9.2-D COMIC_TON_FRIEND_ALIAS END] ===
 import html as html_lib
 import json
 import os
@@ -1154,9 +1162,11 @@ def main():
 
 
 
+
+
 # === [V9.2 STEP_B_DHARMA_FX START] ===
 def _v92_attach_dharma_motion_fx():
-    import sys as _sys
+    import json as _json, os as _os, sys as _sys
     from pathlib import Path as _Path
     try:
         _sc = _Path(__file__).resolve().parent
@@ -1164,11 +1174,19 @@ def _v92_attach_dharma_motion_fx():
             _sys.path.insert(0, str(_sc))
         from beat_analyzer import pick_and_lock_episode_bgm as _lock_bgm
         _root = _sc.parent
-        _htmls = sorted([p for p in _root.rglob("index.html") if "vendor" not in str(p) and "dharma" in str(p).lower()], key=lambda p: p.stat().st_mtime, reverse=True)
-        if _htmls:
-            _lock_bgm(_htmls[0].parent, category="dharma", html_path=_htmls[0])
+        _hf_idx = _root / "_hf_project" / "index.html"
+        if not _hf_idx.exists():
+            _cands = sorted(
+                [p for p in _root.rglob("index.html") if "vendor" not in str(p) and ("_hf_project" in str(p) or "dharma" in str(p).lower())],
+                key=lambda p: p.stat().st_mtime, reverse=True,
+            )
+            if not _cands:
+                return
+            _hf_idx = _cands[0]
+        _is_comic = _os.environ.get("COMIC_ACTION_FX", "false").strip().lower() in ("true", "1", "yes", "on")
+        _lock_bgm(_hf_idx.parent, category="dharma", html_path=_hf_idx, fx_mode=("comic" if _is_comic else "dharma"))
     except Exception as _de:
-        print(f"⚠️ [V9.2 Dharma FX] skip: {str(_de)[:90]}", flush=True)
+        print(f"⚠️ [V9.2-H Dharma FX] skip: {str(_de)[:90]}", flush=True)
 # === [V9.2 STEP_B_DHARMA_FX END] ===
 
 if __name__ == "__main__":

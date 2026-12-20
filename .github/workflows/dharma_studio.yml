@@ -11,6 +11,26 @@ on:
         default: false
         type: boolean
       enable_transition_sfx:
+      use_single_shot_tts:
+        description: '🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)'
+        required: false
+        default: true
+        type: boolean
+      enable_v92_motion_fx:
+        description: '⚡ เปิด V9.2 Beat Sync + กล้องดิสนีย์ + ซับคาราโอเกะเด้งตามคำ'
+        required: false
+        default: true
+        type: boolean
+      comic_action_fx:
+        description: '💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)'
+        required: false
+        default: false
+        type: boolean
+      use_github_characters:
+        description: '🐙 ใช้ตัวละคร 2D ที่คัดลอกจาก GitHub (assets/characters_github/) แทนต้น/เพื่อนเดิม'
+        required: false
+        default: false
+        type: boolean
         description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
         required: false
         default: false
@@ -33,6 +53,7 @@ on:
           - HOOK_TRIPITAKA
           - TRIPITAKA_SERIES
           - WALK_TON_FRIEND
+          - COMIC_TON_FRIEND
           - WALK_NEN_DHARMA
           - SURREAL_DHARMA_ART
           - AUTO_RANDOM
@@ -68,6 +89,10 @@ jobs:
       USE_PAID_NANO_BANANA: ${{ github.event.inputs.use_paid_nano_banana || 'false' }}
       IMAGE_ENGINE: ${{ github.event.inputs.use_paid_nano_banana == 'true' && 'HYBRID_NANO_BANANA' || 'FREE_FLUX_ONLY' }}
       ENABLE_TRANSITION_SFX: ${{ github.event.inputs.enable_transition_sfx || 'false' }}
+      DISABLE_SINGLE_SHOT_TTS: ${{ github.event.inputs.use_single_shot_tts == 'false' && 'true' || 'false' }}
+      ENABLE_V92_MOTION_FX: ${{ github.event.inputs.enable_v92_motion_fx || 'true' }}
+      COMIC_ACTION_FX: ${{ github.event.inputs.comic_action_fx || 'false' }}
+      USE_GITHUB_CHARACTERS: ${{ github.event.inputs.use_github_characters || 'false' }}
       MAX_PAID_IMAGES_PER_RUN: '8'
       NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
       GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
