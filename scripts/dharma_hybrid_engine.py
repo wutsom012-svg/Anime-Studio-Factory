@@ -3010,6 +3010,60 @@ def _v85_filmagent_judge_polish(script_data: dict, story_mode_key: str, style_lo
     return script_data
 
 
+
+# === [V9.2-G SCRIPT_DICT_COERCER START] ===
+def _v92g_ensure_script_dict(data, story_mode_key: str = "WALK_TON_FRIEND") -> dict:
+    import json as _json, re as _re
+    if isinstance(data, dict):
+        return data
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return data[0] if ("scenes" in data[0] or "shots" in data[0]) else {"scenes": data}
+
+    raw = str(data or "").strip()
+    if not raw:
+        raise ValueError("[V9.2-G] Empty script payload from LLM")
+
+    m_fence = _re.search(r"```(?:json)?\s*([\s\S]*?)```", raw, flags=_re.IGNORECASE)
+    if m_fence:
+        raw = m_fence.group(1).strip()
+
+    candidates = [raw]
+    i0 = raw.find("{")
+    i1 = raw.rfind("}")
+    if i0 != -1 and i1 > i0:
+        candidates.append(raw[i0 : i1 + 1])
+
+    for cand in candidates:
+        for attempt in (cand, _re.sub(r",\s*([}\]])", r"\1", cand)):
+            try:
+                obj = _json.loads(attempt)
+                if isinstance(obj, str):
+                    obj = _json.loads(obj)
+                if isinstance(obj, dict):
+                    print(f"🩹 [V9.2-G Dict Guard] แปลงสตริง JSON ({len(raw):,} chars) -> dict สำเร็จ!", flush=True)
+                    return obj
+                if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+                    return obj[0] if ("scenes" in obj[0] or "shots" in obj[0]) else {"scenes": obj}
+            except Exception:
+                continue
+
+    if i0 != -1:
+        sub = raw[i0:]
+        for m in reversed(list(_re.finditer(r"\}", sub))):
+            prefix = sub[: m.end()]
+            for suffix in ("", "]}", "]} }", "}}", "]}}"):
+                try:
+                    fixed = _re.sub(r",\s*([}\]])", r"\1", prefix + suffix)
+                    obj = _json.loads(fixed)
+                    if isinstance(obj, dict):
+                        print(f"🩹 [V9.2-G JSON Repair] ซ่อม JSON ที่ถูกตัดท้าย ({len(raw):,} -> {len(fixed):,} chars) สำเร็จ!", flush=True)
+                        return obj
+                except Exception:
+                    continue
+
+    raise ValueError(f"[V9.2-G] แปลงบทเป็น dict ไม่ได้ (len={len(raw)}, head={raw[:120]!r})")
+# === [V9.2-G SCRIPT_DICT_COERCER END] ===
+
 def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_code: str = "") -> dict:
     import random
     from datetime import datetime
@@ -3094,6 +3148,7 @@ def generate_cinematic_v5_script(story_mode_key: str, custom_idea: str = "", ep_
     )
 
     data = call_llm_for_script(pass2_prompt)
+    data = _v92g_ensure_script_dict(data, story_mode_key)
     data["story_mode"] = story_mode_key
     for sc in (data.get("scenes") or []):
         sc["type"] = "story_image"
