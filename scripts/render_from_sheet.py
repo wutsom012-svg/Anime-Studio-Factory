@@ -668,7 +668,46 @@ def main():
     rate_pct = int(round((spd_val - 1.0) * 100))
     eff_rate = f"{rate_pct:+d}%" if rate_pct != 0 else VOICE_RATE
 
+    # === [V9.2 STEP_C SINGLE_SHOT_TTS PREBUILD START] ===
+    try:
+        import os as _ss_os, sys as _ss_sys
+        from pathlib import Path as _ss_Path
+        if str(_ss_Path(__file__).resolve().parent) not in _ss_sys.path:
+            _ss_sys.path.insert(0, str(_ss_Path(__file__).resolve().parent))
+        from single_shot_tts import generate_single_shot_episode_audio as _v92_ss_gen
+        if _ss_os.environ.get('DISABLE_SINGLE_SHOT_TTS', '').lower() not in ('1', 'true'):
+            _ss_texts = [
+                (sc.get('narration') or sc.get('voice_text') or sc.get('text') or sc.get('subtitle') or sc.get('thai_text') or sc.get('script') or sc.get('line') or '')
+                if isinstance(sc, dict) else str(sc)
+                for sc in scenes
+            ]
+            _v92_ss_gen(_ss_texts, ep_dir / 'audio', gender=VOICE_GENDER, mode='ANIME')
+    except Exception as _sse:
+        print(f'⚠️ [V9.2 Single-Shot prebuild] fallback to per-scene: {str(_sse)[:90]}', flush=True)
+    # === [V9.2 STEP_C SINGLE_SHOT_TTS PREBUILD END] ===
     timings = generate_scene_audios(scenes, ep_dir / "audio", voice_gender=VOICE_GENDER, rate=eff_rate)
+    # === [V9.2 STEP_C KARAOKE_MAP_SYNC START] ===
+    try:
+        import json as _k_json, os as _k_os, sys as _k_sys
+        from pathlib import Path as _k_Path
+        if str(_k_Path(__file__).resolve().parent) not in _k_sys.path:
+            _k_sys.path.insert(0, str(_k_Path(__file__).resolve().parent))
+        from single_shot_tts import build_karaoke_map_for_scenes as _v92_build_kmap
+        _k_texts = [
+            (sc.get('narration') or sc.get('voice_text') or sc.get('text') or sc.get('subtitle') or sc.get('thai_text') or sc.get('script') or sc.get('line') or '')
+            if isinstance(sc, dict) else str(sc)
+            for sc in scenes
+        ]
+        _k_audios = [
+            (ep_dir / 'audio' / str(t.get('file') or f's{i:02d}.mp3')) if isinstance(t, dict) else (ep_dir / 'audio' / f's{i:02d}.mp3')
+            for i, t in enumerate(timings, start=1)
+        ]
+        _k_show = _k_os.environ.get('SHOW_SUBTITLES', 'true').strip().lower() not in ('false', '0', 'no', 'off')
+        _k_map = _v92_build_kmap(_k_texts, _k_audios, category='anime', enabled=_k_show)
+        (ep_dir / 'karaoke_map.json').write_text(_k_json.dumps(_k_map, ensure_ascii=False), encoding='utf-8')
+    except Exception as _kse:
+        print(f'⚠️ [V9.2 Karaoke map sync] skip: {str(_kse)[:90]}', flush=True)
+    # === [V9.2 STEP_C KARAOKE_MAP_SYNC END] ===
     html_out = build_v27_cf_html(ep_dir_name.lower(), ep_label, ep_title, scenes, timings, bp)
     (ep_dir / "index.html").write_text(html_out, encoding="utf-8")
     print(f"✅ พร้อมเรนเดอร์ V27.5 Cloudflare FLUX: episodes/{ep_dir_name}/index.html ({len(scenes)} ซีน, {sum(t['duration'] for t in timings):.2f}s)", flush=True)

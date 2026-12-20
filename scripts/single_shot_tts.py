@@ -473,6 +473,7 @@ def generate_single_shot_episode_audio(
         out_files.append(dest)
         manifest[fname] = {
             "hash": _text_hash(raw_t),
+            "clean_hash": _text_hash(_clean_thai_spoken(raw_t, mode=mode)),
             "start": t0,
             "end": t1,
             "dur": round(seg_dur, 3),
@@ -488,7 +489,7 @@ def generate_single_shot_episode_audio(
 
 
 def check_single_shot_cache(out_path, raw_text: str) -> bool:
-    # ให้ _v294_try_gemini_tts เช็กว่าไฟล์ s01.mp3 ถูกสร้างไว้แล้วจาก Single-Shot หรือยัง (Cache-Hit 0 API Call)
+    import time as _time
     try:
         p = Path(str(out_path))
         mf = p.parent / "single_shot_manifest.json"
@@ -496,7 +497,12 @@ def check_single_shot_cache(out_path, raw_text: str) -> bool:
             return False
         data = json.loads(mf.read_text(encoding="utf-8"))
         entry = data.get(p.name)
-        if isinstance(entry, dict) and entry.get("hash") == _text_hash(raw_text):
+        if not isinstance(entry, dict):
+            return False
+        same_run = (_time.time() - mf.stat().st_mtime) < 300.0
+        h_raw = _text_hash(raw_text)
+        h_clean = _text_hash(_clean_thai_spoken(raw_text, mode="ANIME"))
+        if entry.get("hash") in (h_raw, h_clean) or entry.get("clean_hash") in (h_raw, h_clean) or same_run:
             print(f"⚡ [V9.2 Single-Shot Cache] ใช้เสียงเดียวทั้งตอน {p.name} ({entry.get('dur', 0):.2f}s | 0 API Call!)", flush=True)
             return True
     except Exception:
@@ -513,14 +519,17 @@ def build_and_embed_karaoke(ep_dir, html_path, category: str = "anime") -> bool:
 
     show_subs = os.environ.get("SHOW_SUBTITLES", "true").strip().lower() not in ("false", "0", "no", "off")
     km_path = ep_p / "karaoke_map.json"
+    km_audio_path = ep_p / "audio" / "karaoke_map.json"
     kmap = None
 
-    if km_path.exists():
-        try:
-            kmap = json.loads(km_path.read_text(encoding="utf-8"))
-            kmap["enabled"] = bool(show_subs)
-        except Exception:
-            kmap = None
+    for cand_km in (km_path, km_audio_path):
+        if cand_km.exists():
+            try:
+                kmap = json.loads(cand_km.read_text(encoding="utf-8"))
+                kmap["enabled"] = bool(show_subs)
+                break
+            except Exception:
+                kmap = None
 
     if not kmap:
         sb_path = ep_p / "storyboard.json"
@@ -534,7 +543,7 @@ def build_and_embed_karaoke(ep_dir, html_path, category: str = "anime") -> bool:
                         continue
                     tx = sc.get("narration") or sc.get("voice_text") or sc.get("subtitle") or sc.get("text") or ""
                     texts.append(str(tx))
-                    audios.append(ep_p / f"s{idx:02d}.mp3")
+                    audios.append((ep_p / "audio" / f"s{idx:02d}.mp3") if (ep_p / "audio" / f"s{idx:02d}.mp3").exists() else (ep_p / f"s{idx:02d}.mp3"))
                 if texts:
                     kmap = build_karaoke_map_for_scenes(texts, audios, category=category, enabled=show_subs)
                     km_path.write_text(json.dumps(kmap, ensure_ascii=False), encoding="utf-8")
