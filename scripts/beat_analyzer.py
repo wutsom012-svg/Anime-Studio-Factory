@@ -235,7 +235,7 @@ def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None) -
 
             fx_js = REPO_ROOT / "engine" / "v92_motion_fx.js"
             if fx_js.exists():
-                fx_body = fx_js.read_text(encoding="utf-8").replace("</script>", "<\/script>")
+                fx_body = fx_js.read_text(encoding="utf-8").replace("</" + "script>", "<\\/" + "script>")
                 fx_tag = f'<script id="v92-motion-fx">\n{fx_body}\n</script>'
                 if 'id="v92-motion-fx"' in htxt:
                     htxt = re.sub(r'<script id="v92-motion-fx">[\s\S]*?</script>', lambda _m: fx_tag, htxt, count=1)
@@ -245,6 +245,11 @@ def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None) -
                     htxt += "\n" + fx_tag
 
             hp.write_text(htxt, encoding="utf-8")
+            try:
+                from single_shot_tts import build_and_embed_karaoke as _embed_k
+                _embed_k(ep_p, hp, category=cat)
+            except Exception as _ke:
+                print(f"⚠️ [V9.2 Karaoke embed] skip: {str(_ke)[:80]}", flush=True)
             print(f"🎯⚡ [V9.2 Beat + Motion FX] ล็อกเพลง {chosen.name} + ฝัง __BEAT_MAP__ & v92_motion_fx.js ({cat}) ลง {hp.name} สำเร็จ!", flush=True)
 
     return beat_map

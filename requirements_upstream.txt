@@ -5,3 +5,4 @@ pyyaml
 gTTS
 librosa
 soundfile
+pythainlp

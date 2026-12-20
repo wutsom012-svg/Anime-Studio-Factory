@@ -54,3 +54,5 @@
 - [2026-12-21] **V9.2 Step A (Openverse + Librosa Beat Sync):** เพิ่ม `scripts/openverse_harvester.py` (ค้นเพลง BGM & SFX CC0/CC-BY ไม่ใช้ Key) และ `scripts/beat_analyzer.py` (วิเคราะห์ BPM/strong_beats ด้วย `librosa` + NumPy fallback + ล็อกเพลง `chosen_bgm.txt` ฝัง `window.__BEAT_MAP__` ลง `index.html`)
 
 - [2026-12-21] **V9.2 Step B (Disney Motion FX + Beat-Synced Shake & Comic Lightning):** สร้าง `engine/v92_motion_fx.js` (กล้องเด้งดิสนีย์, ตึกสั่นลง `strong_beats`, กรอบสายฟ้า + เส้นสปีดไลน์ SVG, โหมดธรรมะฝุ่นแสงทอง, และ `window.V92Sprite` สำหรับ 2D Cutout), สร้าง `skills/motion_design_12_principles.md`, อัปเดต `beat_analyzer.py` ให้ฝัง inline อัตโนมัติลง `index.html` และเติมคลังเพลง Kevin MacLeod + SFX สะอาดครบทั้ง 3 โฟลเดอร์
+
+- [2026-12-21] **V9.2 Step C (Single-Shot TTS + Auto-Align + Karaoke Sync):** เพิ่ม `scripts/single_shot_tts.py` (เจนเสียง Google Gemini TTS ครั้งเดียวทั้งตอน voice=`Puck`, speed=`1.20x`, ตัดแบ่ง `s01.mp3..sNN.mp3` ด้วย silencedetect+DP), ปลุก `engine/karaoke_sync.js` (ซับคาราโอเกะเด้งตามคำ z-index 65 ไม่สั่นตามกล้อง), เพิ่ม `pythainlp`, และลบเพลง Jingle Bells ออกจาก `assets/bgm/dharma/`

@@ -1077,6 +1077,16 @@ def _v294_try_gemini_tts(*args, **kwargs):
     if not text_val or not out_val:
         return False
 
+    # V9.2 Step C: ถ้า Single-Shot Full-Episode TTS สร้างไฟล์ซีนนี้ไว้แล้ว ใช้ทันที (เสียงเดียวทั้งตอน 0 API Call!)
+    try:
+        if str(_Path(__file__).resolve().parent) not in _sys.path:
+            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
+        from single_shot_tts import check_single_shot_cache as _v92_chk_cache
+        if _v92_chk_cache(out_val, str(text_val)):
+            return True
+    except Exception:
+        pass
+
     # 1) ปรับคำอ่านไทย (เช่น ทว่า -> ทะว่า, อิ่นหง -> อิ่น หง) และล้างคำสั่งอังกฤษออกให้เหลือไทยล้วน
     spoken = str(text_val).strip()
     if ":" in spoken:
