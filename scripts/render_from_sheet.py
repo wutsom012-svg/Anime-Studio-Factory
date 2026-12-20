@@ -11,7 +11,6 @@ import requests
 
 
 
-requests.post = _v897_safe_requests_post
 # === [V8.9.7 PURE_THAI_TTS_GUARD END] ===
 
 from pathlib import Path
