@@ -225,17 +225,27 @@ def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None) -
                 },
                 ensure_ascii=False,
             )
-            tag = f'<script id="v92-beat-map">window.__BEAT_MAP__ = {compact};</script>'
+            beat_tag = f'<script id="v92-beat-map">window.__BEAT_MAP__ = {compact};</script>'
             if 'id="v92-beat-map"' in htxt:
-                htxt = re.sub(r'<script id="v92-beat-map">[\s\S]*?</script>', tag, htxt, count=1)
+                htxt = re.sub(r'<script id="v92-beat-map">[\s\S]*?</script>', lambda _m: beat_tag, htxt, count=1)
             elif "</head>" in htxt:
-                htxt = htxt.replace("</head>", f"  {tag}\n</head>", 1)
-            elif "</body>" in htxt:
-                htxt = htxt.replace("</body>", f"  {tag}\n</body>", 1)
+                htxt = htxt.replace("</head>", f"  {beat_tag}\n</head>", 1)
             else:
-                htxt += "\n" + tag
+                htxt += "\n" + beat_tag
+
+            fx_js = REPO_ROOT / "engine" / "v92_motion_fx.js"
+            if fx_js.exists():
+                fx_body = fx_js.read_text(encoding="utf-8").replace("</script>", "<\/script>")
+                fx_tag = f'<script id="v92-motion-fx">\n{fx_body}\n</script>'
+                if 'id="v92-motion-fx"' in htxt:
+                    htxt = re.sub(r'<script id="v92-motion-fx">[\s\S]*?</script>', lambda _m: fx_tag, htxt, count=1)
+                elif "</body>" in htxt:
+                    htxt = htxt.replace("</body>", f"{fx_tag}\n</body>", 1)
+                else:
+                    htxt += "\n" + fx_tag
+
             hp.write_text(htxt, encoding="utf-8")
-            print(f"🎯 [V9.2 Beat Sync] ล็อกเพลง {chosen.name} + ฝัง __BEAT_MAP__ ลง {hp.name} สำเร็จ!", flush=True)
+            print(f"🎯⚡ [V9.2 Beat + Motion FX] ล็อกเพลง {chosen.name} + ฝัง __BEAT_MAP__ & v92_motion_fx.js ({cat}) ลง {hp.name} สำเร็จ!", flush=True)
 
     return beat_map
 

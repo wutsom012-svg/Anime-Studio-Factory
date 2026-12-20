@@ -52,3 +52,5 @@
 - [2026-12-19] **V9.1 Clean Google TTS Reset:** รื้อ Wrapper เสียงที่ซ้อนทับ 5 ชั้น (`V8.9.2`–`V9.0.4`) และ F0 Gender Guard ออกทั้งหมด เหลือฟังก์ชัน Google TTS ชั้นเดียว (`GEMINI_GOOGLE_TTS`, ชาย=`Puck`, สปีด `1.22x`, สำรอง `gTTS`) ไม่วนลูป 100%
 
 - [2026-12-21] **V9.2 Step A (Openverse + Librosa Beat Sync):** เพิ่ม `scripts/openverse_harvester.py` (ค้นเพลง BGM & SFX CC0/CC-BY ไม่ใช้ Key) และ `scripts/beat_analyzer.py` (วิเคราะห์ BPM/strong_beats ด้วย `librosa` + NumPy fallback + ล็อกเพลง `chosen_bgm.txt` ฝัง `window.__BEAT_MAP__` ลง `index.html`)
+
+- [2026-12-21] **V9.2 Step B (Disney Motion FX + Beat-Synced Shake & Comic Lightning):** สร้าง `engine/v92_motion_fx.js` (กล้องเด้งดิสนีย์, ตึกสั่นลง `strong_beats`, กรอบสายฟ้า + เส้นสปีดไลน์ SVG, โหมดธรรมะฝุ่นแสงทอง, และ `window.V92Sprite` สำหรับ 2D Cutout), สร้าง `skills/motion_design_12_principles.md`, อัปเดต `beat_analyzer.py` ให้ฝัง inline อัตโนมัติลง `index.html` และเติมคลังเพลง Kevin MacLeod + SFX สะอาดครบทั้ง 3 โฟลเดอร์

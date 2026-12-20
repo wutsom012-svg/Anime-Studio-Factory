@@ -1153,5 +1153,24 @@ def main():
     _v7_sync_drive_and_sheet(script, str(script.get("story_mode") or os.environ.get("STORY_MODE", "")), _ep_imgs, status_label="ผลิตแล้ว")
 
 
+
+# === [V9.2 STEP_B_DHARMA_FX START] ===
+def _v92_attach_dharma_motion_fx():
+    import sys as _sys
+    from pathlib import Path as _Path
+    try:
+        _sc = _Path(__file__).resolve().parent
+        if str(_sc) not in _sys.path:
+            _sys.path.insert(0, str(_sc))
+        from beat_analyzer import pick_and_lock_episode_bgm as _lock_bgm
+        _root = _sc.parent
+        _htmls = sorted([p for p in _root.rglob("index.html") if "vendor" not in str(p) and "dharma" in str(p).lower()], key=lambda p: p.stat().st_mtime, reverse=True)
+        if _htmls:
+            _lock_bgm(_htmls[0].parent, category="dharma", html_path=_htmls[0])
+    except Exception as _de:
+        print(f"⚠️ [V9.2 Dharma FX] skip: {str(_de)[:90]}", flush=True)
+# === [V9.2 STEP_B_DHARMA_FX END] ===
+
 if __name__ == "__main__":
     main()
+    _v92_attach_dharma_motion_fx()
