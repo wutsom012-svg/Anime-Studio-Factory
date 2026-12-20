@@ -204,16 +204,28 @@ def pick_local_bgm(out_path, duration_sec: float = 60.0, category: str = "dharma
     try:
         bgm_root = Path(__file__).resolve().parent.parent / "assets" / "bgm"
         cat = "dharma" if any(k in str(category or "").lower() for k in ("dharma", "calm", "soft", "piano", "walk", "classic")) else "anime"
-        pool = []
-        for d in (bgm_root / cat, bgm_root):
-            if d.exists():
-                pool.extend([
-                    p for p in d.iterdir()
-                    if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 15000
-                ])
-        if not pool:
-            return False
-        pick = random.choice(pool)
+        pick = None
+
+        try:
+            from beat_analyzer import resolve_locked_bgm_path as _res_locked
+            locked = _res_locked(Path(str(out_path)).parent)
+            if locked and (cat in str(locked).lower() or "dharma" not in cat):
+                pick = locked
+        except Exception:
+            pass
+
+        if pick is None:
+            pool = []
+            for d in (bgm_root / cat, bgm_root):
+                if d.exists():
+                    pool.extend([
+                        p for p in d.iterdir()
+                        if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 15000
+                    ])
+            if not pool:
+                return False
+            pick = random.choice(pool)
+
         dur = max(10.0, float(duration_sec or 60.0))
         p_out = Path(str(out_path))
         p_out.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +242,7 @@ def pick_local_bgm(out_path, duration_sec: float = 60.0, category: str = "dharma
             capture_output=True, text=True, timeout=45,
         )
         if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 4000:
-            print(f"🎵 [Local BGM Pool ({cat})] ใช้เพลงฟรีจาก GitHub Repo: {pick.name} (0 API Quota!)", flush=True)
+            print(f"🎵 [Local BGM Pool ({cat})] ใช้เพลงตรงบีทจาก Repo: {pick.name} (0 API Quota!)", flush=True)
             return True
     except Exception as ex:
         print(f"⚠️ [Local BGM Pool] skip: {str(ex)[:90]}", flush=True)

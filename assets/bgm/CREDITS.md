@@ -1,6 +1,6 @@
-# Royalty-Free BGM Credits
+# Royalty-Free BGM Credits (Verified Instrumental Only)
 
-| File | Source | License | Original Path |
+| File | Source | License | Original Track |
 | :--- | :--- | :--- | :--- |
 | `anime/bgm_anime_01_8bit_action_final_boss_battl.mp3` | `zuujis-cc0/opengameart-music` | `CC0-1.0` | `8bit-action-final-boss-battle/8bit_action_final_boss_battle_bpm185_0.ogg` |
 | `anime/bgm_anime_02_8bit_action_final_boss_battl.mp3` | `zuujis-cc0/opengameart-music` | `CC0-1.0` | `8bit-action-final-boss-battle/8bit_action_final_boss_battle_climax_bpm200_0.ogg` |

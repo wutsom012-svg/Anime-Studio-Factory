@@ -50,3 +50,5 @@
 - [2026-12-19] **V9.0.4 Turbo Anime Voice & Kill Ghost Drone BGM:** เปลี่ยนเสียงอนิเมะเป็น `EDGE_NIWAT_FAST_PRO` (สปีด +22% / เป้า 16.5 cps + หางเสียง 0.08s ตัดความเนิบนาบ), ผูก `assets/bgm/` หน้า Lyria ใน `mix_bgm_sfx.py` และบล็อก Ambient Drone สังเคราะห์ ('เสียงเปรต') ถาวร
 
 - [2026-12-19] **V9.1 Clean Google TTS Reset:** รื้อ Wrapper เสียงที่ซ้อนทับ 5 ชั้น (`V8.9.2`–`V9.0.4`) และ F0 Gender Guard ออกทั้งหมด เหลือฟังก์ชัน Google TTS ชั้นเดียว (`GEMINI_GOOGLE_TTS`, ชาย=`Puck`, สปีด `1.22x`, สำรอง `gTTS`) ไม่วนลูป 100%
+
+- [2026-12-21] **V9.2 Step A (Openverse + Librosa Beat Sync):** เพิ่ม `scripts/openverse_harvester.py` (ค้นเพลง BGM & SFX CC0/CC-BY ไม่ใช้ Key) และ `scripts/beat_analyzer.py` (วิเคราะห์ BPM/strong_beats ด้วย `librosa` + NumPy fallback + ล็อกเพลง `chosen_bgm.txt` ฝัง `window.__BEAT_MAP__` ลง `index.html`)

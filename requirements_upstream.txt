@@ -3,3 +3,5 @@ scenedetect[opencv]
 faster-whisper
 pyyaml
 gTTS
+librosa
+soundfile

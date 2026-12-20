@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+# V9.2 Step A: Librosa Beat & Energy Analyzer + Deterministic BGM Lock (Anime + Dharma Studio)
+import argparse
+import json
+import os
+import random
+import re
+import subprocess
+import wave
+from pathlib import Path
+from typing import Optional
+import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BGM_ROOT = REPO_ROOT / "assets" / "bgm"
+
+
+def _decode_mono_f32(audio_path: Path, sr: int = 22050, max_sec: float = 120.0) -> np.ndarray:
+    try:
+        cmd = [
+            "ffmpeg", "-v", "error", "-i", str(audio_path),
+            "-t", f"{max_sec:.2f}", "-ac", "1", "-ar", str(sr),
+            "-f", "f32le", "-",
+        ]
+        pr = subprocess.run(cmd, capture_output=True, timeout=45)
+        if pr.returncode == 0 and len(pr.stdout) >= sr * 2:
+            return np.frombuffer(pr.stdout, dtype=np.float32).copy()
+    except Exception:
+        pass
+
+    if audio_path.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                nch = wf.getnchannels()
+                fr = wf.getframerate()
+                nframes = min(wf.getnframes(), int(fr * max_sec))
+                raw = wf.readframes(nframes)
+                arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                if nch > 1:
+                    arr = arr.reshape(-1, nch).mean(axis=1)
+                if fr != sr and len(arr) > 0:
+                    x_old = np.linspace(0.0, 1.0, len(arr))
+                    x_new = np.linspace(0.0, 1.0, int(len(arr) * sr / fr))
+                    arr = np.interp(x_new, x_old, arr).astype(np.float32)
+                return arr
+        except Exception:
+            pass
+    return np.zeros(0, dtype=np.float32)
+
+
+def _analyze_with_librosa(y: np.ndarray, sr: int) -> dict:
+    import librosa
+
+    hop = 512
+    onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
+    tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=hop)
+    bpm = float(np.asarray(tempo).reshape(-1)[0]) if np.size(tempo) > 0 else 120.0
+    beat_times = librosa.frames_to_time(beat_frames, sr=sr, hop_length=hop)
+
+    strong_beats = []
+    if len(beat_frames) > 0:
+        valid_frames = np.clip(beat_frames, 0, max(0, len(onset_env) - 1))
+        strengths = onset_env[valid_frames]
+        thresh = float(np.percentile(strengths, 68)) if len(strengths) >= 4 else float(np.mean(strengths))
+        for idx, (bt, st) in enumerate(zip(beat_times, strengths)):
+            if st >= thresh or (idx % 4 == 0):
+                strong_beats.append(round(float(bt), 3))
+
+    return {
+        "engine": "librosa",
+        "bpm": round(bpm, 1),
+        "beats": [round(float(t), 3) for t in beat_times],
+        "strong_beats": sorted(set(strong_beats)),
+    }
+
+
+def _analyze_numpy_fallback(y: np.ndarray, sr: int) -> dict:
+    hop = 512
+    win = 1024
+    n_frames = max(0, (len(y) - win) // hop)
+    if n_frames < 10:
+        return {"engine": "numpy_fallback", "bpm": 120.0, "beats": [], "strong_beats": []}
+
+    hann = np.hanning(win).astype(np.float32)
+    prev_mag = None
+    flux = np.zeros(n_frames, dtype=np.float32)
+    for i in range(n_frames):
+        seg = y[i * hop : i * hop + win] * hann
+        mag = np.abs(np.fft.rfft(seg))
+        if prev_mag is not None:
+            diff = mag - prev_mag
+            flux[i] = float(np.sum(diff[diff > 0]))
+        prev_mag = mag
+
+    if np.max(flux) > 1e-6:
+        flux = flux / np.max(flux)
+    fps = sr / hop
+    min_gap = max(1, int(0.34 * fps))
+    med = float(np.median(flux))
+    std = float(np.std(flux))
+    thresh = med + std * 0.85
+
+    beats = []
+    strong = []
+    last_i = -min_gap
+    for i in range(1, n_frames - 1):
+        if i - last_i < min_gap:
+            continue
+        if flux[i] > thresh and flux[i] >= flux[i - 1] and flux[i] >= flux[i + 1]:
+            t_sec = round(i / fps, 3)
+            beats.append(t_sec)
+            if flux[i] > med + std * 1.45:
+                strong.append(t_sec)
+            last_i = i
+
+    bpm = 120.0
+    if len(beats) >= 4:
+        diffs = np.diff(beats)
+        diffs = diffs[(diffs >= 0.30) & (diffs <= 1.20)]
+        if len(diffs) > 0:
+            bpm = round(float(60.0 / np.median(diffs)), 1)
+
+    if not strong and beats:
+        strong = beats[::4]
+
+    return {
+        "engine": "numpy_fallback",
+        "bpm": bpm,
+        "beats": beats,
+        "strong_beats": strong,
+    }
+
+
+def _compute_energy_10hz(y: np.ndarray, sr: int) -> list:
+    step = max(1, sr // 10)
+    n_bins = len(y) // step
+    if n_bins <= 0:
+        return []
+    reshaped = y[: n_bins * step].reshape(n_bins, step)
+    rms = np.sqrt(np.mean(reshaped * reshaped, axis=1) + 1e-12)
+    mx = float(np.max(rms)) or 1.0
+    return [round(float(v / mx), 3) for v in rms]
+
+
+def analyze_bgm_beats(audio_path, out_json_path=None, max_sec: float = 120.0) -> dict:
+    p = Path(str(audio_path))
+    sr = 22050
+    result = {
+        "source": p.name,
+        "bgm_path": str(p),
+        "duration_sec": 0.0,
+        "engine": "none",
+        "bpm": 120.0,
+        "beats": [],
+        "strong_beats": [],
+        "energy_10hz": [],
+    }
+    if not p.exists() or p.stat().st_size < 4000:
+        return result
+
+    y = _decode_mono_f32(p, sr=sr, max_sec=max_sec)
+    if y.size < sr:
+        return result
+
+    result["duration_sec"] = round(float(y.size / sr), 2)
+    try:
+        core = _analyze_with_librosa(y, sr)
+    except Exception:
+        core = _analyze_numpy_fallback(y, sr)
+
+    result.update(core)
+    result["energy_10hz"] = _compute_energy_10hz(y, sr)
+
+    if out_json_path:
+        out_p = Path(str(out_json_path))
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+
+    print(
+        f"🥁 [V9.2 Beat Analyzer ({result['engine']})] {p.name}: "
+        f"BPM={result['bpm']} | beats={len(result['beats'])} | strong={len(result['strong_beats'])}",
+        flush=True,
+    )
+    return result
+
+
+def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None) -> dict:
+    ep_p = Path(str(ep_dir))
+    ep_p.mkdir(parents=True, exist_ok=True)
+    cat = "dharma" if "dharma" in str(category or "").lower() else "anime"
+
+    pool = []
+    for d in (BGM_ROOT / cat, BGM_ROOT):
+        if d.exists():
+            pool.extend([
+                f for f in sorted(d.iterdir())
+                if f.is_file() and f.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and f.stat().st_size > 20000
+            ])
+        if pool:
+            break
+
+    if not pool:
+        return {}
+
+    chosen = random.choice(pool)
+    rel_bgm = str(chosen.relative_to(REPO_ROOT)) if str(chosen).startswith(str(REPO_ROOT)) else str(chosen)
+    (ep_p / "chosen_bgm.txt").write_text(rel_bgm + "\n", encoding="utf-8")
+    os.environ["CHOSEN_BGM_PATH"] = str(chosen)
+
+    beat_map = analyze_bgm_beats(chosen, out_json_path=ep_p / "beat_map.json")
+    beat_map["category"] = cat
+
+    if html_path:
+        hp = Path(str(html_path))
+        if hp.exists():
+            htxt = hp.read_text(encoding="utf-8")
+            compact = json.dumps(
+                {
+                    "source": beat_map.get("source", ""),
+                    "category": cat,
+                    "bpm": beat_map.get("bpm", 120.0),
+                    "beats": beat_map.get("beats", []),
+                    "strong_beats": beat_map.get("strong_beats", []),
+                    "energy_10hz": beat_map.get("energy_10hz", []),
+                },
+                ensure_ascii=False,
+            )
+            tag = f'<script id="v92-beat-map">window.__BEAT_MAP__ = {compact};</script>'
+            if 'id="v92-beat-map"' in htxt:
+                htxt = re.sub(r'<script id="v92-beat-map">[\s\S]*?</script>', tag, htxt, count=1)
+            elif "</head>" in htxt:
+                htxt = htxt.replace("</head>", f"  {tag}\n</head>", 1)
+            elif "</body>" in htxt:
+                htxt = htxt.replace("</body>", f"  {tag}\n</body>", 1)
+            else:
+                htxt += "\n" + tag
+            hp.write_text(htxt, encoding="utf-8")
+            print(f"🎯 [V9.2 Beat Sync] ล็อกเพลง {chosen.name} + ฝัง __BEAT_MAP__ ลง {hp.name} สำเร็จ!", flush=True)
+
+    return beat_map
+
+
+def resolve_locked_bgm_path(hint_dir=None) -> Optional[Path]:
+    env_p = os.environ.get("CHOSEN_BGM_PATH", "").strip()
+    if env_p:
+        p = Path(env_p)
+        if not p.is_absolute():
+            p = REPO_ROOT / p
+        if p.exists() and p.stat().st_size > 15000:
+            return p
+
+    search_dirs = []
+    if hint_dir:
+        hd = Path(str(hint_dir))
+        search_dirs.append(hd if hd.is_dir() else hd.parent)
+    eps_root = REPO_ROOT / "episodes"
+    if eps_root.exists():
+        ep_dirs = sorted(
+            [d for d in eps_root.iterdir() if d.is_dir() and (d / "chosen_bgm.txt").exists()],
+            key=lambda d: (d / "chosen_bgm.txt").stat().st_mtime,
+            reverse=True,
+        )
+        search_dirs.extend(ep_dirs[:2])
+
+    for sd in search_dirs:
+        cf = sd / "chosen_bgm.txt"
+        if cf.exists():
+            raw = cf.read_text(encoding="utf-8").strip().splitlines()
+            if raw:
+                p = Path(raw[0].strip())
+                if not p.is_absolute():
+                    p = REPO_ROOT / p
+                if p.exists() and p.stat().st_size > 15000:
+                    return p
+    return None
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Analyze BGM beat timestamps via librosa")
+    ap.add_argument("audio", help="Path to BGM audio file")
+    ap.add_argument("-o", "--out", default="", help="Output beat_map.json path")
+    args = ap.parse_args()
+    data = analyze_bgm_beats(args.audio, args.out or None)
+    if not args.out:
+        print(json.dumps({"bpm": data["bpm"], "beats_count": len(data["beats"]), "strong_count": len(data["strong_beats"]), "engine": data["engine"]}))

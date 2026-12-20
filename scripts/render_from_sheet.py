@@ -1392,9 +1392,31 @@ if "_generate_image_cf_pool" in globals():
 
 
 
+
+# === [V9.2 STEP_A_BEAT_SYNC START] ===
+def _v92_attach_episode_beat_sync():
+    import sys as _sys
+    from pathlib import Path as _Path
+    try:
+        _sc_dir = _Path(__file__).resolve().parent
+        if str(_sc_dir) not in _sys.path:
+            _sys.path.insert(0, str(_sc_dir))
+        from beat_analyzer import pick_and_lock_episode_bgm as _lock_bgm
+        _eps = _sc_dir.parent / "episodes"
+        if not _eps.exists():
+            return
+        _htmls = sorted(_eps.glob("*/index.html"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if _htmls:
+            _hp = _htmls[0]
+            _lock_bgm(_hp.parent, category="anime", html_path=_hp)
+    except Exception as _be:
+        print(f"⚠️ [V9.2 Beat Sync] skip: {str(_be)[:90]}", flush=True)
+# === [V9.2 STEP_A_BEAT_SYNC END] ===
+
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:
         print(f"❌ V27.5 Failed: {e}", file=sys.stderr, flush=True)
         sys.exit(1)
+    _v92_attach_episode_beat_sync()
