@@ -1,0 +1,122 @@
+[
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_idle.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F9CD-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1567,
+    "note": "ยืนปกติ (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_step.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F6B6-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1459,
+    "note": "เดิน (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_talk.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F64B-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 3410,
+    "note": "ยกมือพูด/อธิบาย (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_blink.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F926-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 3098,
+    "note": "กุมขมับ/ตกใจ (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_run.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F3C3-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1776,
+    "note": "วิ่งหนี/พุ่ง (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_a_no.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F645-200D-2642-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 3594,
+    "note": "กากบาทห้าม/ปฏิเสธ (Actor A)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_idle.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F9CD-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1843,
+    "note": "ยืนปกติ (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_step.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F6B6-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1669,
+    "note": "เดิน (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_talk.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F481-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 2852,
+    "note": "แบมือพูด/แซว (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_blink.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F937-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 3604,
+    "note": "ยักไหล่/งง (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_run.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F3C3-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 1985,
+    "note": "วิ่ง/พุ่ง (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/openmoji_actors/actor_b_spin.svg",
+    "source_repo": "hfg-gmuend/openmoji",
+    "source_path": "color/svg/1F938-200D-2640-FE0F.svg",
+    "license": "CC-BY-SA-4.0",
+    "bytes": 2011,
+    "note": "ตีลังกา/เหวี่ยงหมุน (Actor B)"
+  },
+  {
+    "local_path": "assets/characters_github/raw/loktar00__sprite-stack-animation/sheet.png",
+    "source_repo": "loktar00/sprite-stack-animation",
+    "source_path": "skills/animated-sprite-stacks/template/examples/robot/art/sheet.png",
+    "license": "MIT",
+    "bytes": 7336,
+    "note": "GitHub Search: 2d character sprite png"
+  },
+  {
+    "local_path": "assets/characters_github/raw/loktar00__sprite-stack-animation/sheet.png",
+    "source_repo": "loktar00/sprite-stack-animation",
+    "source_path": "skills/animated-sprite-stacks/template/art/sheet.png",
+    "license": "MIT",
+    "bytes": 18960,
+    "note": "GitHub Search: 2d character sprite png"
+  },
+  {
+    "local_path": "assets/characters_github/raw/Hector0929__agent-sprite-forge-sheet/hero.rig.svg",
+    "source_repo": "Hector0929/agent-sprite-forge-sheet",
+    "source_path": "skills/codeart2d/examples/hero.rig.svg",
+    "license": "MIT",
+    "bytes": 3295,
+    "note": "GitHub Search: 2d character sprite png"
+  }
+]

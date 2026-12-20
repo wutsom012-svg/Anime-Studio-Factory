@@ -24,7 +24,7 @@ HF_H = 1280
 def _load_character_png_map_json() -> str:
     import base64
     cmap = {}
-    cdir = Path("assets/characters")
+    cdir = Path("assets/characters_github/active_rig") if (os.environ.get("USE_GITHUB_CHARACTERS", "false").strip().lower() in ("true", "1", "yes", "on") and Path("assets/characters_github/active_rig/ton.png").exists()) else Path("assets/characters")
     if cdir.exists():
         for p in sorted(cdir.glob("*.png")):
             if p.stat().st_size > 2000:

@@ -56,3 +56,5 @@
 - [2026-12-21] **V9.2 Step B (Disney Motion FX + Beat-Synced Shake & Comic Lightning):** สร้าง `engine/v92_motion_fx.js` (กล้องเด้งดิสนีย์, ตึกสั่นลง `strong_beats`, กรอบสายฟ้า + เส้นสปีดไลน์ SVG, โหมดธรรมะฝุ่นแสงทอง, และ `window.V92Sprite` สำหรับ 2D Cutout), สร้าง `skills/motion_design_12_principles.md`, อัปเดต `beat_analyzer.py` ให้ฝัง inline อัตโนมัติลง `index.html` และเติมคลังเพลง Kevin MacLeod + SFX สะอาดครบทั้ง 3 โฟลเดอร์
 
 - [2026-12-21] **V9.2 Step C (Single-Shot TTS + Auto-Align + Karaoke Sync):** เพิ่ม `scripts/single_shot_tts.py` (เจนเสียง Google Gemini TTS ครั้งเดียวทั้งตอน voice=`Puck`, speed=`1.20x`, ตัดแบ่ง `s01.mp3..sNN.mp3` ด้วย silencedetect+DP), ปลุก `engine/karaoke_sync.js` (ซับคาราโอเกะเด้งตามคำ z-index 65 ไม่สั่นตามกล้อง), เพิ่ม `pythainlp`, และลบเพลง Jingle Bells ออกจาก `assets/bgm/dharma/`
+
+- [2026-12-21] **V9.2-F GitHub Character Pack:** ค้นหาและคัดลอกไฟล์เต็มตัวละคร 2D หลายท่าจาก GitHub ลง `assets/characters_github/raw/` (15 ไฟล์) + ประกอบ `active_rig/` พื้นใสแยกจาก `assets/characters/` เดิม พร้อมปุ่ม `use_github_characters` ใน `dharma_studio.yml`
