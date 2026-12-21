@@ -408,30 +408,44 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
 </style>
 </head>
 <body>
-  {"".join(rendered_scenes_html)}
+  <div id="ep_stage" data-composition-id="ep_stage" data-start="0" data-duration="{total_dur}" style="position:fixed;inset:0;width:1080px;height:1920px;overflow:hidden;">{"".join(rendered_scenes_html)}</div>
   <script>
     (function () {{
       var scenes = Array.from(document.querySelectorAll(".shadian-scene"));
       var totalDur = {total_dur};
-      var tl = window.gsap ? window.gsap.timeline({{ paused: false }}) : null;
-      if (tl) {{ tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none" }}, 0); }}
       function syncScene(t) {{
+        window.__HF_TIME__ = t;
         for (var i = 0; i < scenes.length; i++) {{
           var s = Number(scenes[i].dataset.start || 0);
           var e = Number(scenes[i].dataset.end || 0);
           var on = (t >= s && t < e) || (i === scenes.length - 1 && t >= s);
           scenes[i].classList.toggle("active", on);
         }}
+        if (typeof window.__V92_RENDER_AT__ === "function") window.__V92_RENDER_AT__(t);
+        if (typeof window.__V92_COMIC_KIT_AT__ === "function") window.__V92_COMIC_KIT_AT__(t);
+        if (typeof window.__V92_KARAOKE_AT__ === "function") window.__V92_KARAOKE_AT__(t);
       }}
-      function getT() {{
-        if (typeof window.__HF_TIME__ === "number") return window.__HF_TIME__;
-        if (window.gsap && window.gsap.globalTimeline) return window.gsap.globalTimeline.time();
-        return 0;
+      window.__timelines = window.__timelines || {{}};
+      if (window.gsap) {{
+        var tl = window.gsap.timeline({{ paused: true }});
+        tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none", onUpdate: function () {{ syncScene(tl.time()); }} }}, 0);
+        var _oS = tl.seek.bind(tl); tl.seek = function (v, sup) {{ var r = _oS(v, sup); syncScene(tl.time()); return r; }};
+        var _oT = tl.time.bind(tl); tl.time = function (v, sup) {{ var r = _oT(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
+        var _oP = tl.progress.bind(tl); tl.progress = function (v, sup) {{ var r = _oP(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
+        var _oTot = tl.totalTime.bind(tl); tl.totalTime = function (v, sup) {{ var r = _oTot(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
+        window.__timelines["ep_stage"] = tl;
+      }} else {{
+        var _ct = 0;
+        window.__timelines["ep_stage"] = {{
+          pause: function () {{ return this; }}, play: function () {{ return this; }},
+          duration: function () {{ return totalDur; }}, totalDuration: function () {{ return totalDur; }},
+          time: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
+          totalTime: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
+          seek: function (v) {{ _ct = Number(v) || 0; syncScene(_ct); return this; }},
+          progress: function (p) {{ if (typeof p === "number") {{ _ct = p * totalDur; syncScene(_ct); return this; }} return totalDur > 0 ? (_ct / totalDur) : 0; }}
+        }};
       }}
       syncScene(0);
-      if (window.gsap && window.gsap.ticker) {{
-        window.gsap.ticker.add(function () {{ syncScene(getT()); }});
-      }}
     }})();
   </script>
 </body>

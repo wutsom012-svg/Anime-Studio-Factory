@@ -476,15 +476,15 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
 </style>
 </head>
 <body>
-  {"".join(scene_html_blocks)}
-  <svg id="golden-motes" viewBox="0 0 1080 1920" preserveAspectRatio="none"></svg>
+  <div id="ep_stage" data-composition-id="ep_stage" data-start="0" data-duration="{total_dur}" style="position:fixed;inset:0;width:1080px;height:1920px;overflow:hidden;">
+    {"".join(scene_html_blocks)}
+    <svg id="golden-motes" viewBox="0 0 1080 1920" preserveAspectRatio="none"></svg>
+  </div>
   <script>
     (function () {{
       var scenes = Array.from(document.querySelectorAll(".pure-scene"));
       var totalDur = {total_dur};
-      if (window.gsap) {{
-        window.gsap.timeline({{ paused: false }}).to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none" }}, 0);
-      }}
+      // Timeline registered deterministically below as window.__timelines["ep_stage"]
       var svg = document.getElementById("golden-motes");
       var ns = "http://www.w3.org/2000/svg";
       var motes = [];
@@ -535,14 +535,36 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           mt.el.setAttribute("opacity", (mt.op * (0.65 + 0.35 * Math.sin(t * 1.4 + mt.s))).toFixed(3));
         }}
       }}
-      function getT() {{
-        if (typeof window.__HF_TIME__ === "number") return window.__HF_TIME__;
-        if (window.gsap && window.gsap.globalTimeline) return window.gsap.globalTimeline.time();
-        return 0;
+      window.__timelines = window.__timelines || {{}};
+      var _tl = null;
+      if (window.gsap) {{
+        _tl = window.gsap.timeline({{ paused: true }});
+        _tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none", onUpdate: function () {{ renderFrame(_tl.time()); }} }}, 0);
+        var _oSeek = _tl.seek.bind(_tl);
+        _tl.seek = function (v, sup) {{ var r = _oSeek(v, sup); renderFrame(_tl.time()); return r; }};
+        var _oTime = _tl.time.bind(_tl);
+        _tl.time = function (v, sup) {{ var r = _oTime(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
+        var _oProg = _tl.progress.bind(_tl);
+        _tl.progress = function (v, sup) {{ var r = _oProg(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
+        var _oTot = _tl.totalTime.bind(_tl);
+        _tl.totalTime = function (v, sup) {{ var r = _oTot(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
+        window.__timelines["ep_stage"] = _tl;
+      }} else {{
+        var _curT = 0;
+        _tl = {{
+          pause: function () {{ return this; }},
+          play: function () {{ return this; }},
+          duration: function () {{ return totalDur; }},
+          totalDuration: function () {{ return totalDur; }},
+          time: function (v) {{ if (typeof v === "number") {{ _curT = v; renderFrame(_curT); return this; }} return _curT; }},
+          totalTime: function (v) {{ if (typeof v === "number") {{ _curT = v; renderFrame(_curT); return this; }} return _curT; }},
+          seek: function (v) {{ _curT = Number(v) || 0; renderFrame(_curT); return this; }},
+          progress: function (p) {{ if (typeof p === "number") {{ _curT = p * totalDur; renderFrame(_curT); return this; }} return totalDur > 0 ? (_curT / totalDur) : 0; }}
+        }};
+        window.__timelines["ep_stage"] = _tl;
       }}
+      window.__renderAt = renderFrame;
       renderFrame(0);
-      if (window.gsap && window.gsap.ticker) window.gsap.ticker.add(function () {{ renderFrame(getT()); }});
-      else (function loop() {{ renderFrame(getT()); requestAnimationFrame(loop); }})();
     }})();
   </script>
 </body>
@@ -550,6 +572,14 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
 """
     html_path = out_dir / "index.html"
     html_path.write_text(html_doc, encoding="utf-8")
+
+    os.environ["COMIC_ACTION_FX"] = "false"
+    os.environ["ENABLE_V92_MOTION_FX"] = "false"
+    if pick_and_lock_episode_bgm:
+        try:
+            pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=None, fx_mode="dharma")
+        except Exception as _be:
+            print(f"⚠️ [BGM Lock] skip: {str(_be)[:80]}", flush=True)
 
     meta_obj = {
         "episode_id": script.get("episode_id", "DHARMA60_EP"),
@@ -566,14 +596,6 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         "scenes": timings,
     }
     (out_dir / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    os.environ["COMIC_ACTION_FX"] = "false"
-    os.environ["ENABLE_V92_MOTION_FX"] = "false"
-    if pick_and_lock_episode_bgm:
-        try:
-            pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=None, fx_mode="dharma")
-        except Exception as _be:
-            print(f"⚠️ [BGM Lock] skip: {str(_be)[:80]}", flush=True)
 
     _log_to_dharma_sheet(script)
     print(f"🪷✨ [DHARMA_60S_PURE] ประกอบคลิปธรรมะบริสุทธิ์ (0 ต้น!) สำเร็จ: {len(scenes)} ซีน, {total_dur:.1f}s -> {html_path}", flush=True)
