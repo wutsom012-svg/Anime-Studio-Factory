@@ -122,6 +122,13 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.11'
+    - name: Cache Pip & Playwright (ซิงก์ความเร็วเดียวกับ Dharma Studio)
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/pip
+          ~/.cache/ms-playwright
+        key: asf-anime-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
     - name: Install FFmpeg, Thai Fonts & Python Audio Tools
       run: 'sudo apt-get update
 
@@ -186,3 +193,11 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
+
+    - name: Upload Anime MP4 to Google Drive (06_อนิเมะ_AutoAnime)
+      if: success()
+      env:
+        DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+        STORY_MODE: AUTO_ANIME
+        DRIVE_SUBFOLDER: 06_อนิเมะ_AutoAnime
+      run: python scripts/upload_anime_drive.py

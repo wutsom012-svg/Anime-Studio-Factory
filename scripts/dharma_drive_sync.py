@@ -8,6 +8,48 @@ import requests
 
 _SETTINGS_CACHE: dict | None = None
 
+MODE_TO_DRIVE_SUBFOLDER = {
+    "DHARMA_60S_PURE": "01_ธรรมะ60วิ_PURE",
+    "TRIPITAKA_SERIES": "02_พระไตรปิฎก_84000",
+    "WALK_TON_FRIEND": "03_ต้นและเพื่อน_2D",
+    "COMIC_TON_FRIEND": "03_ต้นและเพื่อน_2D",
+    "WALK_NEN_DHARMA": "03_ต้นและเพื่อน_2D",
+    "SHADIAN_ASSET_DIRECTOR": "04_Shadian_เย่เสี่ยวเสวี่ย",
+    "CLASSIC_STORY_PREMIUM": "05_ธรรมะซีนีมาติก_อื่นๆ",
+    "HOOK_TRIPITAKA": "05_ธรรมะซีนีมาติก_อื่นๆ",
+    "SURREAL_DHARMA_ART": "05_ธรรมะซีนีมาติก_อื่นๆ",
+    "AUTO_ANIME": "06_อนิเมะ_AutoAnime",
+    "ANIME": "06_อนิเมะ_AutoAnime",
+}
+
+
+def resolve_drive_subfolder(story_mode: str = "", episode_code: str = "") -> str:
+    env_sub = os.environ.get("DRIVE_SUBFOLDER", "").strip()
+    if env_sub:
+        return env_sub
+    m = str(story_mode or "").strip().upper()
+    if not m:
+        meta_p = Path("_hf_project/meta.json")
+        if meta_p.exists():
+            try:
+                m = str(json.loads(meta_p.read_text(encoding="utf-8")).get("story_mode") or "").strip().upper()
+            except Exception:
+                pass
+    if not m:
+        m = str(os.environ.get("STORY_MODE", "")).strip().upper()
+    if not m:
+        ec = str(episode_code or "").upper()
+        if ec.startswith("TIPITAKA"):
+            m = "TRIPITAKA_SERIES"
+        elif ec.startswith(("PURE-", "EP01_YEAR")):
+            m = "DHARMA_60S_PURE"
+        elif ec.startswith("SHADIAN"):
+            m = "SHADIAN_ASSET_DIRECTOR"
+        elif ec.startswith(("ANIME", "EP")):
+            m = "AUTO_ANIME"
+    return MODE_TO_DRIVE_SUBFOLDER.get(m, "05_ธรรมะซีนีมาติก_อื่นๆ")
+
+
 
 def fetch_sheet_control_settings(force_refresh: bool = False) -> dict:
     global _SETTINGS_CACHE
@@ -79,7 +121,7 @@ def build_voices_summary(script_data: dict) -> str:
     return ", ".join(seen)
 
 
-def upload_episode_images_to_drive(episode_code: str, image_paths: list) -> str:
+def upload_episode_images_to_drive(episode_code: str, image_paths: list, story_mode: str = "") -> str:
     cfg = fetch_sheet_control_settings()
     if str(cfg.get("upload_drive_mode", "MP4_AND_IMAGES")).upper() == "OFF":
         print("ℹ️ ปิดการเก็บรูปลง Drive ตามตั้งค่าในชีต", flush=True)
@@ -109,6 +151,7 @@ def upload_episode_images_to_drive(episode_code: str, image_paths: list) -> str:
                 json={
                     "action": "upload_episode_image",
                     "episode_code": episode_code,
+                    "subfolder": resolve_drive_subfolder(story_mode, episode_code),
                     "filename": p.name,
                     "mime_type": mime,
                     "base64": b64,
@@ -126,7 +169,7 @@ def upload_episode_images_to_drive(episode_code: str, image_paths: list) -> str:
     return folder_url
 
 
-def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path) -> str:
+def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str = "") -> str:
     gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
     p = Path(mp4_path)
     if not gas_url or not p.exists():
@@ -150,7 +193,8 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path) -> str:
         send_p = shrunk
         size_mb = send_p.stat().st_size / (1024 * 1024)
 
-    print(f"☁️ กำลังอัปโหลดคลิป MP4 ({size_mb:.2f} MB) ขึ้น Google Drive (Dharma_Finished_Videos/{episode_code}.mp4)...", flush=True)
+    sub_folder = resolve_drive_subfolder(story_mode, episode_code)
+    print(f"☁️ กำลังอัปโหลดคลิป MP4 ({size_mb:.2f} MB) ขึ้น Google Drive (Dharma_Finished_Videos/{sub_folder}/{episode_code}.mp4)...", flush=True)
     b64 = base64.b64encode(send_p.read_bytes()).decode("ascii")
     try:
         r = requests.post(
@@ -158,6 +202,8 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path) -> str:
             json={
                 "action": "upload_episode_video",
                 "episode_code": episode_code,
+                "story_mode": story_mode or os.environ.get("STORY_MODE", ""),
+                "subfolder": sub_folder,
                 "filename": f"{episode_code}.mp4",
                 "base64": b64,
             },
@@ -194,7 +240,7 @@ def sync_episode_to_sheet_v7(
     if _src_m == "RANDOM" or not ep_code or ep_code.startswith(("EP-AUTO", "PILOT", "V62-", "DHARMA_")) :
         ep_code = "RND-" + datetime.now(timezone(timedelta(hours=7))).strftime("%m%d-%H%M")
         script_data["episode_code"] = ep_code
-    drive_url = upload_episode_images_to_drive(ep_code, image_paths or []) if image_paths else ""
+    drive_url = upload_episode_images_to_drive(ep_code, image_paths or [], story_mode=story_mode) if image_paths else ""
 
     payload = {
         "action": "log_dharma_episode",

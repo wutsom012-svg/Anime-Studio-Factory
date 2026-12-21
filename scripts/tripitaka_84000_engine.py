@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-# Anime-Studio-Factory V9.9 — TRIPITAKA_SERIES 84000.org Auto-Series Engine
-# ใช้เฉพาะโหมด "📖 สารคดีพระไตรปิฎกจริงจัง" (TRIPITAKA_SERIES) เท่านั้น ไม่กระทบโหมดอื่น
+# Anime-Studio-Factory V10.0-C — TRIPITAKA_SERIES 84000.org Auto-Series Engine
+# ใช้เฉพาะโหมดพระไตรปิฎก (Workflow: tripitaka_series.yml หรือ TRIPITAKA_SERIES) เท่านั้น!
 from __future__ import annotations
 
+import html as html_lib
 import json
 import os
 import re
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -28,24 +30,25 @@ if str(SCRIPTS_DIR) not in sys.path:
 import dharma_pure_60s_engine as pure_engine
 
 CURSOR_PATH = REPO_ROOT / "episodes" / "tipitaka_84000_cursor.json"
+LIBRARY_DIR = REPO_ROOT / "episodes" / "tripitaka_library"
 HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BASE_READ_URL = "https://84000.org/tipitaka/pitaka_item/read_page.php"
 
 DEFAULT_CURSOR: Dict[str, Any] = {
     "book": 12,
-    "page": 2,
+    "page": 1,
     "pages_per_ep": 1,
     "edition": "thai",
     "episode_no": 1,
     "last_summary": "",
     "last_title": "",
-    "last_url": "https://84000.org/tipitaka/pitaka_item/read_page.php?book=12&page=2&pages=1&pagebreak=0&edition=thai",
+    "last_url": "https://84000.org/tipitaka/pitaka_item/read_page.php?book=12&page=1&pages=1&pagebreak=0&edition=thai",
 }
 
 
 class _VisibleTextExtractor(HTMLParser):
     SKIP_TAGS = {"script", "style", "select", "option", "form", "button", "noscript", "head"}
-    BLOCK_TAGS = {"p", "br", "div", "tr", "li", "h1", "h2", "h3", "h4", "hr", "pre", "blockquote"}
+    BLOCK_TAGS = {"p", "br", "div", "tr", "td", "th", "table", "li", "h1", "h2", "h3", "h4", "hr", "pre", "blockquote", "center", "dd", "dt"}
 
     def __init__(self) -> None:
         super().__init__()
@@ -71,42 +74,33 @@ class _VisibleTextExtractor(HTMLParser):
             self._parts.append(data)
 
     def get_text(self) -> str:
-        return "".join(self._parts)
+        return html_lib.unescape("".join(self._parts))
+
+
+def _count_thai(text: str) -> int:
+    return len(re.findall(r"[\u0e00-\u0e7f]", text or ""))
 
 
 def _decode_84000_html(raw_bytes: bytes, content_type: str = "") -> str:
-    candidates: List[str] = []
     ct_low = str(content_type or "").lower()
-    if "874" in ct_low or "tis-620" in ct_low or "tis620" in ct_low:
-        candidates.extend(["cp874", "utf-8"])
-    else:
-        candidates.extend(["utf-8", "cp874"])
-
-    best_txt = ""
-    best_score = -10**9
-    for enc in candidates:
+    cands = ["cp874", "utf-8"] if ("874" in ct_low or "tis-620" in ct_low or "tis620" in ct_low) else ["utf-8", "cp874"]
+    best_txt, best_score = "", -10**9
+    for enc in cands:
         try:
             txt = raw_bytes.decode(enc, errors="replace")
-            thai_chars = len(re.findall(r"[\u0e00-\u0e7f]", txt))
-            bad_chars = txt.count("\ufffd")
-            score = thai_chars - bad_chars * 20
+            score = _count_thai(txt) - txt.count("\ufffd") * 25
             if score > best_score:
-                best_score = score
-                best_txt = txt
+                best_score, best_txt = score, txt
         except Exception:
             continue
     return best_txt or raw_bytes.decode("utf-8", errors="ignore")
 
 
-def _clean_84000_body(html_text: str) -> Tuple[str, str]:
-    parser = _VisibleTextExtractor()
-    parser.feed(html_text)
-    raw_lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in parser.get_text().splitlines()]
-    lines = [ln for ln in raw_lines if ln]
-
+def _clean_84000_lines(lines: List[str], book: int, page: int) -> Tuple[str, str]:
+    # คัดแยกหัวข้อเล่ม/หน้า และเนื้อความพระไตรปิฎกแท้ (กันลบเนื้อหาจริงและมี fallback อัตโนมัติ)
     header_title = ""
     body_lines: List[str] = []
-    skip_exact = (
+    boilerplate = (
         "นะโม ตัสสะ",
         "นโม ตสฺส",
         "ขอนอบน้อมแด่พระผู้มีพระภาค",
@@ -116,58 +110,203 @@ def _clean_84000_body(html_text: str) -> Tuple[str, str]:
         "สารบัญพระไตรปิฎก",
         "จัดทำโดย",
         "สงวนลิขสิทธิ์",
+        "ค้นพระไตรปิฎก",
+        "หนังสือธรรมะ",
         "84000.org",
     )
 
-    started_body = False
+    started = False
     for ln in lines:
-        if any(s in ln for s in skip_exact):
+        if ln.startswith(("Title:", "URL Source:", "Markdown Content:", "![", "[![", "Published Time:")):
+            continue
+        if len(ln) < 160 and any(s in ln for s in boilerplate):
             continue
         if re.match(r"^พระไตรปิฎกเล่มที่\s+", ln):
             header_title = ln if not header_title else (header_title + " " + ln)
             continue
-        if re.match(r"^(?:มัชฌิมนิกาย|ทีฆนิกาย|สังยุตตนิกาย|อังคุตตรนิกาย|ขุททกนิกาย|พระวินัยปิฎก|พระอภิธรรมปิฎก)", ln) and len(ln) < 80 and not started_body:
+        if re.match(r"^(?:มัชฌิมนิกาย|ทีฆนิกาย|สังยุตตนิกาย|อังคุตตรนิกาย|ขุททกนิกาย|พระวินัยปิฎก|พระอภิธรรมปิฎก)", ln) and len(ln) < 90 and not started:
             header_title = (header_title + " — " + ln).strip(" —")
             continue
         if re.match(r"^หน้าที่\s*[๐-๙0-9]+\.?$", ln):
-            started_body = True
+            started = True
             continue
-        if re.match(r"^(?:หน้า|เล่ม|แสดง|ฉบับหลวง|ฉบับมหาจุฬา)\s*[0-9๐-๙]*$", ln):
+        if len(ln) < 40 and re.match(r"^(?:หน้า|เล่ม|แสดง|ฉบับหลวง|ฉบับมหาจุฬา)\s*[0-9๐-๙]*$", ln):
             continue
-        if "สิ้นสุดเนื้อหา" in ln or "หน้าถัดไป" in ln or "หน้าก่อน" in ln:
-            if started_body and len(body_lines) >= 2:
+        if len(ln) < 60 and ("สิ้นสุดเนื้อหา" in ln or "หน้าถัดไป" in ln or "หน้าก่อน" in ln):
+            if started and len(body_lines) >= 2:
                 break
             continue
-        if not started_body and len(ln) < 18 and not re.search(r"[\[\(๑-๙0-9]", ln):
+        if not started and _count_thai(ln) < 15:
             continue
-        started_body = True
+        started = True
         body_lines.append(ln)
 
-    return header_title, "\n".join(body_lines).strip()
+    body_text = "\n".join(body_lines).strip()
+
+    if _count_thai(body_text) < 80:
+        fb = [
+            ln for ln in lines
+            if _count_thai(ln) >= 20
+            and not (len(ln) < 120 and any(s in ln for s in boilerplate))
+            and not ln.startswith(("Title:", "URL Source:", "Markdown Content:"))
+        ]
+        fb_txt = "\n".join(fb).strip()
+        if _count_thai(fb_txt) > _count_thai(body_text):
+            body_text = fb_txt
+
+    return (header_title or f"พระไตรปิฎกฉบับหลวง เล่มที่ {book} หน้าที่ {page}"), body_text
+
+
+def _clean_84000_body(html_text: str, book: int = 12, page: int = 1) -> Tuple[str, str]:
+    parser = _VisibleTextExtractor()
+    parser.feed(html_text)
+    raw_lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in parser.get_text().splitlines()]
+    lines = [ln for ln in raw_lines if ln]
+    return _clean_84000_lines(lines, book, page)
 
 
 def build_84000_url(book: int, page: int, pages: int = 1, edition: str = "thai") -> str:
     return f"{BASE_READ_URL}?book={book}&page={page}&pages={pages}&pagebreak=0&edition={edition}"
 
 
+def _fetch_84000_verified(url: str, book: int, page: int) -> Tuple[str, str, str]:
+    # ดึงเนื้อความพระไตรปิฎกแบบ 4 ชั้น พร้อมตรวจ HTTP 200 และจำนวนอักษรไทย >= 60 ทุกชั้น
+    browser_ua = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    headers = {
+        "User-Agent": browser_ua,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer": "https://84000.org/#tipitaka",
+        "Connection": "keep-alive",
+    }
+    errors: List[str] = []
+
+    # ชั้น 1: Chrome Session ตรง
+    try:
+        sess = requests.Session()
+        sess.headers.update(headers)
+        try:
+            sess.get("https://84000.org/", timeout=10)
+        except Exception:
+            pass
+        r = sess.get(url, timeout=22)
+        if r.status_code == 200:
+            hdr, body = _clean_84000_body(_decode_84000_html(r.content, r.headers.get("content-type", "")), book, page)
+            if _count_thai(body) >= 60:
+                return "L1:ChromeSession", hdr, body
+            errors.append(f"L1 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
+        else:
+            errors.append(f"L1 HTTP {r.status_code}")
+    except Exception as ex:
+        errors.append(f"L1 {str(ex)[:60]}")
+
+    # ชั้น 2: curl พร้อมเช็ก HTTP status code จริง (-w)
+    try:
+        marker = b"\n__ASF_HTTP_CODE__:"
+        cp = subprocess.run(
+            [
+                "curl", "-sSL", "--max-time", "22",
+                "-A", browser_ua,
+                "-H", "Accept-Language: th-TH,th;q=0.9",
+                "-e", "https://84000.org/#tipitaka",
+                "-w", "\n__ASF_HTTP_CODE__:%{http_code}",
+                url,
+            ],
+            capture_output=True,
+            timeout=28,
+        )
+        raw_out = cp.stdout or b""
+        http_code = 0
+        if marker in raw_out:
+            raw_body, code_part = raw_out.rsplit(marker, 1)
+            try:
+                http_code = int(code_part.decode("ascii", errors="ignore").strip())
+            except Exception:
+                http_code = 0
+        else:
+            raw_body = raw_out
+        if cp.returncode == 0 and http_code == 200:
+            hdr, body = _clean_84000_body(_decode_84000_html(raw_body, ""), book, page)
+            if _count_thai(body) >= 60:
+                return "L2:curl", hdr, body
+            errors.append(f"L2 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
+        else:
+            errors.append(f"L2 HTTP {http_code}")
+    except Exception as ex:
+        errors.append(f"L2 {str(ex)[:60]}")
+
+    # ชั้น 3: Jina Reader Proxy (ข้าม WAF/บล็อก IP คลาวด์)
+    try:
+        r_j = requests.get(
+            f"https://r.jina.ai/{url}",
+            headers={"User-Agent": browser_ua, "X-Return-Format": "text"},
+            timeout=35,
+        )
+        if r_j.status_code == 200:
+            j_lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in r_j.text.splitlines() if ln.strip()]
+            hdr, body = _clean_84000_lines(j_lines, book, page)
+            if _count_thai(body) >= 60:
+                return "L3:JinaReader", hdr, body
+            errors.append(f"L3 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
+        else:
+            errors.append(f"L3 HTTP {r_j.status_code}")
+    except Exception as ex:
+        errors.append(f"L3 {str(ex)[:60]}")
+
+    # ชั้น 4: Wayback Machine Archive
+    try:
+        wb_url = f"https://web.archive.org/web/2id_/{url}"
+        r_wb = requests.get(wb_url, headers={"User-Agent": browser_ua}, timeout=30)
+        if r_wb.status_code == 200:
+            hdr, body = _clean_84000_body(_decode_84000_html(r_wb.content, r_wb.headers.get("content-type", "")), book, page)
+            if _count_thai(body) >= 60:
+                return "L4:Wayback", hdr, body
+            errors.append(f"L4 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
+        else:
+            errors.append(f"L4 HTTP {r_wb.status_code}")
+    except Exception as ex:
+        errors.append(f"L4 {str(ex)[:60]}")
+
+    raise RuntimeError("ดึง 84000.org ไม่สำเร็จทุกชั้น -> " + " | ".join(errors))
+
+
 def fetch_84000_page(book: int, page: int, pages: int = 1, edition: str = "thai") -> Dict[str, Any]:
     url = build_84000_url(book, page, pages, edition)
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; AnimeStudioFactory-TripitakaBot/1.0)",
-        "Accept-Language": "th,en;q=0.8",
-    }
-    print(f"📖 [84000.org] กำลังดึงข้อมูลพระไตรปิฎก: {url}", flush=True)
-    r = requests.get(url, headers=headers, timeout=30)
-    r.raise_for_status()
-    html_txt = _decode_84000_html(r.content, r.headers.get("content-type", ""))
-    header_title, body_text = _clean_84000_body(html_txt)
+    cache_file = LIBRARY_DIR / f"{edition}_B{book:02d}" / f"P{page:03d}_x{pages}.txt"
+    if cache_file.exists() and cache_file.stat().st_size > 120:
+        raw_cached = cache_file.read_text(encoding="utf-8", errors="ignore").strip()
+        lines_c = raw_cached.splitlines()
+        hdr_c = lines_c[0].replace("# ", "").strip() if (lines_c and lines_c[0].startswith("# ")) else f"พระไตรปิฎก เล่ม {book} หน้า {page}"
+        body_c = "\n".join(lines_c[1:]).strip() if (lines_c and lines_c[0].startswith("# ")) else raw_cached
+        if _count_thai(body_c) >= 60:
+            print(f"📂 [Tripitaka Library Cache] อ่านจากโฟลเดอร์โดยตรง (0 วิ): {cache_file.relative_to(REPO_ROOT)}", flush=True)
+            return {
+                "url": url,
+                "book": book,
+                "page": page,
+                "pages": pages,
+                "edition": edition,
+                "source_layer": "Cache",
+                "header_title": hdr_c,
+                "body_text": body_c,
+            }
+
+    print(f"📖 [84000.org Live] กำลังดึงข้อมูลพระไตรปิฎก เล่ม {book} หน้า {page}...", flush=True)
+    layer, hdr_final, body_text = _fetch_84000_verified(url, book, page)
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(f"# {hdr_final}\n{body_text}\n", encoding="utf-8")
+    print(f"💾 [{layer}] แคชสำเร็จ -> {cache_file.relative_to(REPO_ROOT)} ({len(body_text):,} ตัวอักษร)", flush=True)
     return {
         "url": url,
         "book": book,
         "page": page,
         "pages": pages,
         "edition": edition,
-        "header_title": header_title or f"พระไตรปิฎกฉบับหลวง เล่มที่ {book} หน้าที่ {page}",
+        "source_layer": layer,
+        "header_title": hdr_final,
         "body_text": body_text,
     }
 
@@ -192,9 +331,9 @@ def save_cursor(cur: Dict[str, Any]) -> None:
 
 def parse_target_override(ep_query: str, custom_prompt: str, cursor: Dict[str, Any]) -> Tuple[int, int, int, str, str]:
     book = int(cursor.get("book", 12))
-    page = int(cursor.get("page", 2))
-    pages = int(cursor.get("pages_per_ep", 1))
-    edition = str(cursor.get("edition", "thai") or "thai")
+    page = int(cursor.get("page", 1))
+    pages = int(os.environ.get("TRIPITAKA_PAGES_PER_EP") or cursor.get("pages_per_ep", 1))
+    edition = str(os.environ.get("TRIPITAKA_EDITION") or cursor.get("edition", "thai") or "thai").strip()
     extra_note = custom_prompt.strip()
 
     for src_txt in (ep_query.strip(), custom_prompt.strip()):
@@ -326,17 +465,18 @@ def main() -> None:
     cursor = load_cursor()
     book, page, pages, edition, extra_note = parse_target_override(ep_query, custom_prompt, cursor)
 
-    fetched = fetch_84000_page(book, page, pages=pages, edition=edition)
-    if len(fetched["body_text"]) < 80 and book < 45:
-        print(f"⏭️ หน้า {page} ของเล่ม {book} ไม่มีเนื้อความ -> ขยับไปเล่ม {book + 1} หน้า 1 อัตโนมัติ!", flush=True)
-        book += 1
-        page = 1
+    try:
         fetched = fetch_84000_page(book, page, pages=pages, edition=edition)
+    except Exception:
+        if page > 1 and book < 45:
+            print(f"⏭️ เล่ม {book} หน้า {page} ดึงไม่ได้ (อาจหมดเล่มแล้ว) -> ลองขยับขึ้นเล่ม {book + 1} หน้า 1...", flush=True)
+            book += 1
+            page = 1
+            fetched = fetch_84000_page(book, page, pages=pages, edition=edition)
+        else:
+            raise
 
-    if len(fetched["body_text"]) < 40:
-        raise RuntimeError(f"ดึงเนื้อความจาก {fetched['url']} ไม่ได้หรือหน้าว่างเปล่า")
-
-    print(f"✅ [84000.org] ดึงเนื้อความสำเร็จ ({len(fetched['body_text']):,} ตัวอักษร) | {fetched['header_title']}", flush=True)
+    print(f"✅ [84000.org OK via {fetched.get('source_layer')}] ({len(fetched['body_text']):,} ตัวอักษร) | {fetched['header_title']}", flush=True)
     script = _generate_tripitaka_script_from_84000(fetched, cursor, extra_note=extra_note)
 
     next_cursor = {
@@ -352,7 +492,7 @@ def main() -> None:
         "next_url": build_84000_url(book, page + pages, pages, edition),
     }
     save_cursor(next_cursor)
-    print(f"🔖 [Cursor Updated] รอบถัดไปจะรันต่ออัตโนมัติที่ เล่ม {book} หน้า {page + pages} ({next_cursor['next_url']})", flush=True)
+    print(f"🔖 [Cursor Updated] รอบถัดไป -> เล่ม {book} หน้า {page + pages} ({next_cursor['next_url']})", flush=True)
 
     if exec_stage == "SCRIPT_ONLY_REVIEW":
         pure_engine._log_to_dharma_sheet(script, "Draft (SCRIPT_ONLY_REVIEW)")

@@ -135,6 +135,8 @@ def parse_scenes(ep: dict) -> list:
 
 # === [V28.0 CF MULTI-ACCOUNT POOL (STEPS=4)] ===
 _CF_DEAD_ACCOUNTS = set()
+import threading as _rfs_th
+_CF_POOL_LOCK = _rfs_th.Lock()
 _CF_POOL_CURSOR = 0
 
 def _load_cf_accounts():

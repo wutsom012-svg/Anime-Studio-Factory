@@ -1,0 +1,169 @@
+name: 📖 Tripitaka 84000 Studio (สารคดีพระไตรปิฎกต่อเนื่อง + Drive แยกโฟลเดอร์)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '1. เล่ม/หน้า หรือลิงก์ 84000.org (เว้นว่าง = รันหน้าถัดไปอัตโนมัติ)'
+        required: false
+        type: string
+        default: ''
+      custom_prompt:
+        description: '2. คำสั่งเสริมพิเศษ (เช่น เน้นอุปมา/เชื่อมชีวิตยุคใหม่)'
+        required: false
+        type: string
+        default: ''
+      edition:
+        description: '3. ฉบับพระไตรปิฎก'
+        required: true
+        type: choice
+        default: '📜 ฉบับหลวง (thai)'
+        options:
+          - '📜 ฉบับหลวง (thai)'
+          - '📘 ฉบับมหาจุฬาฯ (mcu)'
+      pages_per_ep:
+        description: '4. จำนวนหน้าต่อ 1 คลิป'
+        required: true
+        type: choice
+        default: '1 หน้า (กระชับ ~60 วิ)'
+        options:
+          - '1 หน้า (กระชับ ~60 วิ)'
+          - '2 หน้า (เจาะลึก ~75 วิ)'
+          - '3 หน้า (สรุปรวม ~90 วิ)'
+      voice_style:
+        description: '5. เสียงผู้บรรยาย'
+        required: true
+        type: choice
+        default: '🎙️ Charon (ชายสุขุมสารคดี)'
+        options:
+          - '🎙️ Charon (ชายสุขุมสารคดี)'
+          - '🌸 Aoede (หญิงนุ่มละมุน)'
+      execution_stage:
+        description: '6. ขั้นตอนการทำงาน'
+        required: true
+        type: choice
+        default: '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
+        options:
+          - '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
+          - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
+
+permissions:
+  contents: write
+
+jobs:
+  render-tripitaka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      STORY_MODE: TRIPITAKA_SERIES
+      DRIVE_SUBFOLDER: 02_พระไตรปิฎก_84000
+      EP_QUERY: ${{ inputs.target_ref }}
+      CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      FPS: "24"
+    steps:
+      - name: Resolve Tripitaka Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        run: |
+          RAW_ED="${{ inputs.edition }}"
+          case "$RAW_ED" in
+            *mcu*|*"มหาจุฬา"*) CODE_ED="mcu" ;;
+            *) CODE_ED="thai" ;;
+          esac
+
+          RAW_PG="${{ inputs.pages_per_ep }}"
+          case "$RAW_PG" in
+            3*) CODE_PG="3" ;;
+            2*) CODE_PG="2" ;;
+            *) CODE_PG="1" ;;
+          esac
+
+          RAW_VOICE="${{ inputs.voice_style }}"
+          case "$RAW_VOICE" in
+            *Aoede*|*"หญิง"*) CODE_VOICE="Aoede" ;;
+            *) CODE_VOICE="Charon" ;;
+          esac
+
+          RAW_STAGE="${{ inputs.execution_stage }}"
+          case "$RAW_STAGE" in
+            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+            *) CODE_STAGE="FULL_VIDEO" ;;
+          esac
+
+          echo "TRIPITAKA_EDITION=${CODE_ED}" >> "$GITHUB_ENV"
+          echo "TRIPITAKA_PAGES_PER_EP=${CODE_PG}" >> "$GITHUB_ENV"
+          echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
+          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+          echo "📖 [Tripitaka Studio] EDITION=${CODE_ED} | PAGES=${CODE_PG} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js 22 (HyperFrames Only)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache Pip & Playwright
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/ms-playwright
+          key: asf-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
+
+      - name: Install FFmpeg, Kanit Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-thai-tlwg fontconfig >/dev/null
+          mkdir -p ~/.local/share/fonts
+          curl -sL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o ~/.local/share/fonts/Kanit-Bold.ttf || true
+          curl -sL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-SemiBold.ttf" -o ~/.local/share/fonts/Kanit-SemiBold.ttf || true
+          fc-cache -f >/dev/null 2>&1 || true
+          pip install -q pyyaml requests pillow numpy edge-tts google-genai pythainlp
+
+      - name: Install HyperFrames & Playwright Chromium
+        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          npm install --no-save playwright >/dev/null 2>&1
+          npx playwright install chromium >/dev/null 2>&1
+
+      - name: Fetch 84000.org / Library Cache & Build Tripitaka Bundle
+        run: |
+          python scripts/tripitaka_84000_engine.py
+
+      - name: Save 84000.org Cursor & Cached Page to Repo
+        run: |
+          if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/
+            git commit -m "chore(tripitaka): advance cursor & cache 84000.org page [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main || true
+          fi
+
+      - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
+        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          node scripts/hf_render_runner.mjs
+
+      - name: Deliver MP4 to Google Drive (02_พระไตรปิฎก_84000) & Telegram
+        if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          python scripts/deliver_tripitaka_clip.py
