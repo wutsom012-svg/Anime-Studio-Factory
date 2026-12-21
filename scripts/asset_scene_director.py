@@ -491,26 +491,30 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
         if (typeof window.__V92_KARAOKE_AT__ === "function") window.__V92_KARAOKE_AT__(t);
       }}
       window.__timelines = window.__timelines || {{}};
+      var _state = {{ t: 0 }};
       if (window.gsap) {{
-        var tl = window.gsap.timeline({{ paused: true }});
-        tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none", onUpdate: function () {{ syncScene(tl.time()); }} }}, 0);
-        var _oPs = tl.pause.bind(tl); tl.pause = function (v, sup) {{ var r = _oPs(v, sup); syncScene(tl.time()); return r; }};
-        var _oS = tl.seek.bind(tl); tl.seek = function (v, sup) {{ var r = _oS(v, sup); syncScene(tl.time()); return r; }};
-        var _oT = tl.time.bind(tl); tl.time = function (v, sup) {{ var r = _oT(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
-        var _oP = tl.progress.bind(tl); tl.progress = function (v, sup) {{ var r = _oP(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
-        var _oTot = tl.totalTime.bind(tl); tl.totalTime = function (v, sup) {{ var r = _oTot(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
-        window.__timelines["ep_stage"] = tl;
+        var _tl = window.gsap.timeline({{ paused: true }});
+        _tl.to(_state, {{
+          t: totalDur,
+          duration: totalDur,
+          ease: "none",
+          onUpdate: function () {{ syncScene(_state.t); }}
+        }}, 0);
+        window.__timelines["ep_stage"] = _tl;
       }} else {{
-        var _ct = 0;
+        var _curT = 0;
         window.__timelines["ep_stage"] = {{
-          pause: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); }} return this; }}, play: function () {{ return this; }},
-          duration: function () {{ return totalDur; }}, totalDuration: function () {{ return totalDur; }},
-          time: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
-          totalTime: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
-          seek: function (v) {{ _ct = Number(v) || 0; syncScene(_ct); return this; }},
-          progress: function (p) {{ if (typeof p === "number") {{ _ct = p * totalDur; syncScene(_ct); return this; }} return totalDur > 0 ? (_ct / totalDur) : 0; }}
+          pause: function (v) {{ if (typeof v === "number") {{ _curT = v; syncScene(_curT); }} return this; }},
+          play: function () {{ return this; }},
+          duration: function () {{ return totalDur; }},
+          totalDuration: function () {{ return totalDur; }},
+          time: function (v) {{ if (typeof v === "number") {{ _curT = v; syncScene(_curT); return this; }} return _curT; }},
+          totalTime: function (v) {{ if (typeof v === "number") {{ _curT = v; syncScene(_curT); return this; }} return _curT; }},
+          seek: function (v) {{ _curT = Number(v) || 0; syncScene(_curT); return this; }},
+          progress: function (p) {{ if (typeof p === "number") {{ _curT = p * totalDur; syncScene(_curT); return this; }} return totalDur > 0 ? (_curT / totalDur) : 0; }}
         }};
       }}
+      window.__renderAt = syncScene;
       syncScene(0);
     }})();
   </script>

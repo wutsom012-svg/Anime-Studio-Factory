@@ -601,23 +601,19 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         }}
       }}
       window.__timelines = window.__timelines || {{}};
-      var _tl = null;
+      var _state = {{ t: 0 }};
       if (window.gsap) {{
-        _tl = window.gsap.timeline({{ paused: true }});
-        _tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none", onUpdate: function () {{ renderFrame(_tl.time()); }} }}, 0);
-        var _oPause = _tl.pause.bind(_tl); _tl.pause = function (v, sup) {{ var r = _oPause(v, sup); renderFrame(_tl.time()); return r; }};
-        var _oSeek = _tl.seek.bind(_tl);
-        _tl.seek = function (v, sup) {{ var r = _oSeek(v, sup); renderFrame(_tl.time()); return r; }};
-        var _oTime = _tl.time.bind(_tl);
-        _tl.time = function (v, sup) {{ var r = _oTime(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
-        var _oProg = _tl.progress.bind(_tl);
-        _tl.progress = function (v, sup) {{ var r = _oProg(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
-        var _oTot = _tl.totalTime.bind(_tl);
-        _tl.totalTime = function (v, sup) {{ var r = _oTot(v, sup); if (typeof v === "number") renderFrame(_tl.time()); return r; }};
+        var _tl = window.gsap.timeline({{ paused: true }});
+        _tl.to(_state, {{
+          t: totalDur,
+          duration: totalDur,
+          ease: "none",
+          onUpdate: function () {{ renderFrame(_state.t); }}
+        }}, 0);
         window.__timelines["ep_stage"] = _tl;
       }} else {{
         var _curT = 0;
-        _tl = {{
+        window.__timelines["ep_stage"] = {{
           pause: function (v) {{ if (typeof v === "number") {{ _curT = v; renderFrame(_curT); }} return this; }},
           play: function () {{ return this; }},
           duration: function () {{ return totalDur; }},
@@ -627,7 +623,6 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           seek: function (v) {{ _curT = Number(v) || 0; renderFrame(_curT); return this; }},
           progress: function (p) {{ if (typeof p === "number") {{ _curT = p * totalDur; renderFrame(_curT); return this; }} return totalDur > 0 ? (_curT / totalDur) : 0; }}
         }};
-        window.__timelines["ep_stage"] = _tl;
       }}
       window.__renderAt = renderFrame;
       renderFrame(0);
