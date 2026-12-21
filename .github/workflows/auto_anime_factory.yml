@@ -10,6 +10,10 @@ on:
         default: false
         type: boolean
       enable_transition_sfx:
+        description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
+        required: false
+        default: false
+        type: boolean
       use_single_shot_tts:
         description: '🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)'
         required: false
@@ -22,10 +26,6 @@ on:
         type: boolean
       comic_action_fx:
         description: '💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)'
-        required: false
-        default: false
-        type: boolean
-        description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
         required: false
         default: false
         type: boolean
