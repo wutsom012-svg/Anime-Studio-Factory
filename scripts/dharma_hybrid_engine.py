@@ -35,6 +35,31 @@ FPS = 30
 SR = 24000
 
 
+def _normalize_thai_wf_input(name: str, val: str) -> str:
+    s = str(val or "").strip()
+    if name == "story_mode":
+        if "ธรรมะ 60 วิ" in s or "DHARMA_60S_PURE" in s: return "DHARMA_60S_PURE"
+        if "ต้น & เพื่อน เดินคุย" in s or "WALK_TON_FRIEND" in s: return "WALK_TON_FRIEND"
+        if "ต้น & เพื่อน คอมิก" in s or "COMIC_TON_FRIEND" in s: return "COMIC_TON_FRIEND"
+        if "เณรน้อย" in s or "WALK_NEN_DHARMA" in s: return "WALK_NEN_DHARMA"
+        if "ละครธรรมะซีนีมาติก" in s or "CLASSIC_STORY_PREMIUM" in s: return "CLASSIC_STORY_PREMIUM"
+        if "สารคดีพระไตรปิฎก" in s or "TRIPITAKA_SERIES" in s: return "TRIPITAKA_SERIES"
+        if "ฮุคชีวิตยุคใหม่" in s or "HOOK_TRIPITAKA" in s: return "HOOK_TRIPITAKA"
+        if "Shadian" in s or "เย่เสี่ยวเสวี่ย" in s or "SHADIAN_ASSET_DIRECTOR" in s: return "SHADIAN_ASSET_DIRECTOR"
+        if "ศิลปะธรรมะเหนือจริง" in s or "SURREAL_DHARMA_ART" in s: return "SURREAL_DHARMA_ART"
+        if "สุ่มแนวคลิป" in s or "AUTO_RANDOM" in s: return "AUTO_RANDOM"
+    elif name == "script_source":
+        if "สุ่ม" in s or "RANDOM" in s.upper(): return "RANDOM"
+        if "ชีต" in s or "SHEET" in s.upper(): return "SHEET"
+    elif name == "execution_stage":
+        if "เขียนบทอย่างเดียว" in s or "SCRIPT_ONLY" in s.upper(): return "SCRIPT_ONLY_REVIEW"
+        if "ผลิตคลิปเต็ม" in s or "FULL_VIDEO" in s.upper(): return "FULL_VIDEO"
+    elif name == "casting_mode":
+        if "ที่มีอยู่แล้ว" in s or "USE_EXISTING" in s.upper(): return "USE_EXISTING_ONLY"
+        if "คิดบทก่อน" in s or "SCRIPT_FIRST" in s.upper(): return "SCRIPT_FIRST_CASTING"
+    return s
+
+
 def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
     ev_path = os.getenv("GITHUB_EVENT_PATH", "")
     if ev_path and Path(ev_path).exists():
@@ -42,10 +67,10 @@ def load_workflow_input(name: str, env_fallback: str, default: str = "") -> str:
             ev = json.loads(Path(ev_path).read_text(encoding="utf-8"))
             val = (ev.get("inputs") or {}).get(name)
             if val is not None and str(val).strip() != "":
-                return str(val).strip()
+                return _normalize_thai_wf_input(name, str(val).strip())
         except Exception:
             pass
-    return str(os.getenv(env_fallback, default) or default).strip()
+    return _normalize_thai_wf_input(name, str(os.getenv(env_fallback, default) or default).strip())
 
 
 EP_QUERY = load_workflow_input("ep_query", "EP_QUERY", "") or load_workflow_input("ep_code", "EP_CODE", "")
