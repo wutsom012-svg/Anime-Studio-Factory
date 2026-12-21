@@ -213,6 +213,8 @@ jobs:
         run: |
           if [ "$STORY_MODE" = "DHARMA_60S_PURE" ]; then
             python scripts/dharma_pure_60s_engine.py
+          elif [ "$STORY_MODE" = "TRIPITAKA_SERIES" ]; then
+            python scripts/tripitaka_84000_engine.py
           elif [ "$STORY_MODE" = "SHADIAN_ASSET_DIRECTOR" ]; then
             python scripts/asset_scene_director.py
             if [ ! -f "_hf_project/meta.json" ] && [ -f "episodes/SHADIAN_LATEST/director_script.json" ]; then
@@ -224,6 +226,18 @@ jobs:
           else
             python scripts/dharma_hyperframes_engine.py
           fi
+      - name: Save 84000.org Tripitaka Cursor (จำหน้าถัดไปเฉพาะโหมดพระไตรปิฎก)
+        if: env.STORY_MODE == 'TRIPITAKA_SERIES'
+        run: |
+          if git status --porcelain episodes/tipitaka_84000_cursor.json | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add episodes/tipitaka_84000_cursor.json
+            git commit -m "chore(tripitaka): advance 84000.org cursor to next page [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main || true
+          fi
+
       - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
         if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
         run: |
