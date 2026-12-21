@@ -301,6 +301,71 @@ def _generate_empty_bg_with_flux(bg_prompt: str, out_path: Path) -> bool:
     return False
 
 
+
+def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.13) -> Path:
+    # สร้าง _hf_project/master_audio.wav (44.1kHz stereo WAV) ตามสเปกของ hf_render_runner.mjs เป๊ะๆ
+    master_wav = out_dir / "master_audio.wav"
+    voice_src = audio_dir / "episode_voice_master.mp3"
+
+    if not voice_src.exists():
+        seg_files = sorted(audio_dir.glob("s*.mp3"))
+        if seg_files:
+            lst = audio_dir / "_concat_list.txt"
+            lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_files), encoding="utf-8")
+            voice_src = audio_dir / "_concat_voice.mp3"
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a", "libmp3lame", "-b:a", "160k", str(voice_src)],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+
+    bgm_path: Optional[Path] = None
+    chosen_txt = out_dir / "chosen_bgm.txt"
+    cand_bgm = ""
+    if chosen_txt.exists():
+        cand_bgm = chosen_txt.read_text(encoding="utf-8", errors="ignore").strip()
+    if not cand_bgm:
+        cand_bgm = os.environ.get("CHOSEN_BGM_PATH", "").strip()
+    if cand_bgm:
+        bp = Path(cand_bgm)
+        if not bp.is_absolute():
+            bp = REPO_ROOT / bp
+        if bp.exists():
+            bgm_path = bp
+
+    if voice_src.exists() and bgm_path and bgm_path.exists():
+        fade_out_st = max(0.5, float(total_dur) - 1.5)
+        fc = (
+            f"[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[v];"
+            f"[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+            f"volume={bgm_vol:.2f},afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out_st:.2f}:d=1.5[b];"
+            f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[out]"
+        )
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(voice_src), "-stream_loop", "-1", "-i", str(bgm_path),
+             "-filter_complex", fc, "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
+            capture_output=True, text=True,
+        )
+        if r.returncode == 0 and master_wav.exists() and master_wav.stat().st_size > 4000:
+            print(f"🔊 [Master WAV] มิกซ์เสียงพากย์ + BGM ({bgm_path.name}, vol={bgm_vol}) -> {master_wav.name}", flush=True)
+            return master_wav
+
+    if voice_src.exists():
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(voice_src), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
+            capture_output=True, text=True,
+        )
+        if r.returncode == 0 and master_wav.exists():
+            print(f"🔊 [Master WAV] แปลงเสียงพากย์ล้วน -> {master_wav.name}", flush=True)
+            return master_wav
+
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{max(3.0, total_dur):.2f}", "-c:a", "pcm_s16le", str(master_wav)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    print(f"⚠️ [Master WAV] สร้างแทร็กเงียบกัน FFmpeg พัง ({total_dur:.1f}s)", flush=True)
+    return master_wav
+
+
 def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any], out_dir: Path) -> Path:
     from drive_asset_bank import resolve_asset_to_local, register_new_background
     from single_shot_tts import generate_single_shot_episode_audio, build_karaoke_map_for_scenes, _probe_duration
@@ -429,6 +494,7 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
       if (window.gsap) {{
         var tl = window.gsap.timeline({{ paused: true }});
         tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none", onUpdate: function () {{ syncScene(tl.time()); }} }}, 0);
+        var _oPs = tl.pause.bind(tl); tl.pause = function (v, sup) {{ var r = _oPs(v, sup); syncScene(tl.time()); return r; }};
         var _oS = tl.seek.bind(tl); tl.seek = function (v, sup) {{ var r = _oS(v, sup); syncScene(tl.time()); return r; }};
         var _oT = tl.time.bind(tl); tl.time = function (v, sup) {{ var r = _oT(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
         var _oP = tl.progress.bind(tl); tl.progress = function (v, sup) {{ var r = _oP(v, sup); if (typeof v === "number") syncScene(tl.time()); return r; }};
@@ -437,7 +503,7 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
       }} else {{
         var _ct = 0;
         window.__timelines["ep_stage"] = {{
-          pause: function () {{ return this; }}, play: function () {{ return this; }},
+          pause: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); }} return this; }}, play: function () {{ return this; }},
           duration: function () {{ return totalDur; }}, totalDuration: function () {{ return totalDur; }},
           time: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
           totalTime: function (v) {{ if (typeof v === "number") {{ _ct = v; syncScene(_ct); return this; }} return _ct; }},
@@ -458,11 +524,15 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
     kmap = build_karaoke_map_for_scenes(texts, audio_paths, category="anime", enabled=show_subs)
     (out_dir / "karaoke_map.json").write_text(json.dumps(kmap, ensure_ascii=False), encoding="utf-8")
 
+    master_wav_path = _build_master_audio_wav(out_dir, audio_dir, total_dur, bgm_vol=0.18)
     meta_obj = {
         "episode_id": script.get("episode_id", "SHADIAN_EP"),
         "title": title_txt,
         "duration": total_dur,
+        "total_duration": total_dur,
         "fps": int(os.environ.get("FPS", "30") or "30"),
+        "audio_wav": str(master_wav_path.resolve()),
+        "final_mp4": str((REPO_ROOT / "dharma_hf_out.mp4").resolve()),
         "width": 1080,
         "height": 1920,
         "audio_master": "audio/episode_voice_master.mp3" if (audio_dir / "episode_voice_master.mp3").exists() else "",
