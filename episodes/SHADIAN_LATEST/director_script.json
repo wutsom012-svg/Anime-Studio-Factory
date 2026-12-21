@@ -1,0 +1,138 @@
+{
+  "episode_id": "SHADIAN_EP01",
+  "title": "เจ้านายครับ โบนัสผมปลิวไปกับตึกแล้ว!",
+  "danmaku": [
+    "55555 เอาแล้วไง งานนี้มีคนตุเย่",
+    "ตึกสั่นเพราะแรงแค้นพนักงานสินะ",
+    "ทรงนี้ไม่ได้โบนัสแน่นอน",
+    "แววตาแบบนี้ น่ากลัวกว่าผีอีก",
+    "เฉียบคมมากแม่!"
+  ],
+  "character_specs": {
+    "redhair_heroine": "cool deadpan girl with messy crimson-red hair, dark under-eye circles, oversized black hoodie",
+    "boss_man": "arrogant middle-aged male manager in a tight suit, slicked-back hair, sweatdrops"
+  },
+  "scenes": [
+    {
+      "id": 1,
+      "shot_type": "closeup_hook",
+      "narration": "บอกว่าเงินเดือนออกสิ้นเดือน... แต่นี่สิ้นใจไปสามรอบแล้วยังไม่ได้เห็นแม้แต่เงา!",
+      "bg": "NEW",
+      "bg_prompt": "empty modern office interior, dark moody lighting, empty desks, 2D anime comic background, no humans",
+      "bg_save_name": "bg_office_night.png",
+      "fg_prop": "prop_office_desk.png",
+      "actors": [
+        {
+          "name": "redhair_heroine",
+          "pose": "closeup_dark_eyes",
+          "slot": "closeup_center",
+          "motion": "pop"
+        }
+      ],
+      "fx_stickers": [
+        "exclaim",
+        "speech"
+      ],
+      "beat_fx": "normal"
+    },
+    {
+      "id": 2,
+      "shot_type": "confront_over_shoulder",
+      "narration": "ท่านประธานยิ้มมุมปากแล้วบอกว่า 'บริษัทเราคือครอบครัว' ...ครอบครัวไหนใช้หนี้แทนกวะ?",
+      "bg": "bg_office_night.png",
+      "bg_prompt": null,
+      "bg_save_name": null,
+      "fg_prop": "prop_office_desk.png",
+      "actors": [
+        {
+          "name": "redhair_heroine",
+          "pose": "back_stand",
+          "slot": "left_fg",
+          "motion": "idle"
+        },
+        {
+          "name": "boss_man",
+          "pose": "front_arrogant",
+          "slot": "right_mid",
+          "motion": "idle"
+        }
+      ],
+      "fx_stickers": [
+        "speech"
+      ],
+      "beat_fx": "normal"
+    },
+    {
+      "id": 3,
+      "shot_type": "action_whip_spin",
+      "narration": "ถ้าบริษัทคือครอบครัว งั้นฉันขอประกาศตัวเป็นลูกอกตัญญูซะเลย!",
+      "bg": "bg_office_night.png",
+      "bg_prompt": null,
+      "bg_save_name": null,
+      "fg_prop": "prop_office_desk.png",
+      "actors": [
+        {
+          "name": "redhair_heroine",
+          "pose": "back_grab",
+          "slot": "left_fg",
+          "motion": "spin_launch"
+        },
+        {
+          "name": "boss_man",
+          "pose": "front_shock",
+          "slot": "right_mid",
+          "motion": "shake_hit"
+        }
+      ],
+      "fx_stickers": [
+        "anger",
+        "collision",
+        "dash"
+      ],
+      "beat_fx": "normal"
+    },
+    {
+      "id": 4,
+      "shot_type": "building_shake_climax",
+      "narration": "แรงเหวี่ยงแห่งความแค้นสะเทือนไปถึงชั้นใต้ดิน ตึกนี้จะอยู่หรือจะร่วง รู้เรื่อง!",
+      "bg": "NEW",
+      "bg_prompt": "exterior of a modern corporate skyscraper building at night, dramatic lighting, empty street, 2D anime comic background, no humans",
+      "bg_save_name": "bg_building_ext_night.png",
+      "fg_prop": null,
+      "actors": [],
+      "fx_stickers": [
+        "lightning",
+        "fire"
+      ],
+      "beat_fx": "building_shake_lightning"
+    },
+    {
+      "id": 5,
+      "shot_type": "aftermath_ko",
+      "narration": "จำไว้... อย่าเล่นกับคนที่ไม่มีจะกิน เพราะเขาพร้อมกินหัวคุณได้ทุกเมื่อ!",
+      "bg": "bg_office_night.png",
+      "bg_prompt": null,
+      "bg_save_name": null,
+      "fg_prop": "prop_office_desk.png",
+      "actors": [
+        {
+          "name": "redhair_heroine",
+          "pose": "front_smirk",
+          "slot": "center_mid",
+          "motion": "idle"
+        },
+        {
+          "name": "boss_man",
+          "pose": "ko_floor",
+          "slot": "right_mid",
+          "motion": "idle"
+        }
+      ],
+      "fx_stickers": [
+        "dizzy",
+        "sweat"
+      ],
+      "beat_fx": "normal"
+    }
+  ]
+}
