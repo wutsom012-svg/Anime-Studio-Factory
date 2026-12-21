@@ -129,16 +129,108 @@ def _probe_duration(p: Path) -> float:
         return 8.0
 
 
+def _detect_silences_local(audio_path: Path, total_dur: float) -> List[Dict[str, float]]:
+    # จับช่วงเงียบ/หายใจในไฟล์เสียงด้วย FFmpeg silencedetect โดยตรง (ไม่ต้องพึ่ง private import)
+    silences: List[Dict[str, float]] = []
+    for noise_db, min_d in (("-32dB", "0.22"), ("-28dB", "0.15"), ("-24dB", "0.10")):
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-i", str(audio_path), "-af", f"silencedetect=noise={noise_db}:d={min_d}", "-f", "null", "-"],
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+            log = proc.stderr or ""
+            cur_s: Optional[float] = None
+            found: List[Dict[str, float]] = []
+            for ln in log.splitlines():
+                ms = re.search(r"silence_start:\s*([0-9.]+)", ln)
+                if ms:
+                    cur_s = float(ms.group(1))
+                me = re.search(r"silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)", ln)
+                if me:
+                    en = float(me.group(1))
+                    dur = float(me.group(2))
+                    st = cur_s if cur_s is not None else max(0.0, en - dur)
+                    mid = (st + en) / 2.0
+                    if 0.4 < mid < max(0.8, total_dur - 0.4):
+                        found.append({"start": st, "end": en, "mid": mid, "dur": dur})
+                    cur_s = None
+            if len(found) >= 3:
+                silences = found
+                break
+            if len(found) > len(silences):
+                silences = found
+        except Exception:
+            continue
+    return silences
+
+
+def _align_scene_boundaries_local(scene_texts: List[str], total_dur: float, silences: List[Dict[str, float]]) -> List[tuple]:
+    # แบ่งช่วงเวลาแต่ละซีนด้วยสัดส่วนตัวอักษร + ดึงจุดตัดเข้าหาช่วงเงียบหายใจที่ใกล้ที่สุด
+    n = len(scene_texts)
+    if n <= 1:
+        return [(0.0, total_dur)]
+
+    weights = [max(8, len(re.sub(r"\s+", "", t))) for t in scene_texts]
+    total_w = float(sum(weights))
+    targets: List[float] = []
+    acc = 0.0
+    for w in weights[:-1]:
+        acc += w
+        targets.append(total_dur * (acc / total_w))
+
+    cuts = [0.0]
+    for i, tgt in enumerate(targets):
+        prev_cut = cuts[-1]
+        remain_scenes = n - 1 - i
+        min_t = prev_cut + 1.2
+        max_t = total_dur - (remain_scenes * 1.2)
+        if max_t <= min_t:
+            cuts.append(min(total_dur - 0.2, prev_cut + 1.0))
+            continue
+
+        window = max(2.2, (total_dur / n) * 0.42)
+        best_t = max(min_t, min(max_t, tgt))
+        best_score = 1e9
+        for s in silences:
+            mid = s["mid"]
+            if mid < min_t or mid > max_t:
+                continue
+            dist = abs(mid - tgt)
+            if dist <= window:
+                score = dist - min(0.45, s["dur"] * 0.5)
+                if score < best_score:
+                    best_score = score
+                    best_t = mid
+        cuts.append(round(best_t, 3))
+    cuts.append(round(total_dur, 3))
+
+    return [(cuts[i], cuts[i + 1]) for i in range(n)]
+
+
+def _cut_audio_segment_local(master_mp3: Path, start_s: float, end_s: float, out_mp3: Path) -> None:
+    dur = max(0.25, end_s - start_s)
+    fade_out_st = max(0.0, dur - 0.015)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-ss", f"{start_s:.3f}", "-to", f"{end_s:.3f}",
+            "-i", str(master_mp3),
+            "-af", f"afade=t=in:st=0:d=0.015,afade=t=out:st={fade_out_st:.3f}:d=0.015",
+            "-ar", "44100", "-ac", "1", "-b:a", "160k", str(out_mp3),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def _generate_serene_dharma_single_shot_tts(
     scene_texts: List[str],
     audio_dir: Path,
     voice_name: str = "Charon",
     speed: float = 1.02,
 ) -> bool:
-    # พากย์เสียงธรรมะสุขุม อบอุ่น นุ่มลึก ด้วย Gemini TTS ครั้งเดียวทั้งตอน (Single-Shot)
-    # ล็อก voiceName = 'Charon' + temperature = 0.15 ป้องกันเสียงเปลี่ยน/สลับเพศ 100%
-    from single_shot_tts import align_scene_boundaries, _detect_silences_and_valleys, _cut_audio_segment
-
     audio_dir.mkdir(parents=True, exist_ok=True)
     clean_texts = [_strip_production_tags(t) for t in scene_texts]
     joined_script = "\n\n".join(clean_texts)
@@ -223,14 +315,15 @@ def _generate_serene_dharma_single_shot_tts(
     raw_wav.unlink(missing_ok=True)
 
     total_dur = _probe_duration(master_mp3)
-    silences = _detect_silences_and_valleys(master_mp3, total_dur)
-    bounds = align_scene_boundaries(clean_texts, total_dur, silences)
+    silences = _detect_silences_local(master_mp3, total_dur)
+    bounds = _align_scene_boundaries_local(clean_texts, total_dur, silences)
 
     for idx, (st, en) in enumerate(bounds, start=1):
-        _cut_audio_segment(master_mp3, st, en, audio_dir / f"s{idx:02d}.mp3")
+        _cut_audio_segment_local(master_mp3, st, en, audio_dir / f"s{idx:02d}.mp3")
 
-    print(f"🎯 [Dharma Pure Voice] ตัดแบ่งเสียงคนเดียวทั้งตอนลง s01..s{len(bounds):02d}.mp3 สำเร็จ (รวม {total_dur:.2f}s)!", flush=True)
+    print(f"🎯 [Dharma Pure Voice] ตัดแบ่งเสียงคนเดียวทั้งตอนลง s01..s{len(bounds):02d}.mp3 สำเร็จ (silences={len(silences)}, รวม {total_dur:.2f}s)!", flush=True)
     return True
+
 
 
 def _generate_flux_scene_image(prompt_en: str, out_path: Path) -> bool:
@@ -305,7 +398,10 @@ def _log_to_dharma_sheet(script: Dict[str, Any]) -> None:
 
 
 def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
-    from beat_analyzer import pick_and_lock_episode_bgm
+    try:
+        from beat_analyzer import pick_and_lock_episode_bgm
+    except Exception:
+        pick_and_lock_episode_bgm = None
 
     out_dir.mkdir(parents=True, exist_ok=True)
     audio_dir = out_dir / "audio"
@@ -460,6 +556,9 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         "title": title_txt,
         "story_mode": "DHARMA_60S_PURE",
         "duration": total_dur,
+        "duration_sec": total_dur,
+        "total_duration": total_dur,
+        "audio_path": str((audio_dir / "episode_voice_master.mp3").resolve()) if (audio_dir / "episode_voice_master.mp3").exists() else "",
         "fps": int(os.environ.get("FPS", "30") or "30"),
         "width": 1080,
         "height": 1920,
@@ -470,7 +569,11 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
 
     os.environ["COMIC_ACTION_FX"] = "false"
     os.environ["ENABLE_V92_MOTION_FX"] = "false"
-    pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=None, fx_mode="dharma")
+    if pick_and_lock_episode_bgm:
+        try:
+            pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=None, fx_mode="dharma")
+        except Exception as _be:
+            print(f"⚠️ [BGM Lock] skip: {str(_be)[:80]}", flush=True)
 
     _log_to_dharma_sheet(script)
     print(f"🪷✨ [DHARMA_60S_PURE] ประกอบคลิปธรรมะบริสุทธิ์ (0 ต้น!) สำเร็จ: {len(scenes)} ซีน, {total_dur:.1f}s -> {html_path}", flush=True)
