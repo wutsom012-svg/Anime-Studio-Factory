@@ -28,7 +28,7 @@ DEFAULT_CATALOG_PATH = REPO_ROOT / "assets" / "asset_catalog.json"
 DEFAULT_CACHE_DIR = REPO_ROOT / "_asset_cache"
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".svg"}
-LEGACY_BG_RE = re.compile(r"^(?:bg|scene|shot|img)[_-]?\d+(?:[_-]s\d+)?$", re.IGNORECASE)
+LEGACY_BG_RE = re.compile(r"^(?:bg|scene|shot|img)[_-]?\d+(?:[_-]s?\d+)*$", re.IGNORECASE)
 
 REPO_SCAN_MAP = [
     ("characters", "dharma", REPO_ROOT / "assets" / "characters"),
@@ -46,7 +46,7 @@ REPO_SCAN_MAP = [
 TIME_TAGS = ("day", "night", "sunset", "evening", "morning", "dawn", "rain", "dark")
 
 
-def parse_semantic_metadata(file_name: str, category: str, parent_hint: str = "") -> Dict[str, Any]:
+def parse_semantic_metadata(file_name: str, category: str, parent_hint: str = "", domain: str = "") -> Dict[str, Any]:
     p = Path(file_name)
     stem = p.stem
     low_stem = stem.lower()
@@ -66,13 +66,20 @@ def parse_semantic_metadata(file_name: str, category: str, parent_hint: str = ""
     }
 
     if category == "characters":
-        if parent_hint and parent_hint.lower() not in ("characters", "active_rig", "anime", "dharma", "raw"):
+        pose_suffixes = ("_idle", "_step", "_talk", "_blink", "_walk", "_run", "_angry", "_shock", "_smirk", "_back", "_front", "_closeup", "_grab", "_ko")
+        if domain in ("anime_ref", "dharma_ref"):
+            actor = low_stem
+            pose = "ref"
+        elif parent_hint and parent_hint.lower() not in ("characters", "active_rig", "anime", "dharma", "raw"):
             actor = parent_hint.lower()
             pose = low_stem
+        elif any(low_stem.endswith(suf) for suf in pose_suffixes):
+            idx_u = low_stem.rfind("_")
+            actor = low_stem[:idx_u]
+            pose = low_stem[idx_u + 1 :]
         else:
-            parts = low_stem.split("_", 1)
-            actor = parts[0]
-            pose = parts[1] if len(parts) > 1 else "idle"
+            actor = low_stem
+            pose = "idle"
         meta["actor"] = actor
         meta["pose"] = pose
         meta["angle"] = "back" if "back" in low_stem else ("closeup" if "closeup" in low_stem else "front")
@@ -277,7 +284,7 @@ def scan_repo_assets(repo_root: Path = REPO_ROOT) -> List[Dict[str, Any]]:
             if rel in seen_rel:
                 continue
             seen_rel.add(rel)
-            meta = parse_semantic_metadata(fp.name, category=category, parent_hint=fp.parent.name)
+            meta = parse_semantic_metadata(fp.name, category=category, parent_hint=fp.parent.name, domain=domain)
             meta.update({"source": "repo", "domain": domain, "local_path": rel, "drive_id": "", "size_bytes": fp.stat().st_size})
             entries.append(meta)
     return entries
@@ -292,7 +299,7 @@ def scan_mounted_drive_folder(mount_dir: Path) -> List[Dict[str, Any]]:
             continue
         rel_parts = list(fp.relative_to(mount_dir).parts[:-1])
         category = _infer_category_from_parts(rel_parts, fp.name)
-        meta = parse_semantic_metadata(fp.name, category=category, parent_hint=fp.parent.name)
+        meta = parse_semantic_metadata(fp.name, category=category, parent_hint=fp.parent.name, domain="drive")
         meta.update({
             "source": "drive_mount",
             "domain": "drive",
@@ -314,7 +321,7 @@ def scan_drive_api_folder(folder_id: str, client: Optional[GoogleDriveClient] = 
         parts = item.get("folder_parts") or []
         category = _infer_category_from_parts(parts, item["name"])
         parent_hint = parts[-1] if parts else ""
-        meta = parse_semantic_metadata(item["name"], category=category, parent_hint=parent_hint)
+        meta = parse_semantic_metadata(item["name"], category=category, parent_hint=parent_hint, domain="drive")
         meta.update({
             "source": "drive_api",
             "domain": "drive",
@@ -403,12 +410,27 @@ def build_asset_catalog(
 
 
 def format_catalog_for_prompt(catalog: Dict[str, Any], domain: str = "comic", max_bgs: int = 35) -> str:
-    lines = ["=== AVAILABLE ASSET BANK (ตัวละครใช้ซ้ำ 100% | ฉากหลังใช้ซ้ำ ~70% + เจนใหม่ ~30%) ==="]
+    dom = str(domain or "comic").strip().lower()
+    if dom == "anime":
+        allowed_char_domains = {"anime_ref", "custom", "drive"}
+    else:
+        allowed_char_domains = {"dharma", "github", "custom", "drive"}
+
+    lines = [f"=== AVAILABLE ASSET BANK (domain={dom} | ตัวละครใช้ซ้ำ 100% | ฉากหลังใช้ซ้ำ ~70% + เจนใหม่ ~30%) ==="]
     chars = catalog.get("characters") or {}
-    if chars:
+    filtered_chars = {}
+    for actor, poses in sorted(chars.items()):
+        valid_poses = [
+            pose_k for pose_k, info in sorted(poses.items())
+            if str(info.get("domain") or "") in allowed_char_domains
+        ]
+        if valid_poses:
+            filtered_chars[actor] = valid_poses
+
+    if filtered_chars:
         lines.append("\n[1. CHARACTERS & POSES]")
-        for actor, poses in sorted(chars.items()):
-            lines.append(f"- {actor}: [{', '.join(sorted(poses.keys()))}]")
+        for actor, pose_list in filtered_chars.items():
+            lines.append(f"- {actor}: [{', '.join(pose_list)}]")
 
     bgs = [b for b in (catalog.get("backgrounds") or []) if not b.get("is_legacy_name")]
     if bgs:
@@ -424,7 +446,7 @@ def format_catalog_for_prompt(catalog: Dict[str, Any], domain: str = "comic", ma
         for pr in props[:20]:
             lines.append(f"- {pr['name']} (tags: {', '.join(pr.get('tags') or [])})")
 
-    if domain in ("comic", "anime"):
+    if dom in ("comic", "anime"):
         fxs = catalog.get("comic_fx") or []
         if fxs:
             lines.append(f"\n[4. COMIC FX STICKERS]: {', '.join(f['stem'] for f in fxs[:15])}")

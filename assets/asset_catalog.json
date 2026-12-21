@@ -1,10 +1,10 @@
 {
   "version": "v9.3-asset-bank",
-  "generated_at": "2026-12-21T05:51:07Z",
+  "generated_at": "2026-12-21T06:02:18Z",
   "summary": {
     "total_assets": 41,
-    "actors": 9,
-    "character_poses": 20,
+    "actors": 10,
+    "character_poses": 23,
     "backgrounds": 0,
     "props": 0,
     "comic_fx": 10,
@@ -67,25 +67,6 @@
         "local_path": "assets/characters/dharma_talk.png",
         "drive_id": "",
         "size_bytes": 183112
-      },
-      "bro": {
-        "name": "dharma_bro.png",
-        "stem": "dharma_bro",
-        "category": "characters",
-        "tags": [
-          "dharma",
-          "bro"
-        ],
-        "lighting": "neutral",
-        "is_legacy_name": false,
-        "actor": "dharma",
-        "pose": "bro",
-        "angle": "front",
-        "source": "repo",
-        "domain": "dharma_ref",
-        "local_path": "assets/chars/dharma/dharma_bro.png",
-        "drive_id": "",
-        "size_bytes": 1060326
       }
     },
     "friend": {
@@ -163,6 +144,24 @@
         "local_path": "assets/characters/friend_talk.png",
         "drive_id": "",
         "size_bytes": 222199
+      },
+      "ref": {
+        "name": "friend.png",
+        "stem": "friend",
+        "category": "characters",
+        "tags": [
+          "friend"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "friend",
+        "pose": "ref",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma_ref",
+        "local_path": "assets/chars/dharma/friend.png",
+        "drive_id": "",
+        "size_bytes": 1043889
       }
     },
     "nen": {
@@ -221,6 +220,24 @@
         "local_path": "assets/characters/nen_talk.png",
         "drive_id": "",
         "size_bytes": 226468
+      },
+      "ref": {
+        "name": "nen.png",
+        "stem": "nen",
+        "category": "characters",
+        "tags": [
+          "nen"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "nen",
+        "pose": "ref",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma_ref",
+        "local_path": "assets/chars/dharma/nen.png",
+        "drive_id": "",
+        "size_bytes": 1066326
       }
     },
     "ton": {
@@ -298,10 +315,28 @@
         "local_path": "assets/characters/ton_talk.png",
         "drive_id": "",
         "size_bytes": 195257
+      },
+      "ref": {
+        "name": "ton.png",
+        "stem": "ton",
+        "category": "characters",
+        "tags": [
+          "ton"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "ton",
+        "pose": "ref",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma_ref",
+        "local_path": "assets/chars/dharma/ton.png",
+        "drive_id": "",
+        "size_bytes": 1000215
       }
     },
-    "dragon": {
-      "fish": {
+    "dragon_fish": {
+      "ref": {
         "name": "dragon_fish.png",
         "stem": "dragon_fish",
         "category": "characters",
@@ -311,8 +346,8 @@
         ],
         "lighting": "neutral",
         "is_legacy_name": false,
-        "actor": "dragon",
-        "pose": "fish",
+        "actor": "dragon_fish",
+        "pose": "ref",
         "angle": "front",
         "source": "repo",
         "domain": "anime_ref",
@@ -321,8 +356,8 @@
         "size_bytes": 1045132
       }
     },
-    "lin": {
-      "suxian": {
+    "lin_suxian": {
+      "ref": {
         "name": "lin_suxian.png",
         "stem": "lin_suxian",
         "category": "characters",
@@ -332,8 +367,8 @@
         ],
         "lighting": "neutral",
         "is_legacy_name": false,
-        "actor": "lin",
-        "pose": "suxian",
+        "actor": "lin_suxian",
+        "pose": "ref",
         "angle": "front",
         "source": "repo",
         "domain": "anime_ref",
@@ -343,7 +378,7 @@
       }
     },
     "qilin": {
-      "idle": {
+      "ref": {
         "name": "qilin.png",
         "stem": "qilin",
         "category": "characters",
@@ -353,7 +388,7 @@
         "lighting": "neutral",
         "is_legacy_name": false,
         "actor": "qilin",
-        "pose": "idle",
+        "pose": "ref",
         "angle": "front",
         "source": "repo",
         "domain": "anime_ref",
@@ -362,8 +397,8 @@
         "size_bytes": 1009769
       }
     },
-    "su": {
-      "muchen": {
+    "su_muchen": {
+      "ref": {
         "name": "su_muchen.png",
         "stem": "su_muchen",
         "category": "characters",
@@ -373,8 +408,8 @@
         ],
         "lighting": "neutral",
         "is_legacy_name": false,
-        "actor": "su",
-        "pose": "muchen",
+        "actor": "su_muchen",
+        "pose": "ref",
         "angle": "front",
         "source": "repo",
         "domain": "anime_ref",
@@ -383,8 +418,8 @@
         "size_bytes": 991059
       }
     },
-    "yin": {
-      "hong": {
+    "yin_hong": {
+      "ref": {
         "name": "yin_hong.png",
         "stem": "yin_hong",
         "category": "characters",
@@ -394,14 +429,35 @@
         ],
         "lighting": "neutral",
         "is_legacy_name": false,
-        "actor": "yin",
-        "pose": "hong",
+        "actor": "yin_hong",
+        "pose": "ref",
         "angle": "front",
         "source": "repo",
         "domain": "anime_ref",
         "local_path": "assets/chars/anime/yin_hong.png",
         "drive_id": "",
         "size_bytes": 998826
+      }
+    },
+    "dharma_bro": {
+      "ref": {
+        "name": "dharma_bro.png",
+        "stem": "dharma_bro",
+        "category": "characters",
+        "tags": [
+          "dharma",
+          "bro"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dharma_bro",
+        "pose": "ref",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma_ref",
+        "local_path": "assets/chars/dharma/dharma_bro.png",
+        "drive_id": "",
+        "size_bytes": 1060326
       }
     }
   },
