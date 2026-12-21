@@ -362,7 +362,7 @@ def _call_single_shot_gemini_tts(full_script: str, master_mp3: Path, gender: str
         f"atempo={float(speed):.2f},loudnorm=I=-16:TP=-1.5:LRA=11"
     )
 
-    for mdl in ("gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts"):
+    for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"):
         for k_idx, api_key in enumerate(keys[:5], start=1):
             tmp_raw = master_mp3.with_name(master_mp3.stem + "_raw.pcm")
             try:
@@ -377,7 +377,7 @@ def _call_single_shot_gemini_tts(full_script: str, master_mp3: Path, gender: str
                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
                         },
                     },
-                    timeout=90,
+                    timeout=35,
                 )
                 if resp.status_code != 200:
                     print(f"   ⚠️ Single-Shot {mdl} K#{k_idx} HTTP {resp.status_code}", flush=True)

@@ -273,34 +273,25 @@ def _img_to_data_uri(p: Optional[Path]) -> str:
 
 
 def _generate_empty_bg_with_flux(bg_prompt: str, out_path: Path) -> bool:
-    acc_ids = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_ACCOUNT_IDS", "") or os.environ.get("CF_ACCOUNT_ID", "")) if x.strip()]
-    tokens = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_API_TOKENS", "") or os.environ.get("CF_API_TOKEN", "")) if x.strip()]
-    if not acc_ids or not tokens:
-        return False
-
+    import dharma_hybrid_engine as core
+    from PIL import Image
     safe_prompt = (
         f"2D anime cartoon background scenery, empty location, NO humans, NO people, NO characters, NO text: "
         f"{bg_prompt}, clean cel shading, vertical 9:16 composition, vibrant cinematic lighting"
     )
-    for aid, tok in zip(acc_ids, tokens):
-        try:
-            r = requests.post(
-                f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
-                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                json={"prompt": safe_prompt, "num_steps": 4},
-                timeout=45,
-            )
-            if r.status_code == 200:
-                b64 = (r.json().get("result") or {}).get("image")
-                if b64:
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_bytes(base64.b64decode(b64))
-                    return True
-        except Exception:
-            continue
+    tmp_png = out_path.with_suffix(".png")
+    try:
+        res = core.generate_hybrid_scene_image(safe_prompt, tmp_png, seed=random.randint(100, 9999), mood="calm")
+        if tmp_png.exists() and tmp_png.stat().st_size > 5000:
+            Image.open(tmp_png).convert("RGB").save(out_path, format="JPEG", quality=92)
+            tmp_png.unlink(missing_ok=True)
+            return True
+        if isinstance(res, Image.Image):
+            res.convert("RGB").save(out_path, format="JPEG", quality=92)
+            return out_path.exists()
+    except Exception as ex:
+        print(f"⚠️ [Shadian BG FLUX] {str(ex)[:90]}", flush=True)
     return False
-
-
 
 def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.13) -> Path:
     # สร้าง _hf_project/master_audio.wav (44.1kHz stereo WAV) ตามสเปกของ hf_render_runner.mjs เป๊ะๆ

@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
-# Anime-Studio-Factory V9.5 — DHARMA_60S_PURE Engine (scripts/dharma_pure_60s_engine.py)
-# โหมดธรรมะ 60 วิบริสุทธิ์: ภาพนิ่ง 6 ภาพ + Ken Burns + ละอองแสงทอง + ซับ 2 บรรทัด + เสียงเดียวสุขุม (Charon)
-# แยกขาดจากตัวละคร "ต้น/เพื่อน" 100%
+# Anime-Studio-Factory V9.6 — DHARMA_60S_PURE Engine (scripts/dharma_pure_60s_engine.py)
+# ต่อสายตรงเข้าเครื่องจริงของ Repo:
+#   - Image: dharma_hybrid_engine.generate_hybrid_scene_image (Cloudflare 6 บัญชี steps=4 + HF_TOKEN + Pollinations)
+#   - Voice: Single-Shot Gemini 3.8 TTS (บทไทยล้วนตาม AGENTS.md + ล็อก Charon temp=0.15 + Edge Niwat fallback)
+#   - BGM:   assets/bgm/dharma/*.mp3 -> fallback dharma_hybrid_engine.synthesize_soft_dharma_bgm
+#   - Zero Ton/Friend 2D Cutout contamination 100%
 from __future__ import annotations
 
 import base64
@@ -16,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+from PIL import Image
 
 if "__file__" in globals():
     REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +31,8 @@ else:
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+import dharma_hybrid_engine as core
 
 HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 EP01_VERIFIED_PATH = REPO_ROOT / "episodes" / "dharma_pure_ep01.json"
@@ -88,7 +94,7 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
         '      "layer": "[ประยุกต์ปัจจุบัน]",\n'
         '      "motion": "zoom_in | pan_left | zoom_out | pan_right | fade_out",\n'
         '      "narration": "บทบรรยายภาษาไทยร่วมสมัย อบอุ่น สงบ (ห้ามมีแท็ก [..] ปน)",\n'
-        '      "subtitle": "ซับบรรทัดที่ 1\nซับบรรทัดที่ 2 (ไม่เกิน 2 บรรทัด)",\n'
+        '      "subtitle": "ซับบรรทัดที่ 1\\nซับบรรทัดที่ 2 (ไม่เกิน 2 บรรทัด)",\n'
         '      "bg_prompt": "English minimalist warm peaceful vertical 9:16 scenery prompt, no text, no cartoon characters"\n'
         "    }\n"
         "  ]\n"
@@ -104,7 +110,7 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
                         "contents": [{"parts": [{"text": user_prompt}]}],
                         "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
                     },
-                    timeout=55,
+                    timeout=45,
                 )
                 if r.status_code != 200:
                     continue
@@ -130,7 +136,6 @@ def _probe_duration(p: Path) -> float:
 
 
 def _detect_silences_local(audio_path: Path, total_dur: float) -> List[Dict[str, float]]:
-    # จับช่วงเงียบ/หายใจในไฟล์เสียงด้วย FFmpeg silencedetect โดยตรง (ไม่ต้องพึ่ง private import)
     silences: List[Dict[str, float]] = []
     for noise_db, min_d in (("-32dB", "0.22"), ("-28dB", "0.15"), ("-24dB", "0.10")):
         try:
@@ -167,7 +172,6 @@ def _detect_silences_local(audio_path: Path, total_dur: float) -> List[Dict[str,
 
 
 def _align_scene_boundaries_local(scene_texts: List[str], total_dur: float, silences: List[Dict[str, float]]) -> List[tuple]:
-    # แบ่งช่วงเวลาแต่ละซีนด้วยสัดส่วนตัวอักษร + ดึงจุดตัดเข้าหาช่วงเงียบหายใจที่ใกล้ที่สุด
     n = len(scene_texts)
     if n <= 1:
         return [(0.0, total_dur)]
@@ -205,7 +209,6 @@ def _align_scene_boundaries_local(scene_texts: List[str], total_dur: float, sile
                     best_t = mid
         cuts.append(round(best_t, 3))
     cuts.append(round(total_dur, 3))
-
     return [(cuts[i], cuts[i + 1]) for i in range(n)]
 
 
@@ -229,144 +232,214 @@ def _generate_serene_dharma_single_shot_tts(
     scene_texts: List[str],
     audio_dir: Path,
     voice_name: str = "Charon",
-    speed: float = 1.02,
+    speed: float = 1.00,
 ) -> bool:
     audio_dir.mkdir(parents=True, exist_ok=True)
-    clean_texts = [_strip_production_tags(t) for t in scene_texts]
-    joined_script = "\n\n".join(clean_texts)
+    clean_texts = []
+    for t in scene_texts:
+        s = _strip_production_tags(t)
+        try:
+            from thai_tts_normalizer import normalize_for_tts
+            s = normalize_for_tts(s, mode="DHARMA")
+        except Exception:
+            pass
+        clean_texts.append(s)
 
-    delivery_prompt = (
-        "อ่านบทบรรยายธรรมะภาษาไทยต่อไปนี้ด้วยน้ำเสียงผู้ชายไทยวัยผู้ใหญ่ที่สุขุม อบอุ่น นุ่มลึก มีเมตตา "
-        "จังหวะการพูดนิ่ง สงบ เนิบนาบพอดีๆ เว้นวรรคหายใจตามบรรทัดว่างอย่างเป็นธรรมชาติ "
-        "รักษาโทนเสียงและระดับเสียงให้คงที่เป็นผู้พูดคนเดียวกันตลอดทั้งตอน ห้ามเปลี่ยนน้ำเสียงหรือสลับเพศผู้พูด:\n\n"
-        f"{joined_script}"
-    )
-
+    joined_pure_thai = "\n\n".join(clean_texts)
     keys = _get_gemini_keys()
-    raw_pcm_bytes: Optional[bytes] = None
+    raw_bytes: Optional[bytes] = None
     mime_used = "audio/L16;rate=24000"
 
-    for k_i, key in enumerate(keys, start=1):
-        try:
-            print(f"🎙️ [Dharma Pure Voice] ยิง Single-Shot Gemini TTS (เสียงล็อก: {voice_name} | temp=0.15 | Free#{k_i}/{len(keys)})...", flush=True)
-            payload = {
-                "contents": [{"parts": [{"text": delivery_prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.15,
-                    "responseModalities": ["AUDIO"],
-                    "speechConfig": {
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {
-                                "voiceName": voice_name
+    tts_models = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts")
+    for mdl in tts_models:
+        if raw_bytes:
+            break
+        for k_i, key in enumerate(keys[:4], start=1):
+            try:
+                print(f"🎙️ [V9.6 Dharma Voice] Single-Shot -> {mdl} (เสียงล็อก: {voice_name} | temp=0.15 | K#{k_i}/4)...", flush=True)
+                payload = {
+                    "contents": [{"parts": [{"text": joined_pure_thai}]}],
+                    "generationConfig": {
+                        "temperature": 0.15,
+                        "responseModalities": ["AUDIO"],
+                        "speechConfig": {
+                            "voiceConfig": {
+                                "prebuiltVoiceConfig": {
+                                    "voiceName": voice_name
+                                }
                             }
-                        }
+                        },
                     },
-                },
-            }
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={key}",
-                json=payload,
-                timeout=90,
-            )
-            if r.status_code != 200:
-                print(f"  ⚠️ Key#{k_i} HTTP {r.status_code}: {r.text[:90]}", flush=True)
-                continue
-            parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-            for pt in parts:
-                inl = pt.get("inlineData") or pt.get("inline_data") or {}
-                if inl.get("data"):
-                    raw_pcm_bytes = base64.b64decode(inl["data"])
-                    mime_used = str(inl.get("mimeType") or inl.get("mime_type") or mime_used)
+                }
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
+                    json=payload,
+                    timeout=35,
+                )
+                if r.status_code != 200:
+                    print(f"  ⚠️ {mdl} K#{k_i} HTTP {r.status_code}: {r.text[:80]}", flush=True)
+                    continue
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                for pt in parts:
+                    inl = pt.get("inlineData") or pt.get("inline_data") or {}
+                    if inl.get("data"):
+                        cand_b = base64.b64decode(inl["data"])
+                        if len(cand_b) > 12000:
+                            raw_bytes = cand_b
+                            mime_used = str(inl.get("mimeType") or inl.get("mime_type") or mime_used)
+                            print(f"  ✅ ได้เสียงธรรมะ {voice_name} สำเร็จด้วย {mdl} K#{k_i} ({len(raw_bytes):,} bytes)!", flush=True)
+                            break
+                if raw_bytes:
                     break
-            if raw_pcm_bytes and len(raw_pcm_bytes) > 8000:
-                print(f"  ✅ ได้ไฟล์เสียงธรรมะ Single-Shot สำเร็จ ({len(raw_pcm_bytes):,} bytes)!", flush=True)
-                break
-        except Exception as ex:
-            print(f"  ⚠️ Key#{k_i} err: {str(ex)[:70]}", flush=True)
-            continue
-
-    if not raw_pcm_bytes:
-        print("⚠️ [Dharma Pure Voice] Single-Shot ไม่ว่างทุกคีย์ — ถอยไปใช้ Fallback", flush=True)
-        return False
-
-    raw_wav = audio_dir / "_master_raw.wav"
-    if "wav" in mime_used.lower() or raw_pcm_bytes[:4] == b"RIFF":
-        raw_wav.write_bytes(raw_pcm_bytes)
-    else:
-        rate_m = re.search(r"rate=(\d+)", mime_used)
-        sr = int(rate_m.group(1)) if rate_m else 24000
-        with wave.open(str(raw_wav), "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(sr)
-            wf.writeframes(raw_pcm_bytes)
+            except Exception as ex:
+                safe_e = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))[:70]
+                print(f"  ⚠️ {mdl} K#{k_i} err: {safe_e}", flush=True)
+                continue
 
     master_mp3 = audio_dir / "episode_voice_master.mp3"
+
+    if raw_bytes:
+        raw_wav = audio_dir / "_master_raw.wav"
+        if "wav" in mime_used.lower() or raw_bytes[:4] == b"RIFF":
+            raw_wav.write_bytes(raw_bytes)
+        else:
+            rate_m = re.search(r"rate=(\d+)", mime_used)
+            sr = int(rate_m.group(1)) if rate_m else 24000
+            with wave.open(str(raw_wav), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes(raw_bytes)
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(raw_wav),
+                "-af", f"atempo={speed:.2f},highpass=f=75,equalizer=f=170:width_type=o:width=1.4:g=2.5,loudnorm=I=-16:TP=-1.5:LRA=11",
+                "-ar", "44100", "-ac", "1", "-b:a", "192k", str(master_mp3),
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        raw_wav.unlink(missing_ok=True)
+
+        total_dur = _probe_duration(master_mp3)
+        silences = _detect_silences_local(master_mp3, total_dur)
+        bounds = _align_scene_boundaries_local(clean_texts, total_dur, silences)
+        for idx, (st, en) in enumerate(bounds, start=1):
+            _cut_audio_segment_local(master_mp3, st, en, audio_dir / f"s{idx:02d}.mp3")
+        print(f"🎯 [V9.6 Dharma Voice] ตัดแบ่งเสียงคนเดียว ({voice_name}) ครบ {len(bounds)} ซีน ({total_dur:.2f}s)!", flush=True)
+        return True
+
+    print("⚠️ [V9.6 Dharma Voice] Gemini TTS ไม่ว่าง -> ใช้ Edge-TTS เสียงผู้ชายสุขุม (th-TH-NiwatNeural) แทน!", flush=True)
+    seg_files: List[Path] = []
+    for idx, txt in enumerate(clean_texts, start=1):
+        seg_raw = audio_dir / f"_edge_{idx:02d}.mp3"
+        seg_out = audio_dir / f"s{idx:02d}.mp3"
+        subprocess.run(
+            [sys.executable, "-m", "edge_tts", "--voice", "th-TH-NiwatNeural", "--rate=-5%", "--pitch=-6Hz", "--text", txt, "--write-media", str(seg_raw)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(seg_raw), "-af", "highpass=f=75,equalizer=f=160:width_type=o:width=1.5:g=3.0,apad=pad_dur=0.65,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-ac", "1", "-b:a", "192k", str(seg_out)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        seg_raw.unlink(missing_ok=True)
+        seg_files.append(seg_out)
+
+    lst = audio_dir / "_edge_concat.txt"
+    lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_files), encoding="utf-8")
     subprocess.run(
-        [
-            "ffmpeg", "-y", "-i", str(raw_wav),
-            "-af", f"atempo={speed:.2f},loudnorm=I=-16:TP=-1.5:LRA=11",
-            "-ar", "44100", "-ac", "1", "-b:a", "160k", str(master_mp3),
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a", "libmp3lame", "-b:a", "192k", str(master_mp3)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    raw_wav.unlink(missing_ok=True)
-
-    total_dur = _probe_duration(master_mp3)
-    silences = _detect_silences_local(master_mp3, total_dur)
-    bounds = _align_scene_boundaries_local(clean_texts, total_dur, silences)
-
-    for idx, (st, en) in enumerate(bounds, start=1):
-        _cut_audio_segment_local(master_mp3, st, en, audio_dir / f"s{idx:02d}.mp3")
-
-    print(f"🎯 [Dharma Pure Voice] ตัดแบ่งเสียงคนเดียวทั้งตอนลง s01..s{len(bounds):02d}.mp3 สำเร็จ (silences={len(silences)}, รวม {total_dur:.2f}s)!", flush=True)
+    print(f"✅ [V9.6 Edge Niwat Fallback] สร้างเสียงธรรมะสุขุมครบ {len(seg_files)} ซีน ({_probe_duration(master_mp3):.1f}s)!", flush=True)
     return True
 
 
-
-def _generate_flux_scene_image(prompt_en: str, out_path: Path) -> bool:
-    acc_ids = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_ACCOUNT_IDS", "") or os.environ.get("CF_ACCOUNT_ID", "")) if x.strip()]
-    tokens = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_API_TOKENS", "") or os.environ.get("CF_API_TOKEN", "")) if x.strip()]
-
-    cf_pairs_raw = os.environ.get("CF_ACCOUNTS", "").strip()
-    pairs = []
-    if cf_pairs_raw:
-        for chunk in re.split(r"[\s,;]+", cf_pairs_raw):
-            if ":" in chunk:
-                a, t = chunk.split(":", 1)
-                if a.strip() and t.strip():
-                    pairs.append((a.strip(), t.strip()))
-    for a, t in zip(acc_ids, tokens):
-        if (a, t) not in pairs:
-            pairs.append((a, t))
-
-    if not pairs:
-        return False
-    random.shuffle(pairs)
-
+def _generate_scene_image_via_repo_core(prompt_en: str, out_jpg: Path, scene_idx: int) -> bool:
+    core.VISUAL_STYLE = "dharma_cinematic_realistic"
+    tmp_png = out_jpg.with_suffix(".png")
     safe_prompt = (
-        f"Cinematic 9:16 vertical peaceful film still, soft warm golden atmospheric lighting, minimalist aesthetic, "
-        f"ultra clean composition, NO text, NO watermark, NO cartoon stickers: {prompt_en}"
+        f"photorealistic serene cinematic film still, warm golden hour lighting, minimalist Buddhist calm aesthetic, "
+        f"35mm shallow depth of field, NO text, NO watermark, NO cartoon characters: {prompt_en}, vertical 9:16"
     )
-    for aid, tok in pairs[:6]:
-        try:
-            r = requests.post(
-                f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
-                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                json={"prompt": safe_prompt, "num_steps": 4},
-                timeout=50,
-            )
-            if r.status_code == 200:
-                b64 = (r.json().get("result") or {}).get("image")
-                if b64:
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_bytes(base64.b64decode(b64))
-                    return True
-        except Exception:
-            continue
+    try:
+        res = core.generate_hybrid_scene_image(safe_prompt, tmp_png, seed=210 + scene_idx * 19, mood="warm")
+        if tmp_png.exists() and tmp_png.stat().st_size > 5000:
+            im = Image.open(tmp_png).convert("RGB")
+            im.save(out_jpg, format="JPEG", quality=92)
+            tmp_png.unlink(missing_ok=True)
+            return True
+        if isinstance(res, Image.Image):
+            res.convert("RGB").save(out_jpg, format="JPEG", quality=92)
+            return out_jpg.exists() and out_jpg.stat().st_size > 5000
+    except Exception as ex:
+        print(f"⚠️ [Scene {scene_idx} Image Error] {str(ex)[:120]}", flush=True)
     return False
+
+
+def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.15) -> Path:
+    master_wav = out_dir / "master_audio.wav"
+    voice_src = audio_dir / "episode_voice_master.mp3"
+
+    if not voice_src.exists():
+        seg_files = sorted(audio_dir.glob("s*.mp3"))
+        if seg_files:
+            lst = audio_dir / "_concat_list.txt"
+            lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_files), encoding="utf-8")
+            voice_src = audio_dir / "_concat_voice.mp3"
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a", "libmp3lame", "-b:a", "192k", str(voice_src)],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+
+    bgm_path: Optional[Path] = None
+    chosen_txt = out_dir / "chosen_bgm.txt"
+    cand_bgm = chosen_txt.read_text(encoding="utf-8", errors="ignore").strip() if chosen_txt.exists() else os.environ.get("CHOSEN_BGM_PATH", "").strip()
+    if cand_bgm:
+        bp = Path(cand_bgm)
+        if not bp.is_absolute():
+            bp = REPO_ROOT / bp
+        if bp.exists() and bp.stat().st_size > 15000:
+            bgm_path = bp
+
+    if bgm_path is None:
+        soft_bgm = out_dir / "_soft_dharma_bgm.wav"
+        try:
+            core.synthesize_soft_dharma_bgm(max(10.0, total_dur + 1.0), soft_bgm)
+            if soft_bgm.exists() and soft_bgm.stat().st_size > 8000:
+                bgm_path = soft_bgm
+        except Exception as ex:
+            print(f"⚠️ [Soft BGM] skip: {str(ex)[:80]}", flush=True)
+
+    if voice_src.exists() and bgm_path and bgm_path.exists():
+        fade_out_st = max(0.5, float(total_dur) - 1.8)
+        fc = (
+            f"[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.05[v];"
+            f"[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+            f"volume={bgm_vol:.2f},afade=t=in:st=0:d=1.4,afade=t=out:st={fade_out_st:.2f}:d=1.8[b];"
+            f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[out]"
+        )
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(voice_src), "-stream_loop", "-1", "-i", str(bgm_path),
+             "-filter_complex", fc, "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
+            capture_output=True, text=True,
+        )
+        if r.returncode == 0 and master_wav.exists() and master_wav.stat().st_size > 4000:
+            print(f"🔊 [Master WAV] มิกซ์เสียงพากย์ + BGM ({bgm_path.name}, vol={bgm_vol}) -> {master_wav.name}", flush=True)
+            return master_wav
+
+    if voice_src.exists():
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(voice_src), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        print(f"🔊 [Master WAV] แปลงเสียงพากย์ล้วน -> {master_wav.name}", flush=True)
+        return master_wav
+
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{max(3.0, total_dur):.2f}", "-c:a", "pcm_s16le", str(master_wav)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    return master_wav
 
 
 def _log_to_dharma_sheet(script: Dict[str, Any]) -> None:
@@ -397,71 +470,6 @@ def _log_to_dharma_sheet(script: Dict[str, Any]) -> None:
         print(f"⚠️ [Sheet Log] skip: {str(ex)[:80]}", flush=True)
 
 
-
-def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.13) -> Path:
-    # สร้าง _hf_project/master_audio.wav (44.1kHz stereo WAV) ตามสเปกของ hf_render_runner.mjs เป๊ะๆ
-    master_wav = out_dir / "master_audio.wav"
-    voice_src = audio_dir / "episode_voice_master.mp3"
-
-    if not voice_src.exists():
-        seg_files = sorted(audio_dir.glob("s*.mp3"))
-        if seg_files:
-            lst = audio_dir / "_concat_list.txt"
-            lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_files), encoding="utf-8")
-            voice_src = audio_dir / "_concat_voice.mp3"
-            subprocess.run(
-                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a", "libmp3lame", "-b:a", "160k", str(voice_src)],
-                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-
-    bgm_path: Optional[Path] = None
-    chosen_txt = out_dir / "chosen_bgm.txt"
-    cand_bgm = ""
-    if chosen_txt.exists():
-        cand_bgm = chosen_txt.read_text(encoding="utf-8", errors="ignore").strip()
-    if not cand_bgm:
-        cand_bgm = os.environ.get("CHOSEN_BGM_PATH", "").strip()
-    if cand_bgm:
-        bp = Path(cand_bgm)
-        if not bp.is_absolute():
-            bp = REPO_ROOT / bp
-        if bp.exists():
-            bgm_path = bp
-
-    if voice_src.exists() and bgm_path and bgm_path.exists():
-        fade_out_st = max(0.5, float(total_dur) - 1.5)
-        fc = (
-            f"[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[v];"
-            f"[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
-            f"volume={bgm_vol:.2f},afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out_st:.2f}:d=1.5[b];"
-            f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[out]"
-        )
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(voice_src), "-stream_loop", "-1", "-i", str(bgm_path),
-             "-filter_complex", fc, "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
-            capture_output=True, text=True,
-        )
-        if r.returncode == 0 and master_wav.exists() and master_wav.stat().st_size > 4000:
-            print(f"🔊 [Master WAV] มิกซ์เสียงพากย์ + BGM ({bgm_path.name}, vol={bgm_vol}) -> {master_wav.name}", flush=True)
-            return master_wav
-
-    if voice_src.exists():
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(voice_src), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(master_wav)],
-            capture_output=True, text=True,
-        )
-        if r.returncode == 0 and master_wav.exists():
-            print(f"🔊 [Master WAV] แปลงเสียงพากย์ล้วน -> {master_wav.name}", flush=True)
-            return master_wav
-
-    subprocess.run(
-        ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{max(3.0, total_dur):.2f}", "-c:a", "pcm_s16le", str(master_wav)],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    print(f"⚠️ [Master WAV] สร้างแทร็กเงียบกัน FFmpeg พัง ({total_dur:.1f}s)", flush=True)
-    return master_wav
-
-
 def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     try:
         from beat_analyzer import pick_and_lock_episode_bgm
@@ -472,21 +480,18 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     audio_dir = out_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
 
+    print(f"🔑 [DHARMA_60S_PURE V9.6] Cloudflare Pool: {len(core.CF_POOL)} บัญชี | HF Fallback: {'พร้อม' if core.HF_TOKEN else 'ไม่มี'}", flush=True)
+
     scenes = script.get("scenes") or []
     texts = [_strip_production_tags(sc.get("narration", "")) for sc in scenes]
     voice_name = str(script.get("voice_preset") or os.environ.get("DHARMA_VOICE_NAME") or "Charon").strip()
 
-    ss_ok = _generate_serene_dharma_single_shot_tts(texts, audio_dir, voice_name=voice_name, speed=1.02)
-    if not ss_ok:
-        try:
-            from single_shot_tts import generate_single_shot_episode_audio
-            ss_ok = generate_single_shot_episode_audio(texts, audio_dir, gender="MALE", mode="DHARMA")
-        except Exception:
-            pass
+    _generate_serene_dharma_single_shot_tts(texts, audio_dir, voice_name=voice_name, speed=1.00)
 
     timings: List[Dict[str, Any]] = []
     t_cur = 0.0
     scene_html_blocks: List[str] = []
+    ok_img_count = 0
 
     for idx, sc in enumerate(scenes, start=1):
         ap = audio_dir / f"s{idx:02d}.mp3"
@@ -497,12 +502,13 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         t_cur += dur
 
         img_file = out_dir / f"scene_{idx:02d}.jpg"
-        ok_img = _generate_flux_scene_image(str(sc.get("bg_prompt") or "peaceful warm golden morning light"), img_file)
-        bg_css = (
-            f"background-image:url('data:image/jpeg;base64,{base64.b64encode(img_file.read_bytes()).decode('ascii')}');"
-            if (ok_img and img_file.exists())
-            else "background:radial-gradient(circle at 50% 35%, #5c4024 0%, #1a120b 100%);"
-        )
+        print(f"🖼️ [ซีน {idx}/{len(scenes)}] กำลังเจนภาพ 9:16 ผ่าน Cloudflare/HF Pool...", flush=True)
+        ok_img = _generate_scene_image_via_repo_core(str(sc.get("bg_prompt") or "peaceful warm golden morning light"), img_file, idx)
+        if ok_img and img_file.exists():
+            ok_img_count += 1
+            bg_css = f"background-image:url('data:image/jpeg;base64,{base64.b64encode(img_file.read_bytes()).decode('ascii')}');"
+        else:
+            bg_css = "background:radial-gradient(circle at 50% 35%, #5c4024 0%, #1a120b 100%);"
 
         sub_raw = str(sc.get("subtitle") or texts[idx - 1]).strip()
         sub_lines = [ln.strip() for ln in sub_raw.splitlines() if ln.strip()][:2]
@@ -516,6 +522,8 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
             f'  <div class="sub-wrap"><div class="sub-text">{sub_html}</div></div>\n'
             f'</section>'
         )
+
+    print(f"✅ [DHARMA_60S_PURE] เจนภาพจริงสำเร็จ {ok_img_count}/{len(scenes)} ซีน!", flush=True)
 
     total_dur = round(t_cur, 3)
     title_txt = str(script.get("title") or "ธรรมะ 60 วินาที")
@@ -534,7 +542,7 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
   html, body {{ width:1080px; height:1920px; overflow:hidden; background:#0d0a08; font-family:'Noto Sans Thai','Sarabun',sans-serif; }}
   .pure-scene {{ position:fixed; inset:0; width:1080px; height:1920px; opacity:0; visibility:hidden; transition:none; }}
   .kb-bg {{ position:absolute; inset:-6%; width:112%; height:112%; background-size:cover; background-position:center; will-change:transform; }}
-  .vignette {{ position:absolute; inset:0; background:linear-gradient(180deg, rgba(10,7,4,0.22) 0%, rgba(10,7,4,0.0) 30%, rgba(10,7,4,0.05) 66%, rgba(10,7,4,0.72) 100%); pointer-events:none; }}
+  .vignette {{ position:absolute; inset:0; background:linear-gradient(180deg, rgba(10,7,4,0.20) 0%, rgba(10,7,4,0.0) 28%, rgba(10,7,4,0.06) 65%, rgba(10,7,4,0.74) 100%); pointer-events:none; }}
   .sub-wrap {{ position:absolute; left:68px; right:68px; bottom:245px; text-align:center; z-index:70; pointer-events:none; }}
   .sub-text {{ display:inline-block; font-size:48px; font-weight:700; line-height:1.42; color:#fff8eb; letter-spacing:0.4px; text-shadow:0 4px 16px rgba(0,0,0,0.92), -2px -2px 0 rgba(18,12,6,0.85), 2px -2px 0 rgba(18,12,6,0.85), -2px 2px 0 rgba(18,12,6,0.85), 2px 2px 0 rgba(18,12,6,0.85); }}
   #golden-motes {{ position:fixed; inset:0; width:1080px; height:1920px; pointer-events:none; z-index:45; }}
@@ -549,7 +557,6 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     (function () {{
       var scenes = Array.from(document.querySelectorAll(".pure-scene"));
       var totalDur = {total_dur};
-      // Timeline registered deterministically below as window.__timelines["ep_stage"]
       var svg = document.getElementById("golden-motes");
       var ns = "http://www.w3.org/2000/svg";
       var motes = [];
@@ -642,18 +649,22 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         except Exception as _be:
             print(f"⚠️ [BGM Lock] skip: {str(_be)[:80]}", flush=True)
 
-    master_wav_path = _build_master_audio_wav(out_dir, audio_dir, total_dur, bgm_vol=0.13)
+    master_wav_path = _build_master_audio_wav(out_dir, audio_dir, total_dur, bgm_vol=0.15)
+    ep_code = str(script.get("episode_id") or "DHARMA60_EP").strip()
     meta_obj = {
-        "episode_id": script.get("episode_id", "DHARMA60_EP"),
+        "episode_id": ep_code,
+        "episode_code": ep_code,
         "title": title_txt,
+        "dharma_principle": str(script.get("principle") or ""),
+        "sutta_ref": str(script.get("sutta_ref") or ""),
+        "hashtags": "#ธรรมะ60วิ #ข้อคิดชีวิต #ธรรมะ #พัฒนาตนเอง",
         "story_mode": "DHARMA_60S_PURE",
         "duration": total_dur,
         "duration_sec": total_dur,
         "total_duration": total_dur,
-        "audio_path": str((audio_dir / "episode_voice_master.mp3").resolve()) if (audio_dir / "episode_voice_master.mp3").exists() else "",
         "fps": int(os.environ.get("FPS", "30") or "30"),
         "audio_wav": str(master_wav_path.resolve()),
-        "final_mp4": str((REPO_ROOT / "dharma_hf_out.mp4").resolve()),
+        "final_mp4": str((REPO_ROOT / f"dharma_{ep_code.lower()}.mp4").resolve()),
         "width": 1080,
         "height": 1920,
         "audio_master": "audio/episode_voice_master.mp3" if (audio_dir / "episode_voice_master.mp3").exists() else "",
@@ -662,7 +673,7 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     (out_dir / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
 
     _log_to_dharma_sheet(script)
-    print(f"🪷✨ [DHARMA_60S_PURE] ประกอบคลิปธรรมะบริสุทธิ์ (0 ต้น!) สำเร็จ: {len(scenes)} ซีน, {total_dur:.1f}s -> {html_path}", flush=True)
+    print(f"🪷✨ [DHARMA_60S_PURE V9.6] สำเร็จครบ (ภาพ {ok_img_count}/{len(scenes)} | 0 ต้น | {total_dur:.1f}s) -> {html_path}", flush=True)
     return html_path
 
 
