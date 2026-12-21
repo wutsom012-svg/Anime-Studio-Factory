@@ -6,37 +6,37 @@ on:
   workflow_dispatch:
     inputs:
       use_paid_nano_banana:
-        description: '🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)'
+        description: '🍌 ใช้ Nano Banana ล็อกหน้า (เสียเงิน)'
         required: false
         default: false
         type: boolean
       enable_transition_sfx:
-        description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
+        description: '🔊 เปิดเสียงเปลี่ยนฉาก SFX'
         required: false
         default: false
         type: boolean
       use_single_shot_tts:
-        description: '🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)'
+        description: '🎙️ เสียงพากย์เดียวทั้งตอน (แนะนำ)'
         required: false
         default: true
         type: boolean
       enable_v92_motion_fx:
-        description: '⚡ เปิด V9.2 Beat Sync + กล้องดิสนีย์ + ซับคาราโอเกะเด้งตามคำ'
+        description: '⚡ เปิด V9.2 Beat Sync + คาราโอเกะ'
         required: false
         default: true
         type: boolean
       comic_action_fx:
-        description: '💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)'
+        description: '💥 เปิดโหมดคอมิก (ตึกสั่น/สายฟ้า)'
         required: false
         default: false
         type: boolean
       use_github_characters:
-        description: '🐙 ใช้ตัวละคร 2D ที่คัดลอกจาก GitHub (assets/characters_github/) แทนต้น/เพื่อนเดิม'
+        description: '🐙 ใช้ตัวละคร GitHub (เฉพาะโหมดเดินคุย)'
         required: false
         default: false
         type: boolean
       script_source:
-        description: 1. แหล่งที่มาของบท (SHEET = ดึงจากชีตพร้อมหลักธรรม | RANDOM = สุ่มใหม่)
+        description: '1. แหล่งบท (SHEET / RANDOM)'
         required: true
         type: choice
         default: SHEET
@@ -44,11 +44,12 @@ on:
           - SHEET
           - RANDOM
       story_mode:
-        description: 2. โหมดเล่าเรื่อง (CLASSIC=เรื่องเล่า | HOOK=ฮุคตบธรรม | TRIPITAKA=สารคดี | WALK=เดินคุย | SURREAL=ศิลปะ)
+        description: '2. โหมดคลิป (DHARMA_60S_PURE = ธรรมะ 60 วิไร้ต้น)'
         required: true
         type: choice
         default: CLASSIC_STORY_PREMIUM
         options:
+          - DHARMA_60S_PURE
           - CLASSIC_STORY_PREMIUM
           - HOOK_TRIPITAKA
           - TRIPITAKA_SERIES
@@ -59,7 +60,7 @@ on:
           - SURREAL_DHARMA_ART
           - AUTO_RANDOM
       casting_mode:
-        description: '🎭 โหมดหยิบตัวละคร (Default: คิดบทก่อนเช็กตัวขาดส่งเข้าคิว | หรือหยิบเฉพาะตัวที่มีเล่นเลย)'
+        description: '🎭 โหมดตัวละคร (เฉพาะ SHADIAN)'
         required: false
         default: 'SCRIPT_FIRST_CASTING'
         type: choice
@@ -67,7 +68,7 @@ on:
           - SCRIPT_FIRST_CASTING
           - USE_EXISTING_ONLY
       execution_stage:
-        description: 3. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
+        description: '3. ขั้นตอน (FULL_VIDEO / SCRIPT_ONLY_REVIEW)'
         required: true
         type: choice
         default: FULL_VIDEO
@@ -75,12 +76,12 @@ on:
           - FULL_VIDEO
           - SCRIPT_ONLY_REVIEW
       ep_query:
-        description: 4. รหัสตอนในชีต (เช่น 2570-01-01 หรือเว้นว่างเพื่อดึงตอนถัดไปอัตโนมัติ)
+        description: '4. รหัสตอน (ใส่ EP01 เพื่อทำคลิป EP.1 ผ่าน Audit)'
         required: false
         type: string
         default: ''
       custom_prompt:
-        description: 5. กล่องใส่พร้อมท์ / ไอเดีย / หลักธรรมเอง (ถ้าพิมพ์ช่องนี้ AI จะยึดตามนี้ทันที)
+        description: '5. ใส่พรอมพ์หรือหัวข้อหลักธรรมเอง'
         required: false
         type: string
         default: ''
@@ -162,7 +163,9 @@ jobs:
 
       - name: Build Dharma Script, Audio & HyperFrames Bundle
         run: |
-          if [ "${{ github.event.inputs.story_mode }}" = "SHADIAN_ASSET_DIRECTOR" ]; then
+          if [ "${{ github.event.inputs.story_mode }}" = "DHARMA_60S_PURE" ]; then
+            python scripts/dharma_pure_60s_engine.py
+          elif [ "${{ github.event.inputs.story_mode }}" = "SHADIAN_ASSET_DIRECTOR" ]; then
             python scripts/asset_scene_director.py
             if [ ! -f "_hf_project/meta.json" ] && [ -f "episodes/SHADIAN_LATEST/director_script.json" ]; then
               git config user.name "github-actions[bot]"

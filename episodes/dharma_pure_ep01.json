@@ -1,0 +1,64 @@
+{
+  "episode_id": "EP01_YEAR_LESSON",
+  "title": "EP.1 ปีนี้...ชีวิตสอนอะไรเรา",
+  "principle": "การพิจารณาตรวจสอบตนเอง (กายกรรม วจีกรรม มโนกรรม ใน 3 ช่วงเวลา: ก่อนทำ ขณะทำ หลังทำ)",
+  "sutta_ref": "อัมพลัฏฐิกราหุโลวาทสูตร (จูฬราหุโลวาทสูตร) — MN 61 (พระไตรปิฎกฉบับมหาจุฬาฯ เล่ม 13 หน้า 117–124)",
+  "audit_status": "PASS (6/6)",
+  "voice_preset": "Charon",
+  "scenes": [
+    {
+      "id": 1,
+      "time_range": "0-10s",
+      "layer": "[ประยุกต์ปัจจุบัน]",
+      "motion": "zoom_in",
+      "narration": "ก่อนจะถามว่าปีหน้าอยากได้อะไร ลองถามตัวเองก่อนว่า ปีนี้เราได้เรียนรู้อะไร",
+      "subtitle": "ก่อนจะถามว่าปีหน้าอยากได้อะไร\nลองถามว่าปีนี้เราได้เรียนรู้อะไร",
+      "bg_prompt": "Minimalist wooden desk at dawn, open blank notebook and pen, soft warm golden morning light, peaceful serene cinematic atmosphere, no text, no people, vertical 9:16"
+    },
+    {
+      "id": 2,
+      "time_range": "10-20s",
+      "layer": "[สรุปความจากพระสูตร]",
+      "motion": "pan_left",
+      "narration": "ตามแนวคิดในอัมพลัฏฐิกราหุโลวาทสูตร ท่านชวนให้เราหมั่นตรวจสอบการกระทำของตัวเอง ทั้งทางกาย คำพูด และความคิด",
+      "subtitle": "หมั่นตรวจสอบการกระทำของตน\nทั้งกาย คำพูด และความคิด",
+      "bg_prompt": "Still clear water in a minimalist ceramic bowl, gentle warm light reflection, tranquil meditative Zen atmosphere, shallow depth of field, no text, no people, vertical 9:16"
+    },
+    {
+      "id": 3,
+      "time_range": "20-30s",
+      "layer": "[สรุปความจากพระสูตร]",
+      "motion": "zoom_out",
+      "narration": "ในสามจังหวะ คือ ก่อนทำ ขณะทำ และหลังทำ ว่าสิ่งนั้นสร้างความเบียดเบียนให้เราหรือคนอื่นไหม เพื่อจะได้รู้ทันและปรับแก้ได้",
+      "subtitle": "ทั้งก่อนทำ ขณะทำ และหลังทำ\nว่าเบียดเบียนใครหรือไม่",
+      "bg_prompt": "Calm temple stone courtyard with soft morning mist, gentle warm sunlight and long shadows on stone path, contemplative serene mood, no text, no people, vertical 9:16"
+    },
+    {
+      "id": 4,
+      "time_range": "30-40s",
+      "layer": "[ประยุกต์ปัจจุบัน]",
+      "motion": "pan_right",
+      "narration": "พอขยับมาใช้กับชีวิตในช่วงปลายปี ไม่ว่าจะเป็นเรื่องที่ทำสำเร็จ เรื่องที่พลาดไป หรือผลที่ตามมา ล้วนเป็นข้อมูลชั้นดีให้เรามองเห็นตัวเองชัดขึ้น",
+      "subtitle": "ทั้งความสำเร็จและเรื่องที่พลาด\nช่วยให้เรามองเห็นตัวเองชัดขึ้น",
+      "bg_prompt": "Silhouette of a calm person sitting quietly by a wooden window at golden hour looking outside at warm sky, soft cinematic lighting, peaceful reflective atmosphere, no text, vertical 9:16"
+    },
+    {
+      "id": 5,
+      "time_range": "40-50s",
+      "layer": "[ประยุกต์ปัจจุบัน]",
+      "motion": "zoom_in",
+      "narration": "โดยไม่ต้องรีบตัดสินว่าดีหรือแย่ แค่ถามตัวเองเบาๆ ว่า สิ่งนี้สอนให้เราเลือกต่างออกไปยังไงในครั้งหน้า",
+      "subtitle": "ไม่ต้องรีบตัดสินว่าดีหรือแย่\nแค่ถามว่าครั้งหน้าจะเลือกยังไง",
+      "bg_prompt": "Warm ceramic cup of herbal tea with gentle steam next to an open journal on a wooden table, soft afternoon golden daylight, calm serene tone, no text, no people, vertical 9:16"
+    },
+    {
+      "id": 6,
+      "time_range": "50-60s",
+      "layer": "[ประยุกต์ปัจจุบัน]",
+      "motion": "fade_out",
+      "narration": "อย่าให้ปีที่ผ่านมาเป็นเพียงเวลาที่ผ่านไป แต่จงให้เป็นบทเรียนที่ทำให้เราเติบโต",
+      "subtitle": "อย่าให้ปีนี้แค่ผ่านไป\nแต่จงให้เป็นบทเรียนที่ทำให้เราเติบโต",
+      "bg_prompt": "Gentle golden sunrise over calm distant misty hills, warm glowing horizon, soft haze, peaceful hopeful cinematic mood, no text, no people, vertical 9:16"
+    }
+  ]
+}

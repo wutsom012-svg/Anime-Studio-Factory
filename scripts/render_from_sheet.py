@@ -1214,7 +1214,7 @@ def _v294_try_gemini_tts(*args, **kwargs):
                     json={
                         "contents": [{"parts": [{"text": spoken}]}],
                         "generationConfig": {
-                            "responseModalities": ["AUDIO"],
+                            "temperature": 0.15, "responseModalities": ["AUDIO"],
                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
                         },
                     },

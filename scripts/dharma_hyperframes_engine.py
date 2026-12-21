@@ -8,6 +8,15 @@ for _v92d_sk in ('STORY_MODE', 'DHARMA_STORY_MODE', 'INPUT_STORY_MODE'):
         _v92d_os.environ['COMIC_ACTION_FX'] = 'true'
         print('⚡🎭 [V9.2-H] COMIC_TON_FRIEND -> เปิดตัวละคร 2D ต้น/เพื่อน + เอฟเฟกต์คอมิก GitHub เต็มระบบ!', flush=True)
 # === [V9.2-D COMIC_TON_FRIEND_ALIAS END] ===
+# === [V9.5 STRICT_NO_TON_ISOLATION START] ===
+import os as _v95_os
+_V95_TON_ALLOWED_MODES = {'WALK_TON_FRIEND', 'COMIC_TON_FRIEND', 'WALK_NEN_DHARMA'}
+_v95_cur_mode = (_v95_os.environ.get('STORY_MODE') or _v95_os.environ.get('DHARMA_STORY_MODE') or '').strip().upper()
+if _v95_cur_mode and _v95_cur_mode not in _V95_TON_ALLOWED_MODES and _v95_cur_mode != 'AUTO_RANDOM':
+    _v95_os.environ['DISABLE_2D_CUTOUT_CHARS'] = 'true'
+    _v95_os.environ['FORCE_LOCK_STORY_MODE'] = _v95_cur_mode
+    print(f'🛡️ [V9.5 Strict Isolation] โหมด {_v95_cur_mode} -> ปิดตัวละคร ต้น/เพื่อน 100% ห้ามโผล่และห้ามชีตเขียนทับโหมด!', flush=True)
+# === [V9.5 STRICT_NO_TON_ISOLATION END] ===
 import html as html_lib
 import json
 import os
@@ -33,7 +42,7 @@ def _load_character_png_map_json() -> str:
     import base64
     cmap = {}
     cdir = Path("assets/characters_github/active_rig") if (os.environ.get("USE_GITHUB_CHARACTERS", "false").strip().lower() in ("true", "1", "yes", "on") and Path("assets/characters_github/active_rig/ton.png").exists()) else Path("assets/characters")
-    if cdir.exists():
+    if cdir.exists() and os.environ.get("DISABLE_2D_CUTOUT_CHARS", "false").lower() != "true":
         for p in sorted(cdir.glob("*.png")):
             if p.stat().st_size > 2000:
                 cmap[p.stem] = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")

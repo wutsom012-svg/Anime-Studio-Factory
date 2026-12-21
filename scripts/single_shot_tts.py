@@ -372,7 +372,8 @@ def _call_single_shot_gemini_tts(full_script: str, master_mp3: Path, gender: str
                     json={
                         "contents": [{"parts": [{"text": full_script}]}],
                         "generationConfig": {
-                            "responseModalities": ["AUDIO"],
+                            "temperature": 0.15,
+                    "responseModalities": ["AUDIO"],
                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
                         },
                     },
@@ -579,3 +580,6 @@ def build_and_embed_karaoke(ep_dir, html_path, category: str = "anime") -> bool:
     hp.write_text(htxt, encoding="utf-8")
     print(f"🎤✨ [V9.2 Karaoke Sync] ฝังซับเด้งตามคำ ({len(kmap['scenes'])} ซีน, enabled={show_subs}) ลง {hp.name} สำเร็จ!", flush=True)
     return True
+# === [V9.5 VOICE_LOCK_FIX START] ===
+_V95_VOICE_LOCK_ACTIVE = True
+# === [V9.5 VOICE_LOCK_FIX END] ===
