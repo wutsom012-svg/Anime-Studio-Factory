@@ -1,0 +1,521 @@
+# -*- coding: utf-8 -*-
+# Anime-Studio-Factory V9.3-D — Dual-Mode Shadian Asset Scene Director (scripts/asset_scene_director.py)
+# Default: SCRIPT_FIRST_CASTING (คิดบทก่อน -> เช็กตัวละครขาดส่งเข้าคิว Tampermonkey -> ครบแล้วค่อยหยิบมาเรนเดอร์)
+# Alt:     USE_EXISTING_ONLY    (บังคับหยิบเฉพาะตัวละครที่มีในคลังมาเดินเรื่องเรนเดอร์เลยทันที)
+from __future__ import annotations
+
+import base64
+import json
+import os
+import random
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+if "__file__" in globals():
+    REPO_ROOT = Path(__file__).resolve().parent.parent
+elif Path("/content/Anime-Studio-Factory").exists():
+    REPO_ROOT = Path("/content/Anime-Studio-Factory").resolve()
+else:
+    REPO_ROOT = Path.cwd().resolve()
+
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
+SAVED_SCRIPT_PATH = REPO_ROOT / "episodes" / "SHADIAN_LATEST" / "director_script.json"
+SKILL_MD_PATH = REPO_ROOT / "skills" / "shadian_comic_director.md"
+CATALOG_PATH = REPO_ROOT / "assets" / "asset_catalog.json"
+
+
+def _get_gemini_keys() -> List[str]:
+    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
+    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip() and not k.strip().endswith("NOXA")]
+    keys = list(dict.fromkeys(keys))
+    random.shuffle(keys)
+    return keys
+
+
+def _parse_llm_json(raw_text: str) -> Dict[str, Any]:
+    s = str(raw_text or "").strip()
+    m_f = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, flags=re.IGNORECASE)
+    if m_f:
+        s = m_f.group(1).strip()
+    i0, i1 = s.find("{"), s.rfind("}")
+    cands = [s] + ([s[i0 : i1 + 1]] if (i0 != -1 and i1 > i0) else [])
+    for c in cands:
+        for att in (c, re.sub(r",\s*([}\]])", r"\1", c)):
+            try:
+                obj = json.loads(att)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                continue
+    raise ValueError(f"ไม่สามารถแปลง JSON สตอรีบอร์ดจาก AI ได้ (len={len(s)})")
+
+
+def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
+    keys = _get_gemini_keys()
+    if not keys:
+        raise RuntimeError("ไม่พบ GEMINI_API_KEYS / GEMINI_API_KEY สำหรับคิดบท")
+
+    models = ("gemini-2.5-flash", "gemini-3.1-flash-lite")
+    last_err = ""
+    for mdl in models:
+        for k_idx, key in enumerate(keys[:5], start=1):
+            try:
+                print(f"🎬 [Shadian Director] กำลังคิดบทสตอรีบอร์ดด้วย {mdl} (Free#{k_idx})...", flush=True)
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
+                    json={
+                        "contents": [{"parts": [{"text": prompt_text}]}],
+                        "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
+                    },
+                    timeout=55,
+                )
+                if r.status_code != 200:
+                    last_err = f"{mdl} HTTP {r.status_code}"
+                    continue
+                txt = (
+                    ((r.json().get("candidates") or [{}])[0].get("content") or {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                data = _parse_llm_json(txt)
+                if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 3:
+                    print(f"✅ [Shadian Director] ได้บทสตอรีบอร์ดครบ {len(data['scenes'])} ซีน!", flush=True)
+                    return data
+            except Exception as ex:
+                last_err = str(ex)[:90]
+                continue
+    raise RuntimeError(f"คิดบทไม่สำเร็จทุกคีย์: {last_err}")
+
+
+def build_director_prompt(catalog: Dict[str, Any], casting_mode: str, custom_prompt: str) -> str:
+    from drive_asset_bank import format_catalog_for_prompt
+
+    skill_txt = SKILL_MD_PATH.read_text(encoding="utf-8") if SKILL_MD_PATH.exists() else ""
+    cat_block = format_catalog_for_prompt(catalog, domain="comic")
+
+    if casting_mode == "USE_EXISTING_ONLY":
+        cast_rule = (
+            "โหมด CASTING = USE_EXISTING_ONLY: บังคับเลือกใช้เฉพาะตัวละคร (actor) และท่า (pose) "
+            "ที่มีอยู่ในรายการ [1. CHARACTERS & POSES] ด้านล่างเท่านั้น ห้ามสร้างตัวละครใหม่ที่ไม่มีในลิสต์"
+        )
+    else:
+        cast_rule = (
+            "โหมด CASTING = SCRIPT_FIRST_CASTING (Default): ให้คิดบทและคัดเลือกตัวละครให้สนุกที่สุดก่อน! "
+            "ถ้ามีตัวละคร/ท่าใน [1. CHARACTERS & POSES] ที่ตรงบทให้หยิบใช้ได้เลย "
+            "แต่ถ้าบทต้องการตัวละครใหม่หรือท่าสำคัญที่ยังไม่มี (เช่น redhair_heroine ท่า back_grab หรือ closeup_dark_eyes) "
+            "ให้ใส่ชื่อตัวละครภาษาอังกฤษตัวเล็ก + pose ที่ต้องการ และแนบคำอธิบายตัวละครไว้ในฟิลด์ character_specs "
+            "เพื่อให้ระบบส่งเข้าคิวปั้นตัวละครใน Tampermonkey อัตโนมัติก่อนเรนเดอร์"
+        )
+
+    topic_line = custom_prompt.strip() or (
+        "สุ่มเรื่องสั้นตลกร้าย/หักมุมแฝงข้อคิดชีวิตความยาว 45-55 วินาที (6-8 ซีน) "
+        "สไตล์เย่เสี่ยวเสวี่ยผมแดง หรือแนวออฟฟิศ/ชีวิตประจำวันที่มีจังหวะปะทะฮาๆ ตึกสั่น แล้วจบด้วยข้อคิดเฉียบๆ"
+    )
+
+    return (
+        f"{skill_txt}\n\n"
+        f"{cat_block}\n\n"
+        f"=== MISSION ===\n"
+        f"{cast_rule}\n"
+        f"โจทย์เรื่องตอนนี้: {topic_line}\n\n"
+        "ตอบกลับเป็น JSON OBJECT เดียวตามโครงสร้างนี้เท่านั้น:\n"
+        "{\n"
+        '  "episode_id": "SHADIAN_EP01",\n'
+        '  "title": "ชื่อตอนภาษาไทยสั้นๆ กระแทกใจ",\n'
+        '  "danmaku": ["คอมเมนต์วิ่งขำๆ 1", "คอมเมนต์วิ่ง 2", "คอมเมนต์วิ่ง 3", "คอมเมนต์วิ่ง 4", "คอมเมนต์วิ่ง 5"],\n'
+        '  "character_specs": {\n'
+        '    "redhair_heroine": "cool deadpan girl with messy crimson-red hair, dark under-eye circles, oversized black hoodie"\n'
+        "  },\n"
+        '  "scenes": [\n'
+        "    {\n"
+        '      "id": 1,\n'
+        '      "shot_type": "closeup_hook | confront_over_shoulder | action_whip_spin | building_shake_climax | aftermath_ko",\n'
+        '      "narration": "บทพากย์ภาษาไทยธรรมชาติสั้นกระชับ (1-2 ประโยค)",\n'
+        '      "bg": "ชื่อไฟล์จากคลัง หรือ NEW",\n'
+        '      "bg_prompt": "English empty background prompt (no humans, 2D anime comic background) เมื่อ bg==NEW",\n'
+        '      "bg_save_name": "bg_office_night.png",\n'
+        '      "fg_prop": "prop_office_desk.png หรือ null",\n'
+        '      "actors": [\n'
+        '        {"name": "redhair_heroine", "pose": "closeup_dark_eyes", "slot": "closeup_center | left_fg | right_mid | center_mid", "motion": "pop | whip_in | shake_hit | spin_launch | idle"}\n'
+        "      ],\n"
+        '      "fx_stickers": ["anger", "collision"],\n'
+        '      "beat_fx": "normal | building_shake_lightning"\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+    )
+
+
+def audit_missing_assets(script: Dict[str, Any], catalog: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
+    from drive_asset_bank import resolve_asset_to_local
+
+    char_specs = script.get("character_specs") or {}
+    ep_id = str(script.get("episode_id") or "SHADIAN_AUTO").strip()
+    missing_items: List[Dict[str, Any]] = []
+    summary_lines: List[str] = []
+    seen_keys: set = set()
+    order_no = 1
+
+    base_style = (
+        "2D Chinese shadian comic / flat cel-shaded cartoon character sticker, bold clean black ink outlines, "
+        "isolated full-body cutout on a PURE SOLID WHITE (#FFFFFF) background, no text, no watermark, no floor background"
+    )
+
+    actors_needed: Dict[str, List[str]] = {}
+    for sc in script.get("scenes") or []:
+        for ac in sc.get("actors") or []:
+            if not isinstance(ac, dict):
+                continue
+            name = re.sub(r"[^a-z0-9_]+", "_", str(ac.get("name") or "").strip().lower()).strip("_")
+            pose = re.sub(r"[^a-z0-9_]+", "_", str(ac.get("pose") or "front_calm").strip().lower()).strip("_")
+            if not name:
+                continue
+            actors_needed.setdefault(name, [])
+            if pose not in actors_needed[name]:
+                actors_needed[name].append(pose)
+
+    chars_in_cat = catalog.get("characters") or {}
+    for actor, poses in actors_needed.items():
+        has_any_base = actor in chars_in_cat and bool(chars_in_cat[actor])
+        ordered_poses = list(poses)
+        if not has_any_base and "front_calm" not in ordered_poses and "idle" not in ordered_poses:
+            ordered_poses.insert(0, "front_calm")
+
+        desc = str(char_specs.get(actor) or f"expressive 2D comic character named {actor}")
+        for pose in ordered_poses:
+            if resolve_asset_to_local(pose, catalog, category="characters", actor=actor):
+                continue
+            frame_name = f"{actor}__{pose}"
+            if frame_name in seen_keys:
+                continue
+            seen_keys.add(frame_name)
+
+            is_base = pose in ("front_calm", "idle", "base") and not has_any_base
+            if is_base:
+                pr = f"Generate {base_style}. Character design: {desc}. Standing full body front 3/4 view, calm expression."
+            else:
+                pr = (
+                    f"Keep the EXACT character from the attached reference image (100% identical face, hair, outfit, colors). "
+                    f"Pose/Angle: {pose.replace('_', ' ')}. {base_style}."
+                )
+            missing_items.append({
+                "episode_id": ep_id,
+                "order_no": order_no,
+                "char_id": actor,
+                "frame_name": frame_name,
+                "prompt": pr,
+                "status": "PENDING",
+            })
+            summary_lines.append(f"🎭 ตัวละครขาด: {frame_name}")
+            order_no += 1
+
+    for sc in script.get("scenes") or []:
+        fg = str(sc.get("fg_prop") or "").strip()
+        if not fg or fg.lower() in ("null", "none"):
+            continue
+        if resolve_asset_to_local(fg, catalog, category="props"):
+            continue
+        stem = re.sub(r"^prop[_-]+", "", Path(fg).stem.lower())
+        frame_name = f"prop__{stem}"
+        if frame_name in seen_keys:
+            continue
+        seen_keys.add(frame_name)
+        missing_items.append({
+            "episode_id": ep_id,
+            "order_no": order_no,
+            "char_id": "prop",
+            "frame_name": frame_name,
+            "prompt": (
+                f"2D anime cartoon foreground prop: front-facing {stem.replace('_', ' ')}, "
+                "bold clean black ink outlines, flat cel shading, isolated on a PURE SOLID WHITE (#FFFFFF) background, no characters, no text."
+            ),
+            "status": "PENDING",
+        })
+        summary_lines.append(f"🪑 Prop บังหน้าขาด: {frame_name}")
+        order_no += 1
+
+    return missing_items, summary_lines
+
+
+def push_missing_to_gas_queue(items: List[Dict[str, Any]]) -> bool:
+    gas_url = (
+        os.environ.get("DHARMA_GAS_URL", "").strip()
+        or os.environ.get("GAS_URL", "").strip()
+        or os.environ.get("SHEET_GAS_URL", "").strip()
+    )
+    if not gas_url or not items:
+        return False
+    try:
+        r = requests.post(gas_url, json={"action": "enqueue_chars", "items": items}, timeout=25)
+        if r.status_code == 200:
+            data = r.json()
+            print(f"📤 [GAS Queue] ส่งตัวละครที่ขาดเข้าแท็บ char_gen_queue สำเร็จ! (เพิ่ม {data.get('added', len(items))} รายการ)", flush=True)
+            return True
+    except Exception as ex:
+        print(f"⚠️ [GAS Queue] ส่งคิวไม่สำเร็จ: {str(ex)[:80]}", flush=True)
+    return False
+
+
+def _img_to_data_uri(p: Optional[Path]) -> str:
+    if not p or not p.exists():
+        return ""
+    ext = p.suffix.lower()
+    mime = "image/svg+xml" if ext == ".svg" else ("image/jpeg" if ext in (".jpg", ".jpeg") else "image/png")
+    return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
+
+
+def _generate_empty_bg_with_flux(bg_prompt: str, out_path: Path) -> bool:
+    acc_ids = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_ACCOUNT_IDS", "") or os.environ.get("CF_ACCOUNT_ID", "")) if x.strip()]
+    tokens = [x.strip() for x in re.split(r"[\s,;]+", os.environ.get("CF_API_TOKENS", "") or os.environ.get("CF_API_TOKEN", "")) if x.strip()]
+    if not acc_ids or not tokens:
+        return False
+
+    safe_prompt = (
+        f"2D anime cartoon background scenery, empty location, NO humans, NO people, NO characters, NO text: "
+        f"{bg_prompt}, clean cel shading, vertical 9:16 composition, vibrant cinematic lighting"
+    )
+    for aid, tok in zip(acc_ids, tokens):
+        try:
+            r = requests.post(
+                f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                json={"prompt": safe_prompt, "num_steps": 4},
+                timeout=45,
+            )
+            if r.status_code == 200:
+                b64 = (r.json().get("result") or {}).get("image")
+                if b64:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(base64.b64decode(b64))
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any], out_dir: Path) -> Path:
+    from drive_asset_bank import resolve_asset_to_local, register_new_background
+    from single_shot_tts import generate_single_shot_episode_audio, build_karaoke_map_for_scenes, _probe_duration
+    from beat_analyzer import pick_and_lock_episode_bgm
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    audio_dir = out_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    scenes = script.get("scenes") or []
+    texts = [str(sc.get("narration") or "").strip() for sc in scenes]
+
+    gender = os.environ.get("VOICE_GENDER", "MALE")
+    ss_ok = generate_single_shot_episode_audio(texts, audio_dir, gender=gender, mode="ANIME")
+
+    timings: List[Dict[str, Any]] = []
+    audio_paths: List[Path] = []
+    t_cur = 0.0
+    for i, txt in enumerate(texts, start=1):
+        ap = audio_dir / f"s{i:02d}.mp3"
+        dur = _probe_duration(ap) if (ss_ok and ap.exists()) else max(2.6, len(txt) / 12.5)
+        timings.append({"id": i, "start": round(t_cur, 3), "end": round(t_cur + dur, 3), "dur": round(dur, 3), "audio": f"audio/s{i:02d}.mp3"})
+        audio_paths.append(ap)
+        t_cur += dur
+
+    total_dur = round(t_cur, 3)
+
+    rendered_scenes_html = []
+    for idx, (sc, tm) in enumerate(zip(scenes, timings), start=1):
+        bg_name = str(sc.get("bg") or "NEW").strip()
+        bg_path = resolve_asset_to_local(bg_name, catalog, category="backgrounds")
+        if bg_path is None:
+            tmp_bg = out_dir / f"bg_gen_{idx:02d}.jpg"
+            if _generate_empty_bg_with_flux(str(sc.get("bg_prompt") or "cozy anime room"), tmp_bg):
+                save_nm = str(sc.get("bg_save_name") or f"bg_scene_{idx:02d}.jpg")
+                bg_path = register_new_background(tmp_bg, save_nm, repo_root=REPO_ROOT, catalog_path=CATALOG_PATH)
+
+        bg_uri = _img_to_data_uri(bg_path)
+        bg_style = f"background-image:url('{bg_uri}');" if bg_uri else "background:linear-gradient(180deg,#1e293b,#0f172a);"
+
+        mid_html, fg_html = [], []
+        for ac in sc.get("actors") or []:
+            if not isinstance(ac, dict):
+                continue
+            a_name = str(ac.get("name") or "").strip().lower()
+            a_pose = str(ac.get("pose") or "front_calm").strip().lower()
+            slot = str(ac.get("slot") or "center_mid").strip().lower()
+            motion = str(ac.get("motion") or "pop").strip().lower()
+
+            ap_img = resolve_asset_to_local(a_pose, catalog, category="characters", actor=a_name)
+            if not ap_img:
+                ap_img = resolve_asset_to_local("idle", catalog, category="characters", actor=a_name)
+            a_uri = _img_to_data_uri(ap_img)
+            if not a_uri:
+                continue
+
+            tag = f'<img class="actor-sprite slot-{slot} motion-{motion}" data-actor="{a_name}" data-pose="{a_pose}" src="{a_uri}" />'
+            if "fg" in slot or "closeup" in slot:
+                fg_html.append(tag)
+            else:
+                mid_html.append(tag)
+
+        fg_prop_html = ""
+        fg_prop_name = str(sc.get("fg_prop") or "").strip()
+        if fg_prop_name and fg_prop_name.lower() not in ("null", "none"):
+            p_path = resolve_asset_to_local(fg_prop_name, catalog, category="props")
+            p_uri = _img_to_data_uri(p_path)
+            if p_uri:
+                fg_prop_html = f'<img class="fg-prop" src="{p_uri}" />'
+
+        beat_cls = "is-building-shake" if str(sc.get("beat_fx") or "") == "building_shake_lightning" else ""
+        rendered_scenes_html.append(
+            f'<section class="shadian-scene {beat_cls}" id="scene-{idx}" data-start="{tm["start"]}" data-end="{tm["end"]}">\n'
+            f'  <div class="bg-layer" style="{bg_style}"></div>\n'
+            f'  <div class="mid-actors">{"".join(mid_html)}</div>\n'
+            f'  {fg_prop_html}\n'
+            f'  <div class="fg-actors">{"".join(fg_html)}</div>\n'
+            f'</section>'
+        )
+
+    title_txt = str(script.get("title") or "Shadian Comic Episode")
+    html_str = f"""<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1080,height=1920,initial-scale=1" />
+<title>{title_txt}</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<style>
+  * {{ box-sizing:border-box; margin:0; padding:0; }}
+  html, body {{ width:1080px; height:1920px; overflow:hidden; background:#090d16; }}
+  .shadian-scene {{ position:fixed; inset:0; width:1080px; height:1920px; opacity:0; visibility:hidden; }}
+  .shadian-scene.active {{ opacity:1; visibility:visible; }}
+  .bg-layer {{ position:absolute; inset:-40px; background-size:cover; background-position:center; z-index:10; }}
+  .mid-actors {{ position:absolute; inset:0; z-index:20; pointer-events:none; }}
+  .fg-prop {{ position:absolute; left:50%; bottom:12%; transform:translateX(-50%); width:94%; max-height:42%; object-fit:contain; z-index:28; filter:drop-shadow(0 12px 24px rgba(0,0,0,0.45)); }}
+  .fg-actors {{ position:absolute; inset:0; z-index:35; pointer-events:none; }}
+  .actor-sprite {{ position:absolute; bottom:16%; object-fit:contain; filter:drop-shadow(0 14px 20px rgba(0,0,0,0.42)); }}
+  .slot-center_mid {{ left:50%; transform:translateX(-50%); height:54%; }}
+  .slot-right_mid {{ right:6%; height:52%; }}
+  .slot-left_mid {{ left:6%; height:52%; }}
+  .slot-left_fg {{ left:-4%; bottom:8%; height:64%; }}
+  .slot-right_fg {{ right:-4%; bottom:8%; height:64%; }}
+  .slot-closeup_center {{ left:50%; bottom:10%; transform:translateX(-50%); height:76%; }}
+</style>
+</head>
+<body>
+  {"".join(rendered_scenes_html)}
+  <script>
+    (function () {{
+      var scenes = Array.from(document.querySelectorAll(".shadian-scene"));
+      var totalDur = {total_dur};
+      var tl = window.gsap ? window.gsap.timeline({{ paused: false }}) : null;
+      if (tl) {{ tl.to({{ t: 0 }}, {{ t: totalDur, duration: totalDur, ease: "none" }}, 0); }}
+      function syncScene(t) {{
+        for (var i = 0; i < scenes.length; i++) {{
+          var s = Number(scenes[i].dataset.start || 0);
+          var e = Number(scenes[i].dataset.end || 0);
+          var on = (t >= s && t < e) || (i === scenes.length - 1 && t >= s);
+          scenes[i].classList.toggle("active", on);
+        }}
+      }}
+      function getT() {{
+        if (typeof window.__HF_TIME__ === "number") return window.__HF_TIME__;
+        if (window.gsap && window.gsap.globalTimeline) return window.gsap.globalTimeline.time();
+        return 0;
+      }}
+      syncScene(0);
+      if (window.gsap && window.gsap.ticker) {{
+        window.gsap.ticker.add(function () {{ syncScene(getT()); }});
+      }}
+    }})();
+  </script>
+</body>
+</html>
+"""
+    html_path = out_dir / "index.html"
+    html_path.write_text(html_str, encoding="utf-8")
+
+    show_subs = os.environ.get("SHOW_SUBTITLES", "true").strip().lower() not in ("false", "0", "no", "off")
+    kmap = build_karaoke_map_for_scenes(texts, audio_paths, category="anime", enabled=show_subs)
+    (out_dir / "karaoke_map.json").write_text(json.dumps(kmap, ensure_ascii=False), encoding="utf-8")
+
+    meta_obj = {
+        "episode_id": script.get("episode_id", "SHADIAN_EP"),
+        "title": title_txt,
+        "duration": total_dur,
+        "fps": int(os.environ.get("FPS", "30") or "30"),
+        "width": 1080,
+        "height": 1920,
+        "audio_master": "audio/episode_voice_master.mp3" if (audio_dir / "episode_voice_master.mp3").exists() else "",
+        "scenes": timings,
+    }
+    (out_dir / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    os.environ["COMIC_ACTION_FX"] = "true"
+    pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=html_path, fx_mode="comic")
+
+    dm_list = script.get("danmaku") or []
+    if isinstance(dm_list, list) and dm_list:
+        htxt = html_path.read_text(encoding="utf-8")
+        htxt = htxt.replace('"fx_mode": "comic"', f'"fx_mode": "comic", "danmaku": {json.dumps(dm_list, ensure_ascii=False)}', 1)
+        html_path.write_text(htxt, encoding="utf-8")
+
+    print(f"🎬✨ [Shadian Asset Director] ประกอบ _hf_project/index.html สำเร็จ ({len(scenes)} ซีน, {total_dur:.1f}s)!", flush=True)
+    return html_path
+
+
+def main() -> None:
+    from drive_asset_bank import build_asset_catalog
+
+    casting_mode = os.environ.get("CASTING_MODE", "SCRIPT_FIRST_CASTING").strip().upper()
+    exec_stage = os.environ.get("EXECUTION_STAGE", "FULL_VIDEO").strip().upper()
+    custom_prompt = os.environ.get("CUSTOM_PROMPT", "").strip()
+    force_new_script = os.environ.get("FORCE_NEW_SCRIPT", "false").strip().lower() in ("true", "1", "yes")
+
+    print(f"🚀 [V9.3-D Shadian Asset Director] เริ่มทำงาน | casting_mode={casting_mode} | stage={exec_stage}", flush=True)
+    catalog = build_asset_catalog(repo_root=REPO_ROOT, out_path=CATALOG_PATH)
+
+    script: Optional[Dict[str, Any]] = None
+    if SAVED_SCRIPT_PATH.exists() and not force_new_script and not custom_prompt:
+        try:
+            script = json.loads(SAVED_SCRIPT_PATH.read_text(encoding="utf-8"))
+            print(f"📄 [Resume Draft] หยิบบทที่คิดค้างไว้มาเช็กความพร้อมตัวละคร: {SAVED_SCRIPT_PATH.relative_to(REPO_ROOT)}", flush=True)
+        except Exception:
+            script = None
+
+    if script is None:
+        prompt_text = build_director_prompt(catalog, casting_mode=casting_mode, custom_prompt=custom_prompt)
+        script = _call_gemini_storyboard(prompt_text)
+        SAVED_SCRIPT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SAVED_SCRIPT_PATH.write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"💾 บันทึกบทสตอรีบอร์ดไว้ที่ {SAVED_SCRIPT_PATH.relative_to(REPO_ROOT)}", flush=True)
+
+    if casting_mode == "SCRIPT_FIRST_CASTING":
+        missing_items, summary_lines = audit_missing_assets(script, catalog)
+        if missing_items or exec_stage == "SCRIPT_ONLY_REVIEW":
+            print("\n━━━━━━━━━━ 🛑 AUTO-CASTING GATE: หยุดรอปั้นตัวละครที่ขาด (Script-First) ━━━━━━━━━━", flush=True)
+            for ln in summary_lines:
+                print("  " + ln, flush=True)
+            if missing_items:
+                push_missing_to_gas_queue(missing_items)
+            meta_p = HF_PROJECT_DIR / "meta.json"
+            if meta_p.exists():
+                meta_p.unlink()
+            print("💡 เปิด Gemini + Tampermonkey V2.3 กด '🔄 โหลด' แล้ว '▶ รันคิวอัตโนมัติ' ปั้นตัวละครที่ขาด -> ไดคัตเสร็จแล้วกดรัน Workflow ซ้ำเพื่อเรนเดอร์ทันที!", flush=True)
+            return
+
+    build_shadian_html_and_meta(script, catalog, HF_PROJECT_DIR)
+    if SAVED_SCRIPT_PATH.exists():
+        try:
+            SAVED_SCRIPT_PATH.unlink()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main()

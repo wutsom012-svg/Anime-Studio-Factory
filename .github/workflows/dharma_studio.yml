@@ -53,10 +53,19 @@ on:
           - HOOK_TRIPITAKA
           - TRIPITAKA_SERIES
           - WALK_TON_FRIEND
+          - SHADIAN_ASSET_DIRECTOR
           - COMIC_TON_FRIEND
           - WALK_NEN_DHARMA
           - SURREAL_DHARMA_ART
           - AUTO_RANDOM
+      casting_mode:
+        description: '🎭 โหมดหยิบตัวละคร (Default: คิดบทก่อนเช็กตัวขาดส่งเข้าคิว | หรือหยิบเฉพาะตัวที่มีเล่นเลย)'
+        required: false
+        default: 'SCRIPT_FIRST_CASTING'
+        type: choice
+        options:
+          - SCRIPT_FIRST_CASTING
+          - USE_EXISTING_ONLY
       execution_stage:
         description: 3. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = คิดบทลงชีตอย่างเดียว)
         required: true
@@ -93,6 +102,7 @@ jobs:
       ENABLE_V92_MOTION_FX: ${{ github.event.inputs.enable_v92_motion_fx || 'true' }}
       COMIC_ACTION_FX: ${{ github.event.inputs.comic_action_fx || 'false' }}
       USE_GITHUB_CHARACTERS: ${{ github.event.inputs.use_github_characters || 'false' }}
+      CASTING_MODE: ${{ github.event.inputs.casting_mode || 'SCRIPT_FIRST_CASTING' }}
       MAX_PAID_IMAGES_PER_RUN: '8'
       NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
       GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
@@ -151,8 +161,18 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Build Dharma Script, Audio & HyperFrames Bundle
-        run: python scripts/dharma_hyperframes_engine.py
-
+        run: |
+          if [ "${{ github.event.inputs.story_mode }}" = "SHADIAN_ASSET_DIRECTOR" ]; then
+            python scripts/asset_scene_director.py
+            if [ ! -f "_hf_project/meta.json" ] && [ -f "episodes/SHADIAN_LATEST/director_script.json" ]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git add episodes/SHADIAN_LATEST/director_script.json assets/asset_catalog.json
+              git diff --cached --quiet || (git commit -m "chore(v9.3): save script-first draft waiting for character casting" && git push)
+            fi
+          else
+            python scripts/dharma_hyperframes_engine.py
+          fi
       - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
         if: inputs.execution_stage != 'SCRIPT_ONLY_REVIEW'
         run: |
