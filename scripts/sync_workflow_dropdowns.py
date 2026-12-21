@@ -3,7 +3,7 @@ import re
 import requests
 from pathlib import Path
 
-GAS_URL = (os.getenv("DHARMA_GAS_URL") or os.getenv("GAS_URL") or "").strip() or os.getenv("GAS_URL", "https://script.google.com/macros/s/AKfycbyiZgPleUvFPwBuugYiH7sZNTAFbLjJUXKk2-QNxAOHv_iGkIfyy2u9URvuwkwcoqQv/exec").strip()
+GAS_URL = os.getenv("GAS_URL", "https://script.google.com/macros/s/AKfycbyiZgPleUvFPwBuugYiH7sZNTAFbLjJUXKk2-QNxAOHv_iGkIfyy2u9URvuwkwcoqQv/exec").strip()
 
 YAML_TEMPLATE = """name: 1. Rig Builder (asset_rigs)
 

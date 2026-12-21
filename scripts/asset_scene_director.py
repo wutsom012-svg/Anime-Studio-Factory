@@ -358,6 +358,30 @@ def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bg
     return master_wav
 
 
+def _log_shadian_to_sheet(script: Dict[str, Any]) -> None:
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        return
+    try:
+        spoken = "\n".join(str(sc.get("narration") or "").strip() for sc in (script.get("scenes") or []))
+        requests.post(
+            gas_url,
+            json={
+                "action": "log_dharma_episode",
+                "episode_code": script.get("episode_id", "SHADIAN_EP"),
+                "status": "ผลิตแล้ว",
+                "story_mode": "SHADIAN_ASSET_DIRECTOR",
+                "idea": script.get("title", ""),
+                "spoken_script": spoken,
+                "voices_cast": "Shadian Multi-Voice",
+                "review_status": "รอตรวจ",
+            },
+            timeout=20,
+        )
+    except Exception:
+        pass
+
+
 def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any], out_dir: Path) -> Path:
     from drive_asset_bank import resolve_asset_to_local, register_new_background
     from single_shot_tts import generate_single_shot_episode_audio, build_karaoke_map_for_scenes, _probe_duration
@@ -548,29 +572,6 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
         htxt = htxt.replace('"fx_mode": "comic"', f'"fx_mode": "comic", "danmaku": {json.dumps(dm_list, ensure_ascii=False)}', 1)
         html_path.write_text(htxt, encoding="utf-8")
 
-
-def _log_shadian_to_sheet(script: Dict[str, Any]) -> None:
-    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
-    if not gas_url:
-        return
-    try:
-        spoken = "\n".join(str(sc.get("narration") or "").strip() for sc in (script.get("scenes") or []))
-        requests.post(
-            gas_url,
-            json={
-                "action": "log_dharma_episode",
-                "episode_code": script.get("episode_id", "SHADIAN_EP"),
-                "status": "ผลิตแล้ว",
-                "story_mode": "SHADIAN_ASSET_DIRECTOR",
-                "idea": script.get("title", ""),
-                "spoken_script": spoken,
-                "voices_cast": "Shadian Multi-Voice",
-                "review_status": "รอตรวจ",
-            },
-            timeout=20,
-        )
-    except Exception:
-        pass
 
     _log_shadian_to_sheet(script)
     print(f"🎬✨ [Shadian Asset Director] ประกอบ _hf_project/index.html สำเร็จ ({len(scenes)} ซีน, {total_dur:.1f}s)!", flush=True)

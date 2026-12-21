@@ -373,6 +373,9 @@ def parse_cf_accounts(cf_accounts_raw: str, single_id: str, single_token: str):
 
 
 CF_POOL = parse_cf_accounts(CF_ACCOUNTS_RAW, CF_ACCOUNT_ID_SINGLE, CF_API_TOKEN_SINGLE)
+import threading as _cf_th
+_CF_POOL_LOCK = _cf_th.Lock()
+_CF_DEAD_SET = set()
 _CF_ROTATE_IDX = 0
 
 
@@ -1235,7 +1238,10 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
     n = len(CF_POOL)
     cur_prompt = prompt
     for attempt in range(n + 1):
-        idx = (_CF_ROTATE_IDX + attempt) % n
+        with _CF_POOL_LOCK:
+            idx = (_CF_ROTATE_IDX + attempt) % n
+            if idx in _CF_DEAD_SET:
+                continue
         acc_id, token = CF_POOL[idx]
         url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
         try:
@@ -1268,6 +1274,8 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
                     print(f"⚠️ CF Acc#{idx+1} กรอง NSFW เข้มเกิน -> ล้างคำแล้วลองซ้ำอัตโนมัติ", flush=True)
                     cur_prompt = _sanitize_cf_prompt(cur_prompt)
                 else:
+                    if r.status_code in (401, 403, 429):
+                        with _CF_POOL_LOCK: _CF_DEAD_SET.add(idx)
                     print(f"⚠️ CF Acc#{idx+1} HTTP {r.status_code}: {r.text[:100]}", flush=True)
         except Exception as e:
             print(f"⚠️ CF Acc#{idx+1} error: {str(e)[:90]}", flush=True)

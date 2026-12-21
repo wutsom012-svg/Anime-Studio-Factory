@@ -156,7 +156,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
-          pip install pyyaml -q requests pillow numpy edge-tts google-genai
+          pip install pyyaml -q requests pillow numpy edge-tts google-genai pythainlp
           mkdir -p _fonts
           curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
           curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true

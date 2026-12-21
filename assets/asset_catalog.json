@@ -1,10 +1,10 @@
 {
   "version": "v9.3-asset-bank",
-  "generated_at": "2026-12-21T08:34:19Z",
+  "generated_at": "2026-12-21T15:29:44Z",
   "summary": {
-    "total_assets": 41,
-    "actors": 10,
-    "character_poses": 23,
+    "total_assets": 51,
+    "actors": 12,
+    "character_poses": 25,
     "backgrounds": 0,
     "props": 0,
     "comic_fx": 10,
@@ -458,6 +458,46 @@
         "local_path": "assets/chars/dharma/dharma_bro.png",
         "drive_id": "",
         "size_bytes": 1060326
+      }
+    },
+    "step": {
+      "idle": {
+        "name": "step.png",
+        "stem": "step",
+        "category": "characters",
+        "tags": [
+          "step"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "step",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "custom",
+        "local_path": "assets/asset_bank/characters/dharma/step.png",
+        "drive_id": "",
+        "size_bytes": 192455
+      }
+    },
+    "talk": {
+      "idle": {
+        "name": "talk.png",
+        "stem": "talk",
+        "category": "characters",
+        "tags": [
+          "talk"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "talk",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "custom",
+        "local_path": "assets/asset_bank/characters/dharma/talk.png",
+        "drive_id": "",
+        "size_bytes": 183112
       }
     }
   },

@@ -60,3 +60,5 @@
 - [2026-12-21] **V9.2-F GitHub Character Pack:** ค้นหาและคัดลอกไฟล์เต็มตัวละคร 2D หลายท่าจาก GitHub ลง `assets/characters_github/raw/` (15 ไฟล์) + ประกอบ `active_rig/` พื้นใสแยกจาก `assets/characters/` เดิม พร้อมปุ่ม `use_github_characters` ใน `dharma_studio.yml`
 
 - [2026-12-21] **V9.2-G Dict Guard (`dharma_hybrid_engine.py`):** เพิ่ม `_v92g_ensure_script_dict()` ดักก่อน `data['story_mode'] = story_mode_key` แก้ `TypeError: 'str' object does not support item assignment` เมื่อ V8.9.7 Parallel Race Dharma คืน JSON string (รองรับแกะ markdown fence, double-encoded JSON, และซ่อม JSON ที่ถูกตัดท้าย)
+
+- [2026-12-21] **V9.8-B Epic Cinema & CF Pool Fix (`DHARMA_60S_PURE` + Repo Fixes):** ห้ามใช้ภาพ 2D การ์ตูนใน `DHARMA_60S_PURE` (เก็บ 2D ไว้เฉพาะ `WALK_TON_FRIEND` / โหมดเดินคุยเท่านั้น) และห้ามใช้ Stock Photo แบนๆ — บังคับใช้สไตล์ High-Budget Theatrical Documentary Cinema (แสงจันทร์/แสงเทียนทองตัดฟ้าครามลึก, ห้ามวัดจีน), ซอย 12 ช็อตผ่าน Thread-Safe CF Pool 6 บัญชี + HF Fallback, เสียงแยกซีนด้วย Gemini AI TTS ครบ 8 คีย์, ซับตรงตามคำพูดจริงจับเวลาด้วย `gemini_stt_sync.py` + RMS Valley Sync, และแก้บั๊ก `asset_scene_director.py` + `sync_sheets.py`
