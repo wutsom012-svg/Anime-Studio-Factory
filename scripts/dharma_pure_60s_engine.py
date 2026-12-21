@@ -652,31 +652,49 @@ def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bg
 
 
 def _log_to_dharma_sheet(script: Dict[str, Any], voice_lbl: str) -> None:
+    from datetime import datetime, timedelta, timezone
     gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
     if not gas_url:
+        print("⚠️ [Sheet Log] ไม่พบ DHARMA_GAS_URL ใน GitHub Secrets -> ข้ามการบันทึกชีต", flush=True)
         return
+
+    ep_code = str(script.get("episode_id") or "").strip()
+    if not ep_code or ep_code.upper() in ("DHARMA60_AUTO", "DHARMA60_EP"):
+        ep_code = "PURE-" + datetime.now(timezone(timedelta(hours=7))).strftime("%m%d-%H%M")
+        script["episode_id"] = ep_code
+
     try:
         spoken = "\n".join(_strip_production_tags(sc.get("narration", "")) for sc in (script.get("scenes") or []))
-        requests.post(
-            gas_url,
-            json={
-                "action": "log_dharma_episode",
-                "episode_code": script.get("episode_id", ""),
-                "status": "ผลิตแล้ว",
-                "story_mode": "DHARMA_60S_PURE",
-                "idea": script.get("title", ""),
-                "sutta_ref": script.get("sutta_ref", ""),
-                "dharma_principle": script.get("principle", ""),
-                "spoken_script": spoken,
-                "voices_cast": voice_lbl,
-                "review_status": "ผ่าน ✅" if "PASS" in str(script.get("audit_status", "")) else "รอตรวจ",
-                "script_json": json.dumps(script, ensure_ascii=False)[:40000],
-            },
-            timeout=25,
-        )
-        print("📝 [DHARMA_60S_PURE] บันทึกรหัสตอนและสคริปต์ลงแท็บ คิวผลิตจริง ใน Google Sheets แล้ว!", flush=True)
+        title_s = str(script.get("title") or ep_code).strip()
+        payload = {
+            "action": "log_dharma_episode",
+            "episode_code": ep_code,
+            "status": "ผลิตแล้ว" if "SCRIPT_ONLY" not in voice_lbl else "รอผู้รู้รีเช็ก",
+            "story_mode": "DHARMA_60S_PURE",
+            "idea": title_s,
+            "title": title_s,
+            "sutta_ref": str(script.get("sutta_ref") or ""),
+            "dharma_principle": str(script.get("principle") or ""),
+            "continuity_summary": title_s,
+            "spoken_script": spoken,
+            "voices_cast": voice_lbl,
+            "review_status": "ผ่าน ✅" if "PASS" in str(script.get("audit_status", "")) else "รอตรวจ",
+            "script_json": json.dumps(script, ensure_ascii=False)[:40000],
+        }
+        r = requests.post(gas_url, json=payload, timeout=30)
+        body_preview = (r.text or "").replace("\n", " ")[:260]
+        print(f"📊 [Sheet Log] ตอน {ep_code} -> HTTP {r.status_code} | GAS={body_preview}", flush=True)
+        if r.status_code == 200:
+            try:
+                j = r.json()
+                if j.get("ok"):
+                    print(f"✅ [Sheet Log OK] บันทึกลงแท็บ {j.get('sheet', 'คิวผลิตจริง')} แถวที่ {j.get('row', '?')} ({j.get('mode', 'saved')})!", flush=True)
+                else:
+                    print(f"❌ [Sheet Log Error] GAS ตีกลับ: {j.get('error', body_preview)}", flush=True)
+            except Exception:
+                pass
     except Exception as ex:
-        print(f"⚠️ [Sheet Log] skip: {str(ex)[:80]}", flush=True)
+        print(f"⚠️ [Sheet Log] ยิงเข้า GAS ไม่สำเร็จ: {str(ex)[:140]}", flush=True)
 
 
 def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
@@ -933,7 +951,11 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
             pass
 
     master_wav_path = _build_master_audio_wav(out_dir, audio_dir, total_dur, bgm_vol=0.16)
-    ep_code = str(script.get("episode_id") or "DHARMA60_EP").strip()
+    ep_code = str(script.get("episode_id") or "").strip()
+    if not ep_code or ep_code.upper() in ("DHARMA60_AUTO", "DHARMA60_EP"):
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        ep_code = "PURE-" + _dt.now(_tz(_td(hours=7))).strftime("%m%d-%H%M")
+        script["episode_id"] = ep_code
     meta_obj = {
         "episode_id": ep_code,
         "episode_code": ep_code,
