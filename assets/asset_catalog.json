@@ -1,0 +1,563 @@
+{
+  "version": "v9.3-asset-bank",
+  "generated_at": "2026-12-21T05:51:07Z",
+  "summary": {
+    "total_assets": 41,
+    "actors": 9,
+    "character_poses": 20,
+    "backgrounds": 0,
+    "props": 0,
+    "comic_fx": 10,
+    "legacy_unnamed_bgs": 0
+  },
+  "characters": {
+    "dharma": {
+      "idle": {
+        "name": "dharma.png",
+        "stem": "dharma",
+        "category": "characters",
+        "tags": [
+          "dharma"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dharma",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/dharma.png",
+        "drive_id": "",
+        "size_bytes": 199543
+      },
+      "step": {
+        "name": "dharma_step.png",
+        "stem": "dharma_step",
+        "category": "characters",
+        "tags": [
+          "dharma",
+          "step"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dharma",
+        "pose": "step",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/dharma_step.png",
+        "drive_id": "",
+        "size_bytes": 192455
+      },
+      "talk": {
+        "name": "dharma_talk.png",
+        "stem": "dharma_talk",
+        "category": "characters",
+        "tags": [
+          "dharma",
+          "talk"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dharma",
+        "pose": "talk",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/dharma_talk.png",
+        "drive_id": "",
+        "size_bytes": 183112
+      },
+      "bro": {
+        "name": "dharma_bro.png",
+        "stem": "dharma_bro",
+        "category": "characters",
+        "tags": [
+          "dharma",
+          "bro"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dharma",
+        "pose": "bro",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma_ref",
+        "local_path": "assets/chars/dharma/dharma_bro.png",
+        "drive_id": "",
+        "size_bytes": 1060326
+      }
+    },
+    "friend": {
+      "idle": {
+        "name": "friend.png",
+        "stem": "friend",
+        "category": "characters",
+        "tags": [
+          "friend"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "friend",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/friend.png",
+        "drive_id": "",
+        "size_bytes": 236490
+      },
+      "blink": {
+        "name": "friend_blink.png",
+        "stem": "friend_blink",
+        "category": "characters",
+        "tags": [
+          "friend",
+          "blink"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "friend",
+        "pose": "blink",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/friend_blink.png",
+        "drive_id": "",
+        "size_bytes": 216619
+      },
+      "step": {
+        "name": "friend_step.png",
+        "stem": "friend_step",
+        "category": "characters",
+        "tags": [
+          "friend",
+          "step"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "friend",
+        "pose": "step",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/friend_step.png",
+        "drive_id": "",
+        "size_bytes": 237026
+      },
+      "talk": {
+        "name": "friend_talk.png",
+        "stem": "friend_talk",
+        "category": "characters",
+        "tags": [
+          "friend",
+          "talk"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "friend",
+        "pose": "talk",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/friend_talk.png",
+        "drive_id": "",
+        "size_bytes": 222199
+      }
+    },
+    "nen": {
+      "idle": {
+        "name": "nen.png",
+        "stem": "nen",
+        "category": "characters",
+        "tags": [
+          "nen"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "nen",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/nen.png",
+        "drive_id": "",
+        "size_bytes": 243088
+      },
+      "step": {
+        "name": "nen_step.png",
+        "stem": "nen_step",
+        "category": "characters",
+        "tags": [
+          "nen",
+          "step"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "nen",
+        "pose": "step",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/nen_step.png",
+        "drive_id": "",
+        "size_bytes": 223842
+      },
+      "talk": {
+        "name": "nen_talk.png",
+        "stem": "nen_talk",
+        "category": "characters",
+        "tags": [
+          "nen",
+          "talk"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "nen",
+        "pose": "talk",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/nen_talk.png",
+        "drive_id": "",
+        "size_bytes": 226468
+      }
+    },
+    "ton": {
+      "idle": {
+        "name": "ton.png",
+        "stem": "ton",
+        "category": "characters",
+        "tags": [
+          "ton"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "ton",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/ton.png",
+        "drive_id": "",
+        "size_bytes": 206583
+      },
+      "blink": {
+        "name": "ton_blink.png",
+        "stem": "ton_blink",
+        "category": "characters",
+        "tags": [
+          "ton",
+          "blink"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "ton",
+        "pose": "blink",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/ton_blink.png",
+        "drive_id": "",
+        "size_bytes": 188818
+      },
+      "step": {
+        "name": "ton_step.png",
+        "stem": "ton_step",
+        "category": "characters",
+        "tags": [
+          "ton",
+          "step"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "ton",
+        "pose": "step",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/ton_step.png",
+        "drive_id": "",
+        "size_bytes": 212776
+      },
+      "talk": {
+        "name": "ton_talk.png",
+        "stem": "ton_talk",
+        "category": "characters",
+        "tags": [
+          "ton",
+          "talk"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "ton",
+        "pose": "talk",
+        "angle": "front",
+        "source": "repo",
+        "domain": "dharma",
+        "local_path": "assets/characters/ton_talk.png",
+        "drive_id": "",
+        "size_bytes": 195257
+      }
+    },
+    "dragon": {
+      "fish": {
+        "name": "dragon_fish.png",
+        "stem": "dragon_fish",
+        "category": "characters",
+        "tags": [
+          "dragon",
+          "fish"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "dragon",
+        "pose": "fish",
+        "angle": "front",
+        "source": "repo",
+        "domain": "anime_ref",
+        "local_path": "assets/chars/anime/dragon_fish.png",
+        "drive_id": "",
+        "size_bytes": 1045132
+      }
+    },
+    "lin": {
+      "suxian": {
+        "name": "lin_suxian.png",
+        "stem": "lin_suxian",
+        "category": "characters",
+        "tags": [
+          "lin",
+          "suxian"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "lin",
+        "pose": "suxian",
+        "angle": "front",
+        "source": "repo",
+        "domain": "anime_ref",
+        "local_path": "assets/chars/anime/lin_suxian.png",
+        "drive_id": "",
+        "size_bytes": 961652
+      }
+    },
+    "qilin": {
+      "idle": {
+        "name": "qilin.png",
+        "stem": "qilin",
+        "category": "characters",
+        "tags": [
+          "qilin"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "qilin",
+        "pose": "idle",
+        "angle": "front",
+        "source": "repo",
+        "domain": "anime_ref",
+        "local_path": "assets/chars/anime/qilin.png",
+        "drive_id": "",
+        "size_bytes": 1009769
+      }
+    },
+    "su": {
+      "muchen": {
+        "name": "su_muchen.png",
+        "stem": "su_muchen",
+        "category": "characters",
+        "tags": [
+          "su",
+          "muchen"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "su",
+        "pose": "muchen",
+        "angle": "front",
+        "source": "repo",
+        "domain": "anime_ref",
+        "local_path": "assets/chars/anime/su_muchen.png",
+        "drive_id": "",
+        "size_bytes": 991059
+      }
+    },
+    "yin": {
+      "hong": {
+        "name": "yin_hong.png",
+        "stem": "yin_hong",
+        "category": "characters",
+        "tags": [
+          "yin",
+          "hong"
+        ],
+        "lighting": "neutral",
+        "is_legacy_name": false,
+        "actor": "yin",
+        "pose": "hong",
+        "angle": "front",
+        "source": "repo",
+        "domain": "anime_ref",
+        "local_path": "assets/chars/anime/yin_hong.png",
+        "drive_id": "",
+        "size_bytes": 998826
+      }
+    }
+  },
+  "backgrounds": [],
+  "props": [],
+  "comic_fx": [
+    {
+      "name": "anger.svg",
+      "stem": "anger",
+      "category": "comic_fx",
+      "tags": [
+        "anger"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/anger.svg",
+      "drive_id": "",
+      "size_bytes": 2500
+    },
+    {
+      "name": "collision.svg",
+      "stem": "collision",
+      "category": "comic_fx",
+      "tags": [
+        "collision"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/collision.svg",
+      "drive_id": "",
+      "size_bytes": 3676
+    },
+    {
+      "name": "dash.svg",
+      "stem": "dash",
+      "category": "comic_fx",
+      "tags": [
+        "dash"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/dash.svg",
+      "drive_id": "",
+      "size_bytes": 2703
+    },
+    {
+      "name": "dizzy.svg",
+      "stem": "dizzy",
+      "category": "comic_fx",
+      "tags": [
+        "dizzy"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/dizzy.svg",
+      "drive_id": "",
+      "size_bytes": 1233
+    },
+    {
+      "name": "exclaim.svg",
+      "stem": "exclaim",
+      "category": "comic_fx",
+      "tags": [
+        "exclaim"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/exclaim.svg",
+      "drive_id": "",
+      "size_bytes": 1090
+    },
+    {
+      "name": "fire.svg",
+      "stem": "fire",
+      "category": "comic_fx",
+      "tags": [
+        "fire"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/fire.svg",
+      "drive_id": "",
+      "size_bytes": 3130
+    },
+    {
+      "name": "lightning.svg",
+      "stem": "lightning",
+      "category": "comic_fx",
+      "tags": [
+        "lightning"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/lightning.svg",
+      "drive_id": "",
+      "size_bytes": 760
+    },
+    {
+      "name": "shout.svg",
+      "stem": "shout",
+      "category": "comic_fx",
+      "tags": [
+        "shout"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/shout.svg",
+      "drive_id": "",
+      "size_bytes": 1884
+    },
+    {
+      "name": "speech.svg",
+      "stem": "speech",
+      "category": "comic_fx",
+      "tags": [
+        "speech"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/speech.svg",
+      "drive_id": "",
+      "size_bytes": 1199
+    },
+    {
+      "name": "sweat.svg",
+      "stem": "sweat",
+      "category": "comic_fx",
+      "tags": [
+        "sweat"
+      ],
+      "lighting": "neutral",
+      "is_legacy_name": false,
+      "source": "repo",
+      "domain": "comic",
+      "local_path": "assets/comic_fx/sweat.svg",
+      "drive_id": "",
+      "size_bytes": 4585
+    }
+  ],
+  "legacy_unnamed": []
+}
