@@ -47,7 +47,7 @@ on:
         description: '2. โหมดคลิป (DHARMA_60S_PURE = ธรรมะ 60 วิไร้ต้น)'
         required: true
         type: choice
-        default: CLASSIC_STORY_PREMIUM
+        default: DHARMA_60S_PURE
         options:
           - DHARMA_60S_PURE
           - CLASSIC_STORY_PREMIUM
@@ -145,6 +145,13 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Cache Pip & Playwright
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/ms-playwright
+          key: asf-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
       - name: Install FFmpeg, Kanit Fonts & Python Deps
         run: |
           sudo apt-get update -qq

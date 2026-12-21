@@ -34,10 +34,11 @@ jobs:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
         run: |
           python scripts/diecut_raw_characters.py
+          python scripts/route_diecut_to_asset_bank.py
 
       - name: Commit Die-Cut PNGs to assets/characters/
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add assets/characters/ assets/characters_raw/
+          git add assets/characters/ assets/characters_raw/ assets/asset_bank/ assets/asset_catalog.json
           git diff --cached --quiet || (git commit -m "chore: auto die-cut character stickers [skip ci]" && git push origin HEAD:main)

@@ -4,7 +4,7 @@ import sys
 import requests
 from pathlib import Path
 
-GAS_URL = os.getenv("GAS_URL", "https://script.google.com/macros/s/AKfycbyiZgPleUvFPwBuugYiH7sZNTAFbLjJUXKk2-QNxAOHv_iGkIfyy2u9URvuwkwcoqQv/exec").strip()
+GAS_URL = (os.getenv("DHARMA_GAS_URL") or os.getenv("GAS_URL") or "").strip() or os.getenv("GAS_URL", "https://script.google.com/macros/s/AKfycbyiZgPleUvFPwBuugYiH7sZNTAFbLjJUXKk2-QNxAOHv_iGkIfyy2u9URvuwkwcoqQv/exec").strip()
 OUT_DIR = Path("cache")
 OUT_DIR.mkdir(exist_ok=True)
 

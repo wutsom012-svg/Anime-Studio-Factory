@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import random
@@ -493,6 +494,21 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     scene_html_blocks: List[str] = []
     ok_img_count = 0
 
+    # ยิงเจนภาพทุกซีนแบบขนาน (6 เธรด) กระจายลง Cloudflare 6 บัญชีพร้อมกัน!
+    img_results: Dict[int, bool] = {}
+    print(f"⚡ [Turbo Parallel Flux] ยิงเจนภาพ {len(scenes)} ซีนพร้อมกันแบบขนาน...", flush=True)
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(scenes)))) as _pool:
+        _futs = {
+            _pool.submit(_generate_scene_image_via_repo_core, str(sc.get("bg_prompt") or "peaceful warm golden morning light"), out_dir / f"scene_{i:02d}.jpg", i): i
+            for i, sc in enumerate(scenes, start=1)
+        }
+        for _fut in as_completed(_futs):
+            _i = _futs[_fut]
+            try:
+                img_results[_i] = bool(_fut.result())
+            except Exception:
+                img_results[_i] = False
+
     for idx, sc in enumerate(scenes, start=1):
         ap = audio_dir / f"s{idx:02d}.mp3"
         dur = _probe_duration(ap) if ap.exists() else max(6.0, len(texts[idx - 1]) / 10.5)
@@ -502,9 +518,8 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         t_cur += dur
 
         img_file = out_dir / f"scene_{idx:02d}.jpg"
-        print(f"🖼️ [ซีน {idx}/{len(scenes)}] กำลังเจนภาพ 9:16 ผ่าน Cloudflare/HF Pool...", flush=True)
-        ok_img = _generate_scene_image_via_repo_core(str(sc.get("bg_prompt") or "peaceful warm golden morning light"), img_file, idx)
-        if ok_img and img_file.exists():
+        ok_img = img_results.get(idx, False) and img_file.exists()
+        if ok_img:
             ok_img_count += 1
             bg_css = f"background-image:url('data:image/jpeg;base64,{base64.b64encode(img_file.read_bytes()).decode('ascii')}');"
         else:
@@ -662,7 +677,7 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         "duration": total_dur,
         "duration_sec": total_dur,
         "total_duration": total_dur,
-        "fps": int(os.environ.get("FPS", "30") or "30"),
+        "fps": int(os.environ.get("FPS", "24") or "24"),
         "audio_wav": str(master_wav_path.resolve()),
         "final_mp4": str((REPO_ROOT / f"dharma_{ep_code.lower()}.mp4").resolve()),
         "width": 1080,

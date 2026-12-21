@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -519,9 +520,15 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
     kmap = build_karaoke_map_for_scenes(texts, audio_paths, category="anime", enabled=show_subs)
     (out_dir / "karaoke_map.json").write_text(json.dumps(kmap, ensure_ascii=False), encoding="utf-8")
 
+    os.environ["COMIC_ACTION_FX"] = "true"
+    try:
+        pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=html_path, fx_mode="comic")
+    except Exception as _be:
+        print(f"⚠️ [Shadian BGM] skip: {str(_be)[:80]}", flush=True)
     master_wav_path = _build_master_audio_wav(out_dir, audio_dir, total_dur, bgm_vol=0.18)
     meta_obj = {
         "episode_id": script.get("episode_id", "SHADIAN_EP"),
+        "episode_code": script.get("episode_id", "SHADIAN_EP"),
         "title": title_txt,
         "duration": total_dur,
         "total_duration": total_dur,
@@ -535,15 +542,37 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
     }
     (out_dir / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    os.environ["COMIC_ACTION_FX"] = "true"
-    pick_and_lock_episode_bgm(out_dir, category="dharma", html_path=html_path, fx_mode="comic")
-
     dm_list = script.get("danmaku") or []
     if isinstance(dm_list, list) and dm_list:
         htxt = html_path.read_text(encoding="utf-8")
         htxt = htxt.replace('"fx_mode": "comic"', f'"fx_mode": "comic", "danmaku": {json.dumps(dm_list, ensure_ascii=False)}', 1)
         html_path.write_text(htxt, encoding="utf-8")
 
+
+def _log_shadian_to_sheet(script: Dict[str, Any]) -> None:
+    gas_url = os.environ.get("DHARMA_GAS_URL", "").strip()
+    if not gas_url:
+        return
+    try:
+        spoken = "\n".join(str(sc.get("narration") or "").strip() for sc in (script.get("scenes") or []))
+        requests.post(
+            gas_url,
+            json={
+                "action": "log_dharma_episode",
+                "episode_code": script.get("episode_id", "SHADIAN_EP"),
+                "status": "ผลิตแล้ว",
+                "story_mode": "SHADIAN_ASSET_DIRECTOR",
+                "idea": script.get("title", ""),
+                "spoken_script": spoken,
+                "voices_cast": "Shadian Multi-Voice",
+                "review_status": "รอตรวจ",
+            },
+            timeout=20,
+        )
+    except Exception:
+        pass
+
+    _log_shadian_to_sheet(script)
     print(f"🎬✨ [Shadian Asset Director] ประกอบ _hf_project/index.html สำเร็จ ({len(scenes)} ซีน, {total_dur:.1f}s)!", flush=True)
     return html_path
 
