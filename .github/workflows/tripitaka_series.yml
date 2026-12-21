@@ -1,10 +1,10 @@
-name: 📖 Tripitaka 84000 Studio (สารคดีพระไตรปิฎกต่อเนื่อง + Drive แยกโฟลเดอร์)
+name: 📖 Tripitaka SuttaCentral Studio (สารคดีพระไตรปิฎกต่อเนื่อง + Drive แยกโฟลเดอร์)
 
 on:
   workflow_dispatch:
     inputs:
       target_ref:
-        description: '1. เล่ม/หน้า หรือลิงก์ 84000.org (เว้นว่าง = รันหน้าถัดไปอัตโนมัติ)'
+        description: '1. รหัสพระสูตร เช่น mn1, mn61, dn16 หรือ mn1:2 (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)'
         required: false
         type: string
         default: ''
@@ -13,23 +13,25 @@ on:
         required: false
         type: string
         default: ''
-      edition:
-        description: '3. ฉบับพระไตรปิฎก'
+      nikaya_group:
+        description: '3. หมวดพระไตรปิฎก (กรณีรันต่อเนื่อง)'
         required: true
         type: choice
-        default: '📜 ฉบับหลวง (thai)'
+        default: '📘 มัชฌิมนิกาย เล่ม 12-14 (mn)'
         options:
-          - '📜 ฉบับหลวง (thai)'
-          - '📘 ฉบับมหาจุฬาฯ (mcu)'
-      pages_per_ep:
-        description: '4. จำนวนหน้าต่อ 1 คลิป'
+          - '📘 มัชฌิมนิกาย เล่ม 12-14 (mn)'
+          - '📜 ทีฆนิกาย เล่ม 9-11 (dn)'
+          - '🪷 อุทาน เล่ม 25 (ud)'
+          - '✨ อิติวุตตกะ เล่ม 25 (iti)'
+      chunk_mode:
+        description: '4. รูปแบบการแบ่งตอนต่อคลิป'
         required: true
         type: choice
-        default: '1 หน้า (กระชับ ~60 วิ)'
+        default: '🎬 แบ่งตอนละ ~2,400 ตัวอักษร (ละเอียดต่อเนื่อง)'
         options:
-          - '1 หน้า (กระชับ ~60 วิ)'
-          - '2 หน้า (เจาะลึก ~75 วิ)'
-          - '3 หน้า (สรุปรวม ~90 วิ)'
+          - '🎬 แบ่งตอนละ ~2,400 ตัวอักษร (ละเอียดต่อเนื่อง)'
+          - '📖 แบ่งตอนละ ~3,600 ตัวอักษร (กระชับขึ้น)'
+          - '⚡ สรุปจบทั้งพระสูตรใน 1 คลิป'
       voice_style:
         description: '5. เสียงผู้บรรยาย'
         required: true
@@ -56,7 +58,7 @@ jobs:
     timeout-minutes: 25
     env:
       STORY_MODE: TRIPITAKA_SERIES
-      DRIVE_SUBFOLDER: 02_พระไตรปิฎก_84000
+      DRIVE_SUBFOLDER: 02_พระไตรปิฎก_SuttaCentral
       EP_QUERY: ${{ inputs.target_ref }}
       CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
@@ -73,17 +75,19 @@ jobs:
     steps:
       - name: Resolve Tripitaka Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
         run: |
-          RAW_ED="${{ inputs.edition }}"
-          case "$RAW_ED" in
-            *mcu*|*"มหาจุฬา"*) CODE_ED="mcu" ;;
-            *) CODE_ED="thai" ;;
+          RAW_NK="${{ inputs.nikaya_group }}"
+          case "$RAW_NK" in
+            *"(dn)"*|*"ทีฆนิกาย"*) CODE_NK="dn" ;;
+            *"(ud)"*|*"อุทาน"*) CODE_NK="ud" ;;
+            *"(iti)"*|*"อิติวุตตกะ"*) CODE_NK="iti" ;;
+            *) CODE_NK="mn" ;;
           esac
 
-          RAW_PG="${{ inputs.pages_per_ep }}"
-          case "$RAW_PG" in
-            3*) CODE_PG="3" ;;
-            2*) CODE_PG="2" ;;
-            *) CODE_PG="1" ;;
+          RAW_CK="${{ inputs.chunk_mode }}"
+          case "$RAW_CK" in
+            *"สรุปจบทั้งพระสูตร"*) CODE_CK="WHOLE_SUTTA" ;;
+            *"3,600"*) CODE_CK="PARTS_3600" ;;
+            *) CODE_CK="PARTS_2400" ;;
           esac
 
           RAW_VOICE="${{ inputs.voice_style }}"
@@ -98,11 +102,11 @@ jobs:
             *) CODE_STAGE="FULL_VIDEO" ;;
           esac
 
-          echo "TRIPITAKA_EDITION=${CODE_ED}" >> "$GITHUB_ENV"
-          echo "TRIPITAKA_PAGES_PER_EP=${CODE_PG}" >> "$GITHUB_ENV"
+          echo "TRIPITAKA_NIKAYA=${CODE_NK}" >> "$GITHUB_ENV"
+          echo "TRIPITAKA_CHUNK_MODE=${CODE_CK}" >> "$GITHUB_ENV"
           echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
           echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
-          echo "📖 [Tripitaka Studio] EDITION=${CODE_ED} | PAGES=${CODE_PG} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+          echo "📖 [SuttaCentral Studio] NIKAYA=${CODE_NK} | CHUNK=${CODE_CK} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
 
       - name: Checkout Repo
         uses: actions/checkout@v4
@@ -143,17 +147,17 @@ jobs:
           npm install --no-save playwright >/dev/null 2>&1
           npx playwright install chromium >/dev/null 2>&1
 
-      - name: Fetch 84000.org / Library Cache & Build Tripitaka Bundle
+      - name: Fetch SuttaCentral API / Cache & Build Tripitaka Bundle
         run: |
           python scripts/tripitaka_84000_engine.py
 
-      - name: Save 84000.org Cursor & Cached Page to Repo
+      - name: Save SuttaCentral Cursor & Cached Sutta to Repo
         run: |
           if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ | grep -q .; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/
-            git commit -m "chore(tripitaka): advance cursor & cache 84000.org page [skip ci]"
+            git commit -m "chore(tripitaka): advance SuttaCentral cursor & cache sutta [skip ci]"
             git pull --rebase origin main || true
             git push origin main || true
           fi
@@ -163,7 +167,7 @@ jobs:
         run: |
           node scripts/hf_render_runner.mjs
 
-      - name: Deliver MP4 to Google Drive (02_พระไตรปิฎก_84000) & Telegram
+      - name: Deliver MP4 to Google Drive (02_พระไตรปิฎก_SuttaCentral) & Telegram
         if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
         run: |
           python scripts/deliver_tripitaka_clip.py

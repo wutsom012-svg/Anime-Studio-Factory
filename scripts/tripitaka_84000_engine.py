@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
-# Anime-Studio-Factory V10.0-C — TRIPITAKA_SERIES 84000.org Auto-Series Engine
-# ใช้เฉพาะโหมดพระไตรปิฎก (Workflow: tripitaka_series.yml หรือ TRIPITAKA_SERIES) เท่านั้น!
+# Anime-Studio-Factory V10.1 — TRIPITAKA_SERIES SuttaCentral Open API Engine
+# ดึงพระไตรปิฎกภาษาไทยแท้จาก SuttaCentral Open API (JSON) + GitHub suttacentral/sc-data Fallback
+# ไร้ปัญหา 403 Cloudflare Block บน GitHub Actions / Colab 100%!
 from __future__ import annotations
 
 import html as html_lib
 import json
 import os
 import re
-import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
 
 import requests
 
@@ -32,290 +31,249 @@ import dharma_pure_60s_engine as pure_engine
 CURSOR_PATH = REPO_ROOT / "episodes" / "tipitaka_84000_cursor.json"
 LIBRARY_DIR = REPO_ROOT / "episodes" / "tripitaka_library"
 HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
-BASE_READ_URL = "https://84000.org/tipitaka/pitaka_item/read_page.php"
+
+SC_API_BASE = "https://suttacentral.net/api"
+SC_WEB_BASE = "https://suttacentral.net"
+SC_DATA_RAW = "https://raw.githubusercontent.com/suttacentral/sc-data/main/html_text/th/pli/sutta"
+
+NIKAYA_LIMITS: Dict[str, Tuple[int, str]] = {
+    "mn": (152, "มัชฌิมนิกาย (เล่ม 12-14)"),
+    "dn": (34, "ทีฆนิกาย (เล่ม 9-11)"),
+    "ud": (80, "อุทาน (เล่ม 25)"),
+    "iti": (112, "อิติวุตตกะ (เล่ม 25)"),
+}
 
 DEFAULT_CURSOR: Dict[str, Any] = {
-    "book": 12,
-    "page": 1,
-    "pages_per_ep": 1,
-    "edition": "thai",
+    "nikaya": "mn",
+    "sutta_num": 1,
+    "part_idx": 1,
+    "edition": "siam_rath",
     "episode_no": 1,
-    "last_summary": "",
+    "last_uid": "",
     "last_title": "",
-    "last_url": "https://84000.org/tipitaka/pitaka_item/read_page.php?book=12&page=1&pages=1&pagebreak=0&edition=thai",
+    "last_summary": "",
 }
 
 
-class _VisibleTextExtractor(HTMLParser):
-    SKIP_TAGS = {"script", "style", "select", "option", "form", "button", "noscript", "head"}
-    BLOCK_TAGS = {"p", "br", "div", "tr", "td", "th", "table", "li", "h1", "h2", "h3", "h4", "hr", "pre", "blockquote", "center", "dd", "dt"}
+class _SuttaHtmlToText(HTMLParser):
+    SKIP_TAGS = {"script", "style", "head", "nav", "footer", "aside"}
+    BLOCK_TAGS = {"p", "br", "div", "h1", "h2", "h3", "h4", "h5", "li", "blockquote", "section", "article", "tr"}
 
     def __init__(self) -> None:
         super().__init__()
-        self._skip_depth = 0
-        self._parts: List[str] = []
+        self._skip = 0
+        self._out: List[str] = []
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         t = tag.lower()
         if t in self.SKIP_TAGS:
-            self._skip_depth += 1
-        elif self._skip_depth == 0 and t in self.BLOCK_TAGS:
-            self._parts.append("\n")
+            self._skip += 1
+        elif self._skip == 0 and t in self.BLOCK_TAGS:
+            self._out.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
-        if t in self.SKIP_TAGS and self._skip_depth > 0:
-            self._skip_depth -= 1
-        elif self._skip_depth == 0 and t in self.BLOCK_TAGS:
-            self._parts.append("\n")
+        if t in self.SKIP_TAGS and self._skip > 0:
+            self._skip -= 1
+        elif self._skip == 0 and t in self.BLOCK_TAGS:
+            self._out.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if self._skip_depth == 0 and data:
-            self._parts.append(data)
+        if self._skip == 0 and data:
+            self._out.append(data)
 
-    def get_text(self) -> str:
-        return html_lib.unescape("".join(self._parts))
+    def get_clean_text(self) -> str:
+        raw = html_lib.unescape("".join(self._out))
+        lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in raw.splitlines()]
+        cleaned = [ln for ln in lines if ln and not re.match(r"^(?:PTS|CS|VRI|ไทย)\s*[0-9.]+$", ln)]
+        return "\n".join(cleaned).strip()
 
 
 def _count_thai(text: str) -> int:
     return len(re.findall(r"[\u0e00-\u0e7f]", text or ""))
 
 
-def _decode_84000_html(raw_bytes: bytes, content_type: str = "") -> str:
-    ct_low = str(content_type or "").lower()
-    cands = ["cp874", "utf-8"] if ("874" in ct_low or "tis-620" in ct_low or "tis620" in ct_low) else ["utf-8", "cp874"]
-    best_txt, best_score = "", -10**9
-    for enc in cands:
-        try:
-            txt = raw_bytes.decode(enc, errors="replace")
-            score = _count_thai(txt) - txt.count("\ufffd") * 25
-            if score > best_score:
-                best_score, best_txt = score, txt
-        except Exception:
-            continue
-    return best_txt or raw_bytes.decode("utf-8", errors="ignore")
+def _html_to_clean_thai(html_str: str) -> str:
+    cleaned_html = re.sub(r"<footer[\s\S]*?</footer>", "", str(html_str or ""), flags=re.IGNORECASE)
+    cleaned_html = re.sub(r"<header[\s\S]*?</header>", "", cleaned_html, flags=re.IGNORECASE)
+    p = _SuttaHtmlToText()
+    p.feed(cleaned_html)
+    return p.get_clean_text()
 
 
-def _clean_84000_lines(lines: List[str], book: int, page: int) -> Tuple[str, str]:
-    # คัดแยกหัวข้อเล่ม/หน้า และเนื้อความพระไตรปิฎกแท้ (กันลบเนื้อหาจริงและมี fallback อัตโนมัติ)
-    header_title = ""
-    body_lines: List[str] = []
-    boilerplate = (
-        "นะโม ตัสสะ",
-        "นโม ตสฺส",
-        "ขอนอบน้อมแด่พระผู้มีพระภาค",
-        "บทนำ พระวินัยปิฎก",
-        "หน้าต่างแสดงผล",
-        "ศึกษาพระสูตร",
-        "สารบัญพระไตรปิฎก",
-        "จัดทำโดย",
-        "สงวนลิขสิทธิ์",
-        "ค้นพระไตรปิฎก",
-        "หนังสือธรรมะ",
-        "84000.org",
-    )
-
-    started = False
-    for ln in lines:
-        if ln.startswith(("Title:", "URL Source:", "Markdown Content:", "![", "[![", "Published Time:")):
-            continue
-        if len(ln) < 160 and any(s in ln for s in boilerplate):
-            continue
-        if re.match(r"^พระไตรปิฎกเล่มที่\s+", ln):
-            header_title = ln if not header_title else (header_title + " " + ln)
-            continue
-        if re.match(r"^(?:มัชฌิมนิกาย|ทีฆนิกาย|สังยุตตนิกาย|อังคุตตรนิกาย|ขุททกนิกาย|พระวินัยปิฎก|พระอภิธรรมปิฎก)", ln) and len(ln) < 90 and not started:
-            header_title = (header_title + " — " + ln).strip(" —")
-            continue
-        if re.match(r"^หน้าที่\s*[๐-๙0-9]+\.?$", ln):
-            started = True
-            continue
-        if len(ln) < 40 and re.match(r"^(?:หน้า|เล่ม|แสดง|ฉบับหลวง|ฉบับมหาจุฬา)\s*[0-9๐-๙]*$", ln):
-            continue
-        if len(ln) < 60 and ("สิ้นสุดเนื้อหา" in ln or "หน้าถัดไป" in ln or "หน้าก่อน" in ln):
-            if started and len(body_lines) >= 2:
-                break
-            continue
-        if not started and _count_thai(ln) < 15:
-            continue
-        started = True
-        body_lines.append(ln)
-
-    body_text = "\n".join(body_lines).strip()
-
-    if _count_thai(body_text) < 80:
-        fb = [
-            ln for ln in lines
-            if _count_thai(ln) >= 20
-            and not (len(ln) < 120 and any(s in ln for s in boilerplate))
-            and not ln.startswith(("Title:", "URL Source:", "Markdown Content:"))
-        ]
-        fb_txt = "\n".join(fb).strip()
-        if _count_thai(fb_txt) > _count_thai(body_text):
-            body_text = fb_txt
-
-    return (header_title or f"พระไตรปิฎกฉบับหลวง เล่มที่ {book} หน้าที่ {page}"), body_text
+def _pick_thai_translation(translations: List[Dict[str, Any]], pref_edition: str = "siam_rath") -> Optional[Dict[str, Any]]:
+    th_list = [t for t in (translations or []) if str(t.get("lang") or "").lower() == "th"]
+    if not th_list:
+        return None
+    pref = str(pref_edition or "siam_rath").lower()
+    if pref in ("siam_rath", "thai"):
+        for t in th_list:
+            au = str(t.get("author_uid") or "").lower()
+            an = str(t.get("author") or "").lower()
+            if "siam" in au or "syam" in au or "หลวง" in an or "สยามรัฐ" in an:
+                return t
+    elif pref in ("mcu", "mahachula"):
+        for t in th_list:
+            au = str(t.get("author_uid") or "").lower()
+            an = str(t.get("author") or "").lower()
+            if "mcu" in au or "maha" in au or "มหาจุฬา" in an:
+                return t
+    return th_list[0]
 
 
-def _clean_84000_body(html_text: str, book: int = 12, page: int = 1) -> Tuple[str, str]:
-    parser = _VisibleTextExtractor()
-    parser.feed(html_text)
-    raw_lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in parser.get_text().splitlines()]
-    lines = [ln for ln in raw_lines if ln]
-    return _clean_84000_lines(lines, book, page)
-
-
-def build_84000_url(book: int, page: int, pages: int = 1, edition: str = "thai") -> str:
-    return f"{BASE_READ_URL}?book={book}&page={page}&pages={pages}&pagebreak=0&edition={edition}"
-
-
-def _fetch_84000_verified(url: str, book: int, page: int) -> Tuple[str, str, str]:
-    # ดึงเนื้อความพระไตรปิฎกแบบ 4 ชั้น พร้อมตรวจ HTTP 200 และจำนวนอักษรไทย >= 60 ทุกชั้น
-    browser_ua = (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    )
+def _fetch_sutta_from_suttacentral(uid: str, pref_edition: str = "siam_rath") -> Dict[str, Any]:
+    # ชั้น 1: SuttaCentral Open API v1 (JSON) -> ชั้น 2: GitHub suttacentral/sc-data Raw HTML
+    uid = uid.strip().lower()
     headers = {
-        "User-Agent": browser_ua,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Referer": "https://84000.org/#tipitaka",
-        "Connection": "keep-alive",
+        "User-Agent": "Mozilla/5.0 (compatible; AnimeStudioFactory/10.1; +https://suttacentral.net)",
+        "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
     }
     errors: List[str] = []
 
-    # ชั้น 1: Chrome Session ตรง
+    pali_title = ""
+    thai_title = ""
+    volpages = ""
+    author_name = "พระไตรปิฎกฉบับหลวง (สยามรัฐ)"
+    author_uid = "siam_rath"
+    segmented = False
+
+    # ชั้น 1: SuttaCentral REST API
     try:
-        sess = requests.Session()
-        sess.headers.update(headers)
+        r_px = requests.get(f"{SC_API_BASE}/suttaplex/{uid}", headers=headers, timeout=25)
+        if r_px.status_code == 200:
+            px_data = r_px.json()
+            px = px_data[0] if (isinstance(px_data, list) and px_data) else (px_data if isinstance(px_data, dict) else {})
+            pali_title = str(px.get("original_title") or "").strip()
+            volpages = str(px.get("volpages") or "").strip()
+            tr = _pick_thai_translation(px.get("translations") or [], pref_edition=pref_edition)
+            if tr:
+                author_uid = str(tr.get("author_uid") or "siam_rath").strip()
+                author_name = str(tr.get("author") or author_name).strip()
+                thai_title = str(tr.get("title") or "").strip()
+                segmented = bool(tr.get("segmented", False))
+
+                body_text = ""
+                if segmented:
+                    r_b = requests.get(f"{SC_API_BASE}/bilarasuttas/{uid}/{author_uid}?lang=th", headers=headers, timeout=25)
+                    if r_b.status_code == 200:
+                        t_map = r_b.json().get("translation_text") or {}
+                        if isinstance(t_map, dict):
+                            body_text = "\n".join(str(v).strip() for v in t_map.values() if str(v).strip())
+                if _count_thai(body_text) < 80:
+                    r_s = requests.get(f"{SC_API_BASE}/suttas/{uid}/{author_uid}?lang=th", headers=headers, timeout=25)
+                    if r_s.status_code == 200:
+                        sj = r_s.json()
+                        tr_obj = sj.get("translation") or {}
+                        if not thai_title:
+                            thai_title = str(tr_obj.get("title") or "").strip()
+                        raw_html = str(tr_obj.get("text") or "")
+                        if raw_html:
+                            body_text = _html_to_clean_thai(raw_html)
+                if _count_thai(body_text) >= 80:
+                    return {
+                        "uid": uid,
+                        "source_layer": f"SuttaCentralAPI({author_uid})",
+                        "url": f"{SC_WEB_BASE}/{uid}/th/{author_uid}",
+                        "pali_title": pali_title,
+                        "thai_title": thai_title or pali_title or uid.upper(),
+                        "author_name": author_name,
+                        "author_uid": author_uid,
+                        "volpages": volpages,
+                        "body_text": body_text,
+                    }
+                errors.append(f"API({author_uid}) เนื้อหาไทยน้อย ({_count_thai(body_text)})")
+            else:
+                errors.append("API ไม่พบแปลภาษาไทยใน suttaplex")
+        else:
+            errors.append(f"suttaplex HTTP {r_px.status_code}")
+    except Exception as ex:
+        errors.append(f"API: {str(ex)[:80]}")
+
+    # ชั้น 2: GitHub suttacentral/sc-data Raw HTML (0% 403)
+    m_nk = re.match(r"^([a-z]+)", uid)
+    nk = m_nk.group(1) if m_nk else "mn"
+    for raw_url in (f"{SC_DATA_RAW}/{nk}/{uid}.html", f"{SC_DATA_RAW}/kn/{nk}/{uid}.html"):
         try:
-            sess.get("https://84000.org/", timeout=10)
+            r_gh = requests.get(raw_url, headers=headers, timeout=25)
+            if r_gh.status_code == 200 and len(r_gh.text) > 200:
+                m_h1 = re.search(r"<h1[^>]*>([\s\S]*?)</h1>", r_gh.text, flags=re.IGNORECASE)
+                h1_txt = re.sub(r"<[^>]+>", "", m_h1.group(1)).strip() if m_h1 else ""
+                body_text = _html_to_clean_thai(r_gh.text)
+                if _count_thai(body_text) >= 80:
+                    return {
+                        "uid": uid,
+                        "source_layer": "SuttaCentralGitHub(sc-data)",
+                        "url": f"{SC_WEB_BASE}/{uid}/th/siam_rath",
+                        "pali_title": pali_title,
+                        "thai_title": thai_title or h1_txt or uid.upper(),
+                        "author_name": author_name,
+                        "author_uid": "siam_rath",
+                        "volpages": volpages,
+                        "body_text": body_text,
+                    }
+        except Exception as ex:
+            errors.append(f"sc-data: {str(ex)[:60]}")
+
+    raise RuntimeError(f"ดึงพระสูตร {uid} จาก SuttaCentral ไม่สำเร็จ -> " + " | ".join(errors))
+
+
+def fetch_sutta_cached(uid: str, pref_edition: str = "siam_rath") -> Dict[str, Any]:
+    uid = uid.strip().lower()
+    m_nk = re.match(r"^([a-z]+)", uid)
+    nk = m_nk.group(1) if m_nk else "misc"
+    cache_json = LIBRARY_DIR / f"sc_{nk}" / f"{uid}.json"
+
+    if cache_json.exists() and cache_json.stat().st_size > 200:
+        try:
+            cached = json.loads(cache_json.read_text(encoding="utf-8"))
+            if _count_thai(str(cached.get("body_text") or "")) >= 80:
+                cached["source_layer"] = "LibraryCache"
+                print(f"📂 [Tripitaka Cache] อ่าน {uid.upper()} จากโฟลเดอร์ (0 วิ): {cached.get('thai_title', '')}", flush=True)
+                return cached
         except Exception:
             pass
-        r = sess.get(url, timeout=22)
-        if r.status_code == 200:
-            hdr, body = _clean_84000_body(_decode_84000_html(r.content, r.headers.get("content-type", "")), book, page)
-            if _count_thai(body) >= 60:
-                return "L1:ChromeSession", hdr, body
-            errors.append(f"L1 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
+
+    print(f"📖 [SuttaCentral Live] กำลังดึงพระสูตร {uid.upper()} (ภาษาไทย)...", flush=True)
+    data = _fetch_sutta_from_suttacentral(uid, pref_edition=pref_edition)
+    cache_json.parent.mkdir(parents=True, exist_ok=True)
+    cache_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"💾 [{data['source_layer']}] แคช {uid.upper()} สำเร็จ ({len(data['body_text']):,} ตัวอักษร) -> {data['thai_title']}", flush=True)
+    return data
+
+
+def split_sutta_into_parts(body_text: str, max_chars: int = 2400) -> List[str]:
+    clean = str(body_text or "").strip()
+    if not clean:
+        return []
+    if max_chars <= 0 or len(clean) <= max_chars:
+        return [clean]
+
+    paras = [p.strip() for p in clean.splitlines() if p.strip()]
+    parts: List[str] = []
+    buf: List[str] = []
+    cur_len = 0
+    for p in paras:
+        if buf and (cur_len + len(p) + 1 > max_chars):
+            parts.append("\n".join(buf))
+            buf = [p]
+            cur_len = len(p)
         else:
-            errors.append(f"L1 HTTP {r.status_code}")
-    except Exception as ex:
-        errors.append(f"L1 {str(ex)[:60]}")
+            buf.append(p)
+            cur_len += len(p) + 1
+    if buf:
+        parts.append("\n".join(buf))
 
-    # ชั้น 2: curl พร้อมเช็ก HTTP status code จริง (-w)
-    try:
-        marker = b"\n__ASF_HTTP_CODE__:"
-        cp = subprocess.run(
-            [
-                "curl", "-sSL", "--max-time", "22",
-                "-A", browser_ua,
-                "-H", "Accept-Language: th-TH,th;q=0.9",
-                "-e", "https://84000.org/#tipitaka",
-                "-w", "\n__ASF_HTTP_CODE__:%{http_code}",
-                url,
-            ],
-            capture_output=True,
-            timeout=28,
-        )
-        raw_out = cp.stdout or b""
-        http_code = 0
-        if marker in raw_out:
-            raw_body, code_part = raw_out.rsplit(marker, 1)
-            try:
-                http_code = int(code_part.decode("ascii", errors="ignore").strip())
-            except Exception:
-                http_code = 0
-        else:
-            raw_body = raw_out
-        if cp.returncode == 0 and http_code == 200:
-            hdr, body = _clean_84000_body(_decode_84000_html(raw_body, ""), book, page)
-            if _count_thai(body) >= 60:
-                return "L2:curl", hdr, body
-            errors.append(f"L2 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
-        else:
-            errors.append(f"L2 HTTP {http_code}")
-    except Exception as ex:
-        errors.append(f"L2 {str(ex)[:60]}")
-
-    # ชั้น 3: Jina Reader Proxy (ข้าม WAF/บล็อก IP คลาวด์)
-    try:
-        r_j = requests.get(
-            f"https://r.jina.ai/{url}",
-            headers={"User-Agent": browser_ua, "X-Return-Format": "text"},
-            timeout=35,
-        )
-        if r_j.status_code == 200:
-            j_lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in r_j.text.splitlines() if ln.strip()]
-            hdr, body = _clean_84000_lines(j_lines, book, page)
-            if _count_thai(body) >= 60:
-                return "L3:JinaReader", hdr, body
-            errors.append(f"L3 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
-        else:
-            errors.append(f"L3 HTTP {r_j.status_code}")
-    except Exception as ex:
-        errors.append(f"L3 {str(ex)[:60]}")
-
-    # ชั้น 4: Wayback Machine Archive
-    try:
-        wb_url = f"https://web.archive.org/web/2id_/{url}"
-        r_wb = requests.get(wb_url, headers={"User-Agent": browser_ua}, timeout=30)
-        if r_wb.status_code == 200:
-            hdr, body = _clean_84000_body(_decode_84000_html(r_wb.content, r_wb.headers.get("content-type", "")), book, page)
-            if _count_thai(body) >= 60:
-                return "L4:Wayback", hdr, body
-            errors.append(f"L4 HTTP 200 แต่เนื้อหาไทยน้อย ({_count_thai(body)} ชาร์)")
-        else:
-            errors.append(f"L4 HTTP {r_wb.status_code}")
-    except Exception as ex:
-        errors.append(f"L4 {str(ex)[:60]}")
-
-    raise RuntimeError("ดึง 84000.org ไม่สำเร็จทุกชั้น -> " + " | ".join(errors))
-
-
-def fetch_84000_page(book: int, page: int, pages: int = 1, edition: str = "thai") -> Dict[str, Any]:
-    url = build_84000_url(book, page, pages, edition)
-    cache_file = LIBRARY_DIR / f"{edition}_B{book:02d}" / f"P{page:03d}_x{pages}.txt"
-    if cache_file.exists() and cache_file.stat().st_size > 120:
-        raw_cached = cache_file.read_text(encoding="utf-8", errors="ignore").strip()
-        lines_c = raw_cached.splitlines()
-        hdr_c = lines_c[0].replace("# ", "").strip() if (lines_c and lines_c[0].startswith("# ")) else f"พระไตรปิฎก เล่ม {book} หน้า {page}"
-        body_c = "\n".join(lines_c[1:]).strip() if (lines_c and lines_c[0].startswith("# ")) else raw_cached
-        if _count_thai(body_c) >= 60:
-            print(f"📂 [Tripitaka Library Cache] อ่านจากโฟลเดอร์โดยตรง (0 วิ): {cache_file.relative_to(REPO_ROOT)}", flush=True)
-            return {
-                "url": url,
-                "book": book,
-                "page": page,
-                "pages": pages,
-                "edition": edition,
-                "source_layer": "Cache",
-                "header_title": hdr_c,
-                "body_text": body_c,
-            }
-
-    print(f"📖 [84000.org Live] กำลังดึงข้อมูลพระไตรปิฎก เล่ม {book} หน้า {page}...", flush=True)
-    layer, hdr_final, body_text = _fetch_84000_verified(url, book, page)
-    cache_file.parent.mkdir(parents=True, exist_ok=True)
-    cache_file.write_text(f"# {hdr_final}\n{body_text}\n", encoding="utf-8")
-    print(f"💾 [{layer}] แคชสำเร็จ -> {cache_file.relative_to(REPO_ROOT)} ({len(body_text):,} ตัวอักษร)", flush=True)
-    return {
-        "url": url,
-        "book": book,
-        "page": page,
-        "pages": pages,
-        "edition": edition,
-        "source_layer": layer,
-        "header_title": hdr_final,
-        "body_text": body_text,
-    }
+    if len(parts) >= 2 and len(parts[-1]) < 450:
+        parts[-2] = parts[-2] + "\n" + parts[-1]
+        parts.pop()
+    return parts
 
 
 def load_cursor() -> Dict[str, Any]:
     if CURSOR_PATH.exists():
         try:
             data = json.loads(CURSOR_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("book") and data.get("page"):
+            if isinstance(data, dict) and data.get("nikaya") and data.get("sutta_num"):
                 merged = dict(DEFAULT_CURSOR)
                 merged.update(data)
                 return merged
@@ -329,47 +287,58 @@ def save_cursor(cur: Dict[str, Any]) -> None:
     CURSOR_PATH.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def parse_target_override(ep_query: str, custom_prompt: str, cursor: Dict[str, Any]) -> Tuple[int, int, int, str, str]:
-    book = int(cursor.get("book", 12))
-    page = int(cursor.get("page", 1))
-    pages = int(os.environ.get("TRIPITAKA_PAGES_PER_EP") or cursor.get("pages_per_ep", 1))
-    edition = str(os.environ.get("TRIPITAKA_EDITION") or cursor.get("edition", "thai") or "thai").strip()
+def parse_target_sutta(ep_query: str, custom_prompt: str, cursor: Dict[str, Any]) -> Tuple[str, int, int, str, str]:
+    env_nk = str(os.environ.get("TRIPITAKA_NIKAYA") or "").strip().lower()
+    nikaya = str(cursor.get("nikaya") or "mn").strip().lower()
+    sutta_num = int(cursor.get("sutta_num", 1))
+    part_idx = int(cursor.get("part_idx", 1))
+    edition = str(os.environ.get("TRIPITAKA_EDITION") or cursor.get("edition", "siam_rath") or "siam_rath").strip()
     extra_note = custom_prompt.strip()
 
-    for src_txt in (ep_query.strip(), custom_prompt.strip()):
-        if not src_txt:
+    if env_nk and env_nk in NIKAYA_LIMITS and env_nk != nikaya and not ep_query.strip():
+        nikaya, sutta_num, part_idx = env_nk, 1, 1
+
+    for src in (ep_query.strip(), custom_prompt.strip()):
+        if not src:
             continue
-        if "84000.org" in src_txt and "read_page.php" in src_txt:
-            m_url = re.search(r"https?://[^\s]+", src_txt)
-            if m_url:
-                qs = parse_qs(urlparse(m_url.group(0)).query)
-                if "book" in qs:
-                    book = max(1, min(45, int(qs["book"][0])))
-                if "page" in qs:
-                    page = max(1, int(qs["page"][0]))
-                if "pages" in qs:
-                    pages = max(1, min(3, int(qs["pages"][0])))
-                if "edition" in qs and qs["edition"][0]:
-                    edition = qs["edition"][0].strip()
-                if src_txt == extra_note:
-                    extra_note = re.sub(r"https?://[^\s]+", "", extra_note).strip()
-                return book, page, pages, edition, extra_note
+        m_url = re.search(r"suttacentral\.net/([a-z]+)(\d+)", src, flags=re.IGNORECASE)
+        if m_url:
+            nikaya = m_url.group(1).lower()
+            sutta_num = int(m_url.group(2))
+            part_idx = 1
+            if src == extra_note:
+                extra_note = re.sub(r"https?://[^\s]+", "", extra_note).strip()
+            return nikaya, sutta_num, part_idx, edition, extra_note
 
-        m_slash = re.match(r"^(?:B|เล่ม\s*)?(\d{1,2})\s*[/:\-pPหน้า\s]+(\d{1,4})(?:\s*\+(\d))?$", src_txt)
-        if m_slash:
-            book = max(1, min(45, int(m_slash.group(1))))
-            page = max(1, int(m_slash.group(2)))
-            if m_slash.group(3):
-                pages = max(1, min(3, int(m_slash.group(3))))
-            if src_txt == extra_note:
+        m_uid = re.match(r"^([a-z]{2,4})\s*[-_ ]?(\d{1,3})(?:\s*[:/pP]\s*(\d{1,2}))?$", src, flags=re.IGNORECASE)
+        if m_uid:
+            nikaya = m_uid.group(1).lower()
+            sutta_num = int(m_uid.group(2))
+            part_idx = int(m_uid.group(3)) if m_uid.group(3) else 1
+            if src == extra_note:
                 extra_note = ""
-            return book, page, pages, edition, extra_note
+            return nikaya, sutta_num, part_idx, edition, extra_note
 
-    return book, page, pages, edition, extra_note
+    return nikaya, sutta_num, part_idx, edition, extra_note
 
 
-def _generate_tripitaka_script_from_84000(
-    fetched: Dict[str, Any],
+def _advance_next_sutta(nikaya: str, sutta_num: int) -> Tuple[str, int]:
+    order = ["mn", "dn", "ud", "iti"]
+    max_num = NIKAYA_LIMITS.get(nikaya, (152, ""))[0]
+    if sutta_num < max_num:
+        return nikaya, sutta_num + 1
+    try:
+        nxt = order[(order.index(nikaya) + 1) % len(order)]
+    except ValueError:
+        nxt = "mn"
+    return nxt, 1
+
+
+def _generate_tripitaka_script(
+    sutta: Dict[str, Any],
+    part_text: str,
+    part_idx: int,
+    total_parts: int,
     cursor: Dict[str, Any],
     extra_note: str = "",
 ) -> Dict[str, Any]:
@@ -377,44 +346,49 @@ def _generate_tripitaka_script_from_84000(
     if not keys:
         raise RuntimeError("ไม่พบ GEMINI_API_KEYS สำหรับเรียบเรียงบทสารคดีพระไตรปิฎก")
 
-    book = fetched["book"]
-    page = fetched["page"]
-    edition_th = "ฉบับหลวง" if fetched["edition"] == "thai" else "ฉบับมหาจุฬาฯ"
+    uid = sutta["uid"].upper()
     ep_no = int(cursor.get("episode_no", 1))
-    ep_code = f"TIPITAKA-B{book:02d}-P{page:03d}"
-    prev_summary = str(cursor.get("last_summary") or "").strip()
-    body_excerpt = fetched["body_text"][:5500]
+    part_suffix = f"-P{part_idx}" if total_parts > 1 else ""
+    ep_code = f"TIPITAKA-{uid}{part_suffix}"
+    part_label_th = f" (ตอนที่ {part_idx}/{total_parts})" if total_parts > 1 else ""
 
+    prev_summary = str(cursor.get("last_summary") or "").strip()
     continuity_block = (
         f"บริบทจากตอนก่อนหน้า (ใช้เชื่อมคำเปิดตอนให้ต่อเนื่องสั้นๆ ไม่เกิน 1 ประโยค): {prev_summary}\n"
         if prev_summary
-        else "นี่คือตอนเปิดซีรีส์ (ไม่ต้องพูดคำว่าจากตอนที่แล้ว)\n"
+        else "นี่คือตอนเปิดเรื่อง (ไม่ต้องพูดคำว่าจากตอนที่แล้ว)\n"
     )
     extra_block = f"คำสั่งเสริมจากผู้ใช้: {extra_note}\n" if extra_note else ""
+    closing_rule = (
+        "6. จบซีนที่ 6 ด้วยการสรุปแก่นสั้นๆ และทิ้งท้ายชวนติดตามตอนต่อไปของพระสูตรนี้อย่างนุ่มนวล\n"
+        if part_idx < total_parts
+        else "6. จบซีนที่ 6 ด้วยการสรุปข้อคิดแก่นธรรมที่นำไปใช้ได้จริงในชีวิตอย่างสงบและกินใจ\n"
+    )
 
     prompt = (
         "คุณคือผู้กำกับสารคดีพระไตรปิฎกระดับโรงภาพยนตร์ และนักวิชาการพระพุทธศาสนาเถรวาท\n"
-        "ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับด้านล่างจากเว็บ 84000.org ให้เป็นบทสารคดีเล่าเรื่องต่อเนื่องความยาวประมาณ 55-65 วินาที (6 ซีน)\n\n"
+        "ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับภาษาไทยจาก SuttaCentral ด้านล่าง ให้เป็นบทสารคดีเล่าเรื่องความยาวประมาณ 55-65 วินาที (6 ซีน)\n\n"
         "กฎเหล็กด้านความถูกต้อง (ห้ามละเมิดเด็ดขาด):\n"
-        "1. ยึดเนื้อความจริงจากข้อความต้นฉบับด้านล่างเท่านั้น ห้ามแต่งเรื่องหรือเติมเหตุการณ์ที่ไม่มีในหน้านี้\n"
-        "2. แปลงสำนวนโบราณของฉบับหลวงให้เป็นภาษาไทยสารคดีที่สละสลวย ฟังลื่น เข้าใจง่าย เห็นภาพความหมายชัดเจน โดยไม่บิดเบือนแก่นธรรม\n"
-        "3. ห้ามสร้างพุทธพจน์ปลอม ถ้ากล่าวถึงคำสอนให้ใช้คำว่า 'ในพระไตรปิฎกเล่มที่ ... ทรงแสดงหลัก...' หรือ 'เนื้อความในหน้านี้ชี้ให้เห็นว่า...'\n"
-        "4. ไม่มีตัวละคร 2D ต้น/เพื่อน เด็ดขาด ใช้ผู้บรรยายสารคดีคนเดียว (Charon) น้ำเสียงสุขุม ลุ่มลึก มีพลัง\n"
+        "1. ยึดเนื้อความจริงจากข้อความต้นฉบับด้านล่างเท่านั้น ห้ามแต่งเรื่องหรือเติมเหตุการณ์ที่ไม่มีในข้อความ\n"
+        "2. แปลงสำนวนโบราณของฉบับหลวงให้เป็นภาษาไทยสารคดีที่สละสลวย ฟังลื่น เข้าใจง่าย โดยไม่บิดเบือนแก่นธรรม\n"
+        "3. ห้ามสร้างพุทธพจน์ปลอม ให้ใช้คำอ้างอิงที่แม่นยำ เช่น 'ในพระสูตรนี้ทรงแสดงหลัก...' หรือ 'ตามนัยแห่ง...'\n"
+        "4. ไม่มีตัวละคร 2D ต้น/เพื่อน เด็ดขาด ใช้ผู้บรรยายสารคดีคนเดียว น้ำเสียงสุขุม ลุ่มลึก มีพลัง\n"
         "5. แต่ละซีนต้องมีพรอมพ์ภาพภาษาอังกฤษ 2 ช็อต (รวม 12 ช็อต) สไตล์ High-Budget Historical Documentary Film Still (แสงจันทร์/แสงเทียนทองตัดฟ้าครามลึก อินเดียโบราณ/วัดไทยโบราณ ห้าม 2D การ์ตูน ห้ามวัดจีน ห้ามข้อความในภาพ)\n"
-        "6. จบซีนที่ 6 ด้วยการสรุปแก่นสั้นๆ และทิ้งท้ายชวนติดตามหน้าถัดไปอย่างนุ่มนวล\n\n"
-        f"แหล่งอ้างอิงต้นฉบับ: พระไตรปิฎก{edition_th} เล่มที่ {book} หน้าที่ {page} ({fetched['header_title']})\n"
-        f"ลิงก์ต้นฉบับ: {fetched['url']}\n"
+        f"{closing_rule}\n"
+        f"พระสูตรต้นฉบับ: {uid} — {sutta['thai_title']} ({sutta.get('pali_title', '')}){part_label_th}\n"
+        f"ฉบับแปล: {sutta.get('author_name', 'ฉบับหลวง')} | เล่ม/หน้า: {sutta.get('volpages', '-')}\n"
+        f"ลิงก์อ้างอิง: {sutta['url']}\n"
         f"{continuity_block}{extra_block}\n"
-        f"=== เนื้อความต้นฉบับจาก 84000.org ===\n{body_excerpt}\n=== จบเนื้อความต้นฉบับ ===\n\n"
+        f"=== เนื้อความต้นฉบับจาก SuttaCentral ===\n{part_text[:6000]}\n=== จบเนื้อความต้นฉบับ ===\n\n"
         "ตอบกลับเป็น JSON OBJECT เดียวตามโครงสร้างนี้เท่านั้น:\n"
         "{\n"
         f'  "episode_id": "{ep_code}",\n'
         f'  "story_mode": "TRIPITAKA_SERIES",\n'
-        f'  "title": "พระไตรปิฎก EP.{ep_no} (เล่ม {book} หน้า {page}) — ชื่อตอนสั้นๆ ที่สื่อใจความหน้านี้",\n'
-        '  "principle": "แก่นหลักธรรมสำคัญที่ปรากฏในหน้านี้",\n'
-        f'  "sutta_ref": "พระไตรปิฎก{edition_th} เล่ม {book} หน้า {page} | {fetched["url"]}",\n'
-        '  "audit_status": "GROUNDED_84000_ORG",\n'
-        '  "next_continuity_summary": "สรุปสั้นๆ 1-2 ประโยคของหน้านี้เพื่อส่งต่อให้ตอนถัดไปเล่าต่อเนื่องได้ลื่นไหล",\n'
+        f'  "title": "พระไตรปิฎก EP.{ep_no} ({uid}{part_label_th}) — ชื่อตอนสั้นๆ ที่สื่อใจความสำคัญ",\n'
+        '  "principle": "แก่นหลักธรรมสำคัญที่ปรากฏในตอนนี้",\n'
+        f'  "sutta_ref": "{uid} {sutta["thai_title"]}{part_label_th} | {sutta["url"]}",\n'
+        '  "audit_status": "GROUNDED_SUTTACENTRAL_API",\n'
+        '  "next_continuity_summary": "สรุปสั้นๆ 1-2 ประโยคของตอนนี้เพื่อส่งต่อให้ตอนถัดไปเล่าต่อเนื่องได้ลื่นไหล",\n'
         '  "scenes": [\n'
         "    {\n"
         '      "id": 1,\n'
@@ -422,7 +396,7 @@ def _generate_tripitaka_script_from_84000(
         '      "narration": "บทบรรยายภาษาไทยสารคดี 1-2 ประโยค (อ่านแล้วประมาณ 8-11 วินาที ไม่มีสัญลักษณ์แปลกๆ)",\n'
         '      "shots": [\n'
         '        "English epic historical documentary film still shot 1 matching this exact scene, dramatic teal and gold lighting, ancient Indian/Thai Buddhist atmosphere, NOT 2D anime, NO Chinese roof, no text",\n'
-        '        "English epic historical documentary film still shot 2 (different angle/close-up), no text"\n'
+        '        "English epic historical documentary film still shot 2 (different camera angle/close-up), no text"\n'
         '      ]\n'
         '    }\n'
         '  ]\n'
@@ -432,7 +406,7 @@ def _generate_tripitaka_script_from_84000(
     for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
-                print(f"📜 [TRIPITAKA_SERIES] เรียบเรียงบทจาก 84000.org เล่ม {book} หน้า {page} ด้วย {mdl} (Free#{k_i})...", flush=True)
+                print(f"📜 [TRIPITAKA_SERIES] เรียบเรียงบท {uid}{part_label_th} ด้วย {mdl} (Free#{k_i})...", flush=True)
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
                     json={
@@ -448,51 +422,60 @@ def _generate_tripitaka_script_from_84000(
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
                     data["episode_id"] = ep_code
                     data["story_mode"] = "TRIPITAKA_SERIES"
-                    data["sutta_ref"] = f"พระไตรปิฎก{edition_th} เล่ม {book} หน้า {page} | {fetched['url']}"
+                    data["sutta_ref"] = f"{uid} {sutta['thai_title']}{part_label_th} | {sutta['url']}"
                     data["voice_preset"] = str(os.environ.get("DHARMA_VOICE_NAME") or "Charon").strip()
                     return data
             except Exception as ex:
                 print(f"⚠️ [{mdl} K#{k_i}] {str(ex)[:80]}", flush=True)
                 continue
-    raise RuntimeError("ไม่สามารถเรียบเรียงบทจากเนื้อความ 84000.org ได้ (ลองเช็ก GEMINI_API_KEYS)")
+    raise RuntimeError(f"ไม่สามารถเรียบเรียงบทจากพระสูตร {uid} ได้ (ลองเช็ก GEMINI_API_KEYS)")
 
 
 def main() -> None:
     ep_query = (os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()
     custom_prompt = (os.environ.get("CUSTOM_PROMPT") or os.environ.get("INPUT_CUSTOM_PROMPT") or "").strip()
     exec_stage = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "FULL_VIDEO").strip().upper()
+    chunk_mode = (os.environ.get("TRIPITAKA_CHUNK_MODE") or "PARTS_2400").strip().upper()
 
     cursor = load_cursor()
-    book, page, pages, edition, extra_note = parse_target_override(ep_query, custom_prompt, cursor)
+    nikaya, sutta_num, part_idx, edition, extra_note = parse_target_sutta(ep_query, custom_prompt, cursor)
+    uid = f"{nikaya}{sutta_num}"
 
-    try:
-        fetched = fetch_84000_page(book, page, pages=pages, edition=edition)
-    except Exception:
-        if page > 1 and book < 45:
-            print(f"⏭️ เล่ม {book} หน้า {page} ดึงไม่ได้ (อาจหมดเล่มแล้ว) -> ลองขยับขึ้นเล่ม {book + 1} หน้า 1...", flush=True)
-            book += 1
-            page = 1
-            fetched = fetch_84000_page(book, page, pages=pages, edition=edition)
-        else:
-            raise
+    sutta = fetch_sutta_cached(uid, pref_edition=edition)
+    max_chars = 0 if chunk_mode == "WHOLE_SUTTA" else (3600 if chunk_mode == "PARTS_3600" else 2400)
+    parts = split_sutta_into_parts(sutta["body_text"], max_chars=max_chars)
+    total_parts = max(1, len(parts))
+    cur_part = max(1, min(part_idx, total_parts))
+    part_text = parts[cur_part - 1]
 
-    print(f"✅ [84000.org OK via {fetched.get('source_layer')}] ({len(fetched['body_text']):,} ตัวอักษร) | {fetched['header_title']}", flush=True)
-    script = _generate_tripitaka_script_from_84000(fetched, cursor, extra_note=extra_note)
+    print(
+        f"✅ [SuttaCentral Ready] {uid.upper()} — {sutta['thai_title']} "
+        f"(ตอนที่ {cur_part}/{total_parts} | {len(part_text):,} ตัวอักษร | แหล่ง: {sutta['source_layer']})",
+        flush=True,
+    )
+    script = _generate_tripitaka_script(sutta, part_text, cur_part, total_parts, cursor, extra_note=extra_note)
+
+    if cur_part < total_parts:
+        nxt_nk, nxt_num, nxt_part = nikaya, sutta_num, cur_part + 1
+    else:
+        nxt_nk, nxt_num = _advance_next_sutta(nikaya, sutta_num)
+        nxt_part = 1
 
     next_cursor = {
-        "book": book,
-        "page": page + pages,
-        "pages_per_ep": pages,
+        "nikaya": nxt_nk,
+        "sutta_num": nxt_num,
+        "part_idx": nxt_part,
         "edition": edition,
         "episode_no": int(cursor.get("episode_no", 1)) + 1,
+        "last_uid": uid,
         "last_episode_id": script["episode_id"],
         "last_title": script.get("title", ""),
         "last_summary": str(script.get("next_continuity_summary") or script.get("principle") or "")[:400],
-        "last_url": fetched["url"],
-        "next_url": build_84000_url(book, page + pages, pages, edition),
+        "last_url": sutta["url"],
+        "next_uid": f"{nxt_nk}{nxt_num}" + (f":part{nxt_part}" if nxt_part > 1 else ""),
     }
     save_cursor(next_cursor)
-    print(f"🔖 [Cursor Updated] รอบถัดไป -> เล่ม {book} หน้า {page + pages} ({next_cursor['next_url']})", flush=True)
+    print(f"🔖 [Cursor Updated] รอบถัดไป -> {next_cursor['next_uid'].upper()}", flush=True)
 
     if exec_stage == "SCRIPT_ONLY_REVIEW":
         pure_engine._log_to_dharma_sheet(script, "Draft (SCRIPT_ONLY_REVIEW)")

@@ -44,8 +44,8 @@ def main() -> None:
             f"📚 อ้างอิง: {sutta[:260]}",
         ]
         if drive_url:
-            lines.append(f"☁️ Drive (02_พระไตรปิฎก_84000): {drive_url}")
-        lines.append("#พระไตรปิฎก #สารคดีธรรมะ #84000")
+            lines.append(f"☁️ Drive (02_พระไตรปิฎก_SuttaCentral): {drive_url}")
+        lines.append("#พระไตรปิฎก #สารคดีธรรมะ #SuttaCentral")
         cap = "\n".join(lines)[:1000]
         with open(mp4_cand, "rb") as vf:
             r = requests.post(
