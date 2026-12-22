@@ -44,8 +44,8 @@ NIKAYA_LIMITS: Dict[str, Tuple[int, str]] = {
     "iti": (112, "อิติวุตตกะ (เล่ม 25)"),
 }
 
-DEFAULT_SCENES_PER_EP = 8
-DEFAULT_SHOTS_PER_SCENE = 3
+DEFAULT_SCENES_PER_EP = 6
+DEFAULT_SHOTS_PER_SCENE = 2
 
 DEFAULT_CURSOR: Dict[str, Any] = {
     "nikaya": "mn",
@@ -478,8 +478,8 @@ def main() -> None:
     chunk_mode = (os.environ.get("TRIPITAKA_CHUNK_MODE") or "PARTS_2400").strip().upper()
 
     cursor = load_cursor()
-    scenes_per_ep = max(6, min(10, int(os.environ.get("TRIPITAKA_SCENES_PER_EP") or cursor.get("scenes_per_ep") or DEFAULT_SCENES_PER_EP)))
-    shots_per_scene = max(2, min(4, int(os.environ.get("TRIPITAKA_SHOTS_PER_SCENE") or cursor.get("shots_per_scene") or DEFAULT_SHOTS_PER_SCENE)))
+    scenes_per_ep = max(4, min(10, int(os.environ.get("TRIPITAKA_SCENES_PER_EP") or cursor.get("scenes_per_ep") or DEFAULT_SCENES_PER_EP)))
+    shots_per_scene = max(1, min(4, int(os.environ.get("TRIPITAKA_SHOTS_PER_SCENE") or cursor.get("shots_per_scene") or DEFAULT_SHOTS_PER_SCENE)))
     os.environ["MAX_SHOTS_PER_SCENE"] = str(shots_per_scene)
 
     nikaya, sutta_num, part_idx, edition, extra_note = parse_target_sutta(ep_query, custom_prompt, cursor)
