@@ -361,26 +361,30 @@ _DHARMA_COMPOUND_WORDS = [
     "พระผู้มีพระภาค", "มูลปริยายสูตร", "สัพพาสวสังวรสูตร", "ธรรมทายาทสูตร",
     "เนวสัญญานาสัญญายตนะ", "อากิญจัญญายตนะ", "วิญญาณัญจายตนะ", "อากาสานัญจายตนะ",
     "พระอริยะ", "พระอรหันต์", "ภิกษุทั้งหลาย", "ธาตุดิน", "ธาตุน้ำ", "ธาตุไฟ", "ธาตุลม",
-    "สำคัญมั่นหมาย", "โปรดติดตาม", "ตอนต่อไป", "สิ่งทั้งปวง", "ธรรมทั้งปวง",
-    "ความเป็นจริง", "ความไม่รู้แจ้ง", "ไม่ได้สดับ", "ไม่ได้กำหนดรู้", "ไม่กำหนดรู้",
-    "ในทำนองเดียวกัน", "โคนไม้พญารัง", "เขตเมืองอุกกัฏฐา", "ในสุภควัน", "เพื่อแสดงธรรม", "แก่เหล่าภิกษุ",
+    "สำคัญมั่นหมาย", "สิ่งทั้งปวง", "ธรรมทั้งปวง", "ความเป็นจริง", "ความไม่รู้แจ้ง",
+    "ไม่ได้สดับ", "ไม่เคยสดับ", "ไม่ได้กำหนดรู้", "ไม่กำหนดรู้", "ในทำนองเดียวกัน",
+    "โคนไม้พญารัง", "เมืองอุกกัฏฐา", "ป่าสุภควัน", "เพื่อแสดงธรรม", "เหล่าภิกษุ",
     "ยึดมั่นถือมั่น", "ตัวเราของเรา", "ตามความจริง", "สิ่งรอบตัว", "ความยึดติด", "พระพุทธองค์",
-    "สภาพแวดล้อม", "ความเข้าใจ", "ความรู้สึก", "อย่างแท้จริง", "ในลำดับถัดไป", "รากเหง้า",
+    "สภาพแวดล้อม", "ความเข้าใจ", "ความรู้สึก", "อย่างแท้จริง", "รากเหง้า", "รากฐาน", "สัตบุรุษ",
 ]
 
 _NO_DANGLING_END_WORDS = {
     "โปรด", "เชิญ", "และ", "แต่", "ว่า", "ใน", "โดย", "เพื่อ", "ที่", "ของ", "กับ", "แก่",
     "แห่ง", "อัน", "เป็น", "ย่อม", "ครั้น", "แม้", "ก็", "จึง", "เพราะ", "การ", "ความ",
     "ผู้", "ตาม", "ยัง", "จะ", "ได้", "ไม่", "มิ", "หรือ", "ซึ่ง", "เกิด", "กลับ", "เข้า",
-    "อย่าง", "ทรง", "เริ่ม", "คือ", "จาก", "ถึง", "ด้วย", "ให้", "ไป", "มา",
+    "อย่าง", "ทรง", "เริ่ม", "คือ", "จาก", "ถึง", "ด้วย", "ให้", "ไป", "มา", "ทว่า",
 }
 
 
 def _thai_spoken_weight(text: str) -> float:
-    s = re.sub(r"[\s,.;:!?\"'()\[\]—–-]+", "", str(text or ""))
+    # คำนวณน้ำหนักเวลาพูดจากข้อความหลังแปลงคำอ่านบาลีจริง + บวกน้ำหนักเว้นวรรค (จังหวะหยุดหายใจของ TTS)
+    norm = _normalize_dharma_tts_text(text)
+    space_count = len(re.findall(r"\s+", norm.strip()))
+    hyphen_count = norm.count("-")
+    s = re.sub(r"[\s,.;:!?\"'()\[\]—–-]+", "", norm)
     s = re.sub(r"[ก-ฮ][\u0e31-\u0e3a]?์", "", s)
     s = re.sub(r"[\u0e47-\u0e4e]", "", s)
-    w = 0.0
+    w = space_count * 3.2 + hyphen_count * 0.45
     for ch in s:
         if "\u0e31" <= ch <= "\u0e3a":
             w += 0.45
@@ -388,7 +392,7 @@ def _thai_spoken_weight(text: str) -> float:
             w += 0.70
         else:
             w += 1.0
-    return max(2.5, w)
+    return max(3.0, w)
 
 
 def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
@@ -429,13 +433,13 @@ def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
     return safe
 
 
-def _best_split_point(text: str, target_pos: int, max_left: int = 48) -> int:
+def _best_split_point(text: str, target_pos: int, max_left: int = 54) -> int:
     s = str(text or "")
     n = len(s)
     if n <= 10:
         return n
     hi_cap = min(n - 6, max_left)
-    lo_cap = min(hi_cap, max(8, target_pos - max(10, int(n * 0.30))))
+    lo_cap = min(hi_cap, max(8, target_pos - max(12, int(n * 0.34))))
 
     spaces = [m.start() for m in re.finditer(r" ", s)]
     valid_sp = []
@@ -469,58 +473,49 @@ def _best_split_point(text: str, target_pos: int, max_left: int = 48) -> int:
     return pos
 
 
-def _split_thai_phrases_readable(text: str, max_chars: int = 48) -> List[str]:
-    # V11.1 TikTok Balanced 2-Line Pacing (2–3 คิวต่อซีน คิวละ ~28–48 ตัวอักษร อยู่นาน 3–4 วิ ไม่ตัดถี่!)
+def _split_text_for_shots(text: str, n_shots: int) -> List[str]:
+    # แบ่งบทพูดของ 1 ซีนเป็น exact n_shots ท่อนสมดุล (1 ภาพ = 1 ซับ)
     clean = re.sub(r"\s+", " ", _strip_production_tags(text)).strip()
     if not clean:
-        return []
-    n = len(clean)
-    if n <= max_chars:
+        return [""] * max(1, n_shots)
+    n_shots = max(1, int(n_shots))
+    if n_shots == 1 or len(clean) <= 22:
         return [clean]
 
-    n_cues = max(2, int((n + max_chars - 1) // max_chars))
-    cues: List[str] = []
+    parts: List[str] = []
     rem = clean
-    for k in range(n_cues - 1):
-        left_cues = n_cues - k
-        if len(rem) <= max_chars:
+    for k in range(n_shots - 1):
+        left_n = n_shots - k
+        if len(rem) <= 14:
             break
-        target = min(max_chars - 2, int(round(len(rem) / float(left_cues))))
-        cut_i = _best_split_point(rem, target, max_left=max_chars)
+        target = int(round(len(rem) / float(left_n)))
+        cut_i = _best_split_point(rem, target, max_left=max(target + 14, int(len(rem) * 0.65)))
         head = rem[:cut_i].strip()
         tail = rem[cut_i:].strip()
-        if head:
-            cues.append(head)
-        rem = tail
-    while len(rem) > max_chars + 4:
-        cut_i = _best_split_point(rem, len(rem) // 2, max_left=max_chars)
-        head, tail = rem[:cut_i].strip(), rem[cut_i:].strip()
         if not head or not tail:
             break
-        cues.append(head)
+        parts.append(head)
         rem = tail
     if rem.strip():
-        cues.append(rem.strip())
-
-    if len(cues) >= 2 and len(cues[-1]) < 14 and len(cues[-2]) + len(cues[-1]) + 1 <= max_chars + 4:
-        cues[-2] = f"{cues[-2]} {cues[-1]}".strip()
-        cues.pop()
-    return cues
+        parts.append(rem.strip())
+    return parts
 
 
-def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_start: float, scene_dur: float) -> List[Dict[str, Any]]:
-    # V11.1 TikTok Calm 2-Line Pacing + Acoustic Speech-Envelope & RMS Pause-Valley Sync
-    clean_txt = _strip_production_tags(narration_text)
-    if not clean_txt:
-        return []
-
-    phrases = _split_thai_phrases_readable(clean_txt, max_chars=48)
-    if not phrases:
-        return []
+def _build_shot_locked_timings_and_subs(
+    audio_path: Path,
+    narration_text: str,
+    scene_start: float,
+    scene_dur: float,
+    n_shots: int,
+) -> Tuple[List[Tuple[float, float]], List[Dict[str, Any]]]:
+    # V11.3 Shot-Locked Subtitles (1 ภาพ = 1 ซับ เปลี่ยนพร้อมกันตรงจังหวะเสียงพากย์ 100%)
+    n_shots = max(1, int(n_shots))
+    parts = _split_text_for_shots(narration_text, n_shots)
+    n_eff = len(parts)
 
     speak_s = 0.02
-    speak_e = max(0.5, scene_dur - 0.42)
-    rms = None
+    speak_e = max(0.6, scene_dur - 0.42)
+    rms_smooth = None
     try:
         pr = subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
@@ -530,65 +525,78 @@ def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_st
             y = np.frombuffer(pr.stdout, dtype=np.float32)
             hop = 320
             nf = len(y) // hop
-            rms = np.sqrt(np.mean(y[: nf * hop].reshape(nf, hop) ** 2, axis=1) + 1e-12)
-            peak = float(np.percentile(rms, 95)) or 0.05
-            act = np.where(rms > peak * 0.09)[0]
+            raw_rms = np.sqrt(np.mean(y[: nf * hop].reshape(nf, hop) ** 2, axis=1) + 1e-12)
+            if len(raw_rms) >= 5:
+                rms_smooth = np.convolve(raw_rms, np.ones(5, dtype=np.float32) / 5.0, mode="same")
+            else:
+                rms_smooth = raw_rms
+            peak = float(np.percentile(raw_rms, 95)) or 0.05
+            act = np.where(raw_rms > peak * 0.08)[0]
             if len(act) >= 3:
                 speak_s = max(0.0, float(act[0]) * 0.02)
-                speak_e = min(scene_dur - 0.04, float(act[-1]) * 0.02 + 0.14)
+                speak_e = min(scene_dur - 0.05, float(act[-1]) * 0.02 + 0.14)
     except Exception:
-        rms = None
+        rms_smooth = None
 
-    if len(phrases) == 1:
-        st_c = max(scene_start, scene_start + speak_s - 0.06)
-        en_c = min(scene_start + scene_dur - 0.03, scene_start + speak_e + 0.12)
-        return [{"start": round(st_c, 3), "end": round(max(st_c + 1.0, en_c), 3), "text": phrases[0]}]
+    internal_cuts: List[float] = []
+    if n_eff >= 2:
+        active_span = max(1.0, speak_e - speak_s)
+        weights = [_thai_spoken_weight(p) for p in parts]
+        tot_w = sum(weights) or 1.0
+        prev_cut = speak_s
+        acc = 0.0
+        for idx_w, w in enumerate(weights[:-1]):
+            acc += w
+            raw_t = speak_s + active_span * (acc / tot_w)
+            best_t = raw_t
+            if rms_smooth is not None and len(rms_smooth) > 30:
+                min_t = max(prev_cut + 1.2, speak_s + 1.2)
+                max_t = speak_e - 1.1 * (n_eff - 1 - idx_w)
+                lo = max(int(min_t * 50), int((raw_t - 0.90) * 50))
+                hi = min(len(rms_smooth) - 2, int(max_t * 50), int((raw_t + 0.90) * 50))
+                if hi > lo:
+                    window = rms_smooth[lo:hi]
+                    min_idx = int(np.argmin(window))
+                    med = float(np.median(rms_smooth)) or 0.01
+                    if float(window[min_idx]) < med * 0.78:
+                        best_t = (lo + min_idx) * 0.02
+            best_t = max(prev_cut + 1.1, min(speak_e - 0.9, best_t))
+            internal_cuts.append(best_t)
+            prev_cut = best_t
 
-    active_span = max(1.2, speak_e - speak_s)
-    weights = [_thai_spoken_weight(p) for p in phrases]
-    tot_w = sum(weights) or 1.0
-
-    cuts = [speak_s]
-    acc = 0.0
-    for idx_w, w in enumerate(weights[:-1]):
-        acc += w
-        raw_t = speak_s + active_span * (acc / tot_w)
-        best_t = raw_t
-        if rms is not None and len(rms) > 30:
-            min_t = cuts[-1] + 1.1
-            max_t = speak_e - 1.0 * (len(weights) - 1 - idx_w)
-            lo = max(int(min_t * 50), int((raw_t - 0.42) * 50))
-            hi = min(len(rms) - 2, int(max_t * 50), int((raw_t + 0.42) * 50))
-            if hi > lo:
-                window = rms[lo:hi]
-                min_idx = int(np.argmin(window))
-                if float(window[min_idx]) < float(np.median(rms)) * 0.68:
-                    best_t = (lo + min_idx) * 0.02
-        cuts.append(max(cuts[-1] + 0.95, min(speak_e - 0.75, best_t)))
-    cuts.append(speak_e)
-
-    lead = 0.08
+    boundaries = [0.0] + internal_cuts + [scene_dur]
+    shot_spans: List[Tuple[float, float]] = []
     subs: List[Dict[str, Any]] = []
-    for i, ph in enumerate(phrases):
-        st_rel = max(0.0, cuts[i] - lead)
-        en_rel = max(st_rel + 0.90, cuts[i + 1] - (lead if i < len(phrases) - 1 else -0.10))
-        en_rel = min(scene_dur - 0.03, en_rel)
-        subs.append({
-            "start": round(scene_start + st_rel, 3),
-            "end": round(scene_start + en_rel, 3),
-            "text": ph,
-        })
-    return subs
+
+    for i in range(n_eff):
+        sh_st = round(scene_start + boundaries[i], 3)
+        sh_en = round(scene_start + boundaries[i + 1], 3)
+        shot_spans.append((sh_st, sh_en))
+        if parts[i].strip():
+            sub_en = round(sh_en - (0.06 if i == n_eff - 1 else 0.0), 3)
+            subs.append({
+                "start": sh_st,
+                "end": max(round(sh_st + 0.5, 3), sub_en),
+                "text": parts[i].strip(),
+            })
+
+    while len(shot_spans) < n_shots:
+        last_st, last_en = shot_spans.pop()
+        mid_t = round((last_st + last_en) / 2.0, 3)
+        shot_spans.append((last_st, mid_t))
+        shot_spans.append((mid_t, last_en))
+
+    return shot_spans[:n_shots], subs
 
 
 def _format_two_line_thai(text: str) -> str:
-    # V11.1 TikTok Clean 1–2 Lines: <=22 ตัวอักษรอยู่ 1 บรรทัด | 23–52 ตัวอักษรแบ่ง 2 บรรทัดสมดุล ไม่ตกบรรทัดที่ 3!
+    # V11.3 Clean 1–2 Lines: <=22 ตัวอักษรอยู่ 1 บรรทัด | >22 ตัวอักษรแบ่ง 2 บรรทัดสมดุล ไม่ตกบรรทัดที่ 3!
     s = re.sub(r"\s+", " ", str(text or "")).strip()
     if not s:
         return ""
     if len(s) <= 22:
         return f'<span class="sub-line">{s}</span>'
-    cut_i = _best_split_point(s, len(s) // 2, max_left=27)
+    cut_i = _best_split_point(s, len(s) // 2, max_left=max(26, int(len(s) * 0.58)))
     l1 = s[:cut_i].strip()
     l2 = s[cut_i:].strip()
     if l1 and l2:
@@ -877,14 +885,9 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
 
         sc_shots = [j for j in shot_jobs if j[1] == sc_i]
         n_sh = len(sc_shots)
-        weights = [0.54, 0.46] if n_sh == 2 else ([0.36, 0.34, 0.30] if n_sh == 3 else ([0.27, 0.25, 0.25, 0.23] if n_sh == 4 else [1.0 / max(1, n_sh)] * n_sh))
-        sh_cursor = st_sc
-        for (gi, _, _, _, mo), w in zip(sc_shots, weights):
-            sh_dur = dur * w
-            sh_st = round(sh_cursor, 3)
-            sh_en = round(sh_cursor + sh_dur, 3)
-            sh_cursor += sh_dur
+        shot_spans, sc_subs = _build_shot_locked_timings_and_subs(ap, texts[sc_i - 1], st_sc, dur, n_sh)
 
+        for (gi, _, _, _, mo), (sh_st, sh_en) in zip(sc_shots, shot_spans):
             img_file = out_dir / f"shot_{gi:02d}.jpg"
             if shot_ok.get(gi, False) and img_file.exists():
                 ok_img_count += 1
@@ -898,11 +901,11 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
                 f'</section>'
             )
 
-        sc_subs = _build_exact_scene_subtitles(ap, texts[sc_i - 1], st_sc, dur)
         for sub_idx, sb in enumerate(sc_subs, start=1):
             formatted = _format_two_line_thai(sb["text"])
+            sb_st, sb_en = sb["start"], sb["end"]
             sub_html_blocks.append(
-                f'<div class="sub-cue" id="sub-{sc_i}-{sub_idx}" data-start="{sb["start"]}" data-end="{sb["end"]}">'
+                f'<div class="sub-cue" id="sub-{sc_i}-{sub_idx}" data-start="{sb_st}" data-end="{sb_en}">'
                 f'<div class="sub-text">{formatted}</div></div>'
             )
 
@@ -987,15 +990,15 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           var st = Number(sc.dataset.start || 0);
           var en = Number(sc.dataset.end || 1);
           var dur = Math.max(0.5, en - st);
-          var fade = 0.65;
+          var fade = 0.45;
           var op = 0;
           if (t >= st - fade && t <= en + fade) {{
             if (t < st) op = Math.max(0, (t - (st - fade)) / fade);
             else if (t > en && i < shots.length - 1) op = Math.max(0, 1 - (t - en) / fade);
             else op = 1;
           }}
-          if (i === shots.length - 1 && t > en - 0.8) {{
-            op = Math.max(0, 1 - Math.max(0, t - (en - 0.8)) / 0.8);
+          if (i === shots.length - 1 && t > en - 0.55) {{
+            op = Math.max(0, 1 - Math.max(0, t - (en - 0.55)) / 0.55);
           }}
           sc.style.opacity = op.toFixed(3);
           sc.style.visibility = op > 0.005 ? "visible" : "hidden";
@@ -1018,15 +1021,15 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           var sen = Number(sb.dataset.end || 0);
           var sop = 0;
           if (t >= sst && t <= sen) {{
-            var fi = Math.min(0.08, (sen - sst) * 0.12);
-            var fo = Math.min(0.08, (sen - sst) * 0.12);
+            var fi = Math.min(0.14, (sen - sst) * 0.10);
+            var fo = Math.min(0.14, (sen - sst) * 0.10);
             if (t < sst + fi) sop = (t - sst) / Math.max(0.01, fi);
             else if (t > sen - fo) sop = (sen - t) / Math.max(0.01, fo);
             else sop = 1;
           }}
           sb.style.opacity = Math.max(0, Math.min(1, sop)).toFixed(3);
           sb.style.visibility = sop > 0.01 ? "visible" : "hidden";
-          sb.style.transform = "translate3d(0," + ((1 - Math.min(1, sop)) * 10).toFixed(1) + "px,0)";
+          sb.style.transform = "none";
         }}
 
         for (var m = 0; m < motes.length; m++) {{
