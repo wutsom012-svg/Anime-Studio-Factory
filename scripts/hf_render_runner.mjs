@@ -100,6 +100,7 @@ async function renderWithPlaywrightDeterministic() {
       deviceScaleFactor: 1,
     });
     const page = await context.newPage();
+    page.on("pageerror", (e) => console.error("❌ Page JS Error:", e.message));
 
     await page.addInitScript(() => {
       window.__HYPERFRAMES__ = true;

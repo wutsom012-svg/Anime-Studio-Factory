@@ -387,9 +387,9 @@ def build_freestyle_html(
             "sub_chunks": _split_sub_lines(str(turn.get("text") or ""), max_chars=24),
         })
 
-    data_json = json.dumps({"turns": turns_payload, "chars": chars_b64, "theme": theme}, ensure_ascii=False)
+    data_json = json.dumps({"turns": turns_payload, "chars": chars_b64, "theme": theme}, ensure_ascii=False).replace("</", "<\/")
 
-    tpl = """<!DOCTYPE html>
+    tpl = r"""<!DOCTYPE html>
 <html lang="th">
 <head>
 <meta charset="utf-8" />
@@ -504,6 +504,10 @@ if (CHARS.ton) imgTon.src = CHARS.ton;
 
 let lastTurnIdx = -1;
 
+function escHtml(v) {
+  return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 function renderFrameAt(t) {
   let activeIdx = TURNS.length - 1;
   for (let i = 0; i < TURNS.length; i++) {
@@ -519,9 +523,9 @@ function renderFrameAt(t) {
     lastTurnIdx = activeIdx;
     topPill.textContent = tr.section_tag || "";
     cardsWrap.innerHTML = (tr.cards || []).slice(0, 4).map((c) => (
-      "<div class=\"kcard\"><div class=\"knum\">" + (c.num || "01") + "</div><div>" +
-      "<div class=\"ktitle\">" + (c.title || "") + "</div>" +
-      "<div class=\"ksub\">" + (c.sub || "") + "</div></div></div>"
+      '<div class="kcard"><div class="knum">' + escHtml(c.num || "01") + '</div><div>' +
+      '<div class="ktitle">' + escHtml(c.title || "") + '</div>' +
+      '<div class="ksub">' + escHtml(c.sub || "") + '</div></div></div>'
     )).join("");
   }
 
@@ -566,14 +570,23 @@ function renderFrameAt(t) {
   }
 }
 
-const state = { time: 0 };
-const tl = gsap.timeline({ paused: true });
-tl.to(state, {
-  time: TOTAL_DUR,
-  duration: TOTAL_DUR,
-  ease: "none",
-  onUpdate: () => renderFrameAt(state.time),
-});
+let tl;
+if (typeof gsap !== "undefined") {
+  const state = { time: 0 };
+  tl = gsap.timeline({ paused: true });
+  tl.to(state, {
+    time: TOTAL_DUR,
+    duration: TOTAL_DUR,
+    ease: "none",
+    onUpdate: () => renderFrameAt(state.time),
+  });
+} else {
+  tl = {
+    pause(sec) { renderFrameAt(Number(sec) || 0); },
+    seek(sec) { renderFrameAt(Number(sec) || 0); },
+    time(sec) { if (sec !== undefined) renderFrameAt(Number(sec) || 0); return 0; },
+  };
+}
 renderFrameAt(0);
 
 window.__timelines = window.__timelines || {};
