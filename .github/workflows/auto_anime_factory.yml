@@ -1,17 +1,17 @@
-name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร์ MP4 ครบจบในไฟล์เดียว)'
+name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร์ MP4 จบในไฟล์เดียว)'
 'on':
   schedule:
   - cron: 0 1,7,13,19 * * *
   workflow_dispatch:
     inputs:
       action_mode:
-        description: 0. โหมดการทำงาน (รวบสร้างบท + เรนเดอร์ตอนเดิมจบในไฟล์เดียว!)
+        description: 0. โหมดการทำงาน (จบในไฟล์เดียว ไม่ต้องสลับเวิร์กโฟลว์)
         type: choice
         required: false
         default: AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
         options:
         - AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
-        - RENDER_EXISTING_ONLY (เรนเดอร์ตอนที่มีบทในชีตแล้ว แทน render_from_sheet)
+        - RENDER_EXISTING_ONLY (เรนเดอร์ตอนที่มีบทในชีตแล้ว)
         - SCRIPT_ONLY (คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์)
       use_paid_nano_banana:
         description: 🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)
@@ -38,15 +38,6 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         required: false
         default: false
         type: boolean
-      run_mode:
-        description: โหมดทำงาน (FULL_AUTO = เจนบท+เรนเดอร์ | SCRIPT_ONLY | RENDER_ONLY)
-        required: true
-        type: choice
-        default: FULL_AUTO
-        options:
-        - FULL_AUTO
-        - SCRIPT_ONLY
-        - RENDER_ONLY
       aspect_ratio:
         description: สัดส่วนภาพ
         required: true
@@ -82,8 +73,17 @@ permissions:
   actions: write
   contents: write
 jobs:
-  auto-generate-and-dispatch:
+  plan-and-script:
+    name: 1. Plan & Generate Script
     runs-on: ubuntu-latest
+    outputs:
+      should_render: ${{ steps.export_out.outputs.should_render }}
+      ep_number: ${{ steps.export_out.outputs.ep_number }}
+      aspect_ratio: ${{ steps.export_out.outputs.aspect_ratio }}
+      voice_gender: ${{ steps.export_out.outputs.voice_gender }}
+      voice_tone: ${{ steps.export_out.outputs.voice_tone }}
+      cinema_fx_bgm: ${{ steps.export_out.outputs.cinema_fx_bgm }}
+      telegram_target: ${{ steps.export_out.outputs.telegram_target }}
     steps:
     - name: Checkout Repo
       uses: actions/checkout@v4
@@ -94,11 +94,9 @@ jobs:
     - name: Cache Pip & Playwright (ซิงก์ความเร็วเดียวกับ Dharma Studio)
       uses: actions/cache@v4
       with:
-        path: '~/.cache/pip
-
+        path: |
+          ~/.cache/pip
           ~/.cache/ms-playwright
-
-          '
         key: asf-anime-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
     - name: Install Dependencies
       run: pip install requests
@@ -115,12 +113,37 @@ jobs:
       run: python scripts/resolve_defaults.py
     - name: Commit Updated Defaults to Repo
       if: env.SHOULD_SAVE_DEFAULTS == 'true'
-      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\nif ! git diff --cached --quiet; then\n  git commit -m \"chore: update anime defaults from GitHub Actions UI\"\n  git push\nfi\n"
-    - name: Resolve Anime Action Mode (V12.0 Unified)
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "bot@localhost"
+        git add factory_defaults.json
+        if ! git diff --cached --quiet; then
+          git commit -m "chore: update anime defaults from GitHub Actions UI"
+          git push
+        fi
+    - name: Resolve Anime Action Mode (V12.1 Unified)
+      id: mode_cfg
       if: env.SKIP_RUN != 'true'
-      run: "ACT=\"${{ github.event.inputs.action_mode || 'AUTO_FULL' }}\"\nif [[ \"$ACT\" == RENDER_EXISTING_ONLY* ]]; then\n  echo \"RUN_GEN_SCRIPT=false\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=true\" >> $GITHUB_ENV\n  EP_IN=\"${{ github.event.inputs.ep_number || 'LATEST' }}\"\n  echo \"NEXT_EP=${EP_IN}\" >> $GITHUB_ENV\n  echo \"ALL_DONE=false\" >> $GITHUB_ENV\n  echo \"\U0001F3AC [V12.0 Unified] โหมด RENDER_EXISTING_ONLY -> เรนเดอร์ตอน ${EP_IN} จากชีตทันที (ข้ามขั้นคิดบท)\"\nelif [[ \"$ACT\" == SCRIPT_ONLY* ]]; then\n  echo \"RUN_GEN_SCRIPT=true\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=false\" >> $GITHUB_ENV\n  echo \"✍️ [V12.0 Unified] โหมด SCRIPT_ONLY -> คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์\"\nelse\n  echo \"RUN_GEN_SCRIPT=true\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=true\" >> $GITHUB_ENV\n  echo \"\U0001F680 [V12.0 Unified] โหมด AUTO_FULL -> คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว\"\nfi\n"
-    - name: Generate Next Episode or One-Shot Clip via gemini-4-hydrogen
-      if: (${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'RENDER_ONLY' }}) && env.RUN_GEN_SCRIPT == 'true'
+      run: |
+        ACT="${{ github.event.inputs.action_mode || 'AUTO_FULL' }}"
+        if [[ "$ACT" == RENDER_EXISTING_ONLY* ]]; then
+          echo "RUN_GEN_SCRIPT=false" >> $GITHUB_ENV
+          echo "RUN_RENDER_VIDEO=true" >> $GITHUB_ENV
+          EP_IN="${{ github.event.inputs.ep_number || 'LATEST' }}"
+          echo "NEXT_EP=${EP_IN}" >> $GITHUB_ENV
+          echo "ALL_DONE=false" >> $GITHUB_ENV
+          echo "🎬 [V12.1 Unified] RENDER_EXISTING_ONLY -> เรนเดอร์ตอน ${EP_IN} จากชีตทันที"
+        elif [[ "$ACT" == SCRIPT_ONLY* ]]; then
+          echo "RUN_GEN_SCRIPT=true" >> $GITHUB_ENV
+          echo "RUN_RENDER_VIDEO=false" >> $GITHUB_ENV
+          echo "✍️ [V12.1 Unified] SCRIPT_ONLY -> คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์"
+        else
+          echo "RUN_GEN_SCRIPT=true" >> $GITHUB_ENV
+          echo "RUN_RENDER_VIDEO=true" >> $GITHUB_ENV
+          echo "🚀 [V12.1 Unified] AUTO_FULL -> คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว"
+        fi
+    - name: Generate Next Episode or One-Shot Clip (Helium-24H)
+      if: env.SKIP_RUN != 'true' && env.RUN_GEN_SCRIPT == 'true'
       env:
         GAS_URL: ${{ secrets.GAS_URL }}
         GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
@@ -136,15 +159,118 @@ jobs:
         DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
         KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
       run: python scripts/auto_gen_next_ep.py
-    - name: Trigger Render Factory (render_from_sheet.yml)
-      if: (${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'SCRIPT_ONLY' }}) && env.RUN_RENDER_VIDEO == 'true'
+    - name: Export Render Plan Outputs
+      id: export_out
+      if: env.SKIP_RUN != 'true'
+      run: |
+        EP_VAL="${NEXT_EP:-${IN_EP_NUM:-LATEST}}"
+        SHOULD_RENDER="false"
+        if [[ "${RUN_RENDER_VIDEO:-true}" == "true" && "${ALL_DONE:-false}" != "true" ]]; then
+          SHOULD_RENDER="true"
+        fi
+        {
+          echo "should_render=${SHOULD_RENDER}"
+          echo "ep_number=${EP_VAL}"
+          echo "aspect_ratio=${EFF_ASPECT_RATIO:-9:16}"
+          echo "voice_gender=${EFF_VOICE_GENDER:-MALE}"
+          echo "voice_tone=${EFF_VOICE_TONE:-GEMINI_ANIME_AUTO}"
+          echo "cinema_fx_bgm=${EFF_CINEMA_FX:-AUTO_FULL}"
+          echo "telegram_target=${EFF_TELEGRAM_TARGET:-AUTO}"
+        } >> $GITHUB_OUTPUT
+        echo "📦 Exported -> should_render=${SHOULD_RENDER} | ep_number=${EP_VAL} | ratio=${EFF_ASPECT_RATIO:-9:16}"
       env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         IN_EP_NUM: ${{ github.event.inputs.ep_number || '' }}
-      run: "python3 - << 'PYEOF'\nimport os, requests\nrepo = os.environ[\"GITHUB_REPOSITORY\"]\nep = os.environ[\"NEXT_EP\"]\napi_host = \".\".join([\"api\", \"github\", \"com\"])\nurl = \"https\" + \"://\" + api_host + f\"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches\"\npayload = {\n    \"ref\": \"main\",\n    \"inputs\": {\n        \"ep_number\": ep,\n        \"render_mode\": \"AUTO_CANVAS_OR_V23\",\n        \"aspect_ratio\": os.environ[\"EFF_ASPECT_RATIO\"],\n        \"voice_gender\": os.environ[\"EFF_VOICE_GENDER\"],\n        \"voice_tone\": os.environ[\"EFF_VOICE_TONE\"],\n        \"cinema_fx_bgm\": os.environ[\"EFF_CINEMA_FX\"],\n        \"telegram_target\": os.environ[\"EFF_TELEGRAM_TARGET\"],\n        \"show_subtitles\": \"true\",\n        \"fps\": \"30\",\n    }\n}\nr = requests.post(\n    url,\n    headers={\n        \"Accept\": \"application/vnd.github+json\",\n        \"Authorization\": f\"Bearer {os.environ['GH_TOKEN']}\",\n        \"X-GitHub-Api-Version\"\
-        : \"2022-11-28\",\n    },\n    json=payload,\n    timeout=30,\n)\nassert r.status_code in (200, 201, 204), f\"Dispatch failed ({r.status_code}): {r.text}\"\nprint(f\"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}\")\nPYEOF\n"
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
       KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+  render-episode:
+    name: 2. Render MP4 & Deliver (Telegram + Drive)
+    needs:
+    - plan-and-script
+    if: needs.plan-and-script.result == 'success' && needs.plan-and-script.outputs.should_render == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Cache Pip & Playwright (ซิงก์ความเร็วเดียวกับ Dharma Studio)
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/pip
+          ~/.cache/ms-playwright
+        key: asf-anime-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
+    - name: Install FFmpeg, Thai Fonts & Python Audio Tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg fonts-thai-tlwg
+        pip install requests pythainlp edge-tts gTTS
+    - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
+      env:
+        GAS_URL: ${{ secrets.GAS_URL }}
+        CINEMA_FX_BGM: ${{ needs.plan-and-script.outputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+        VOICE_TONE: ${{ needs.plan-and-script.outputs.voice_tone || 'GEMINI_ANIME_AUTO' }}
+        AUDIO_PODCAST_EQ: 'true'
+        CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+        USE_PAID_NANO_BANANA: ${{ github.event.inputs.use_paid_nano_banana || 'false' }}
+        IMAGE_ENGINE: ${{ github.event.inputs.use_paid_nano_banana == 'true' && 'HYBRID_NANO_BANANA' || 'FREE_FLUX_ONLY' }}
+        ENABLE_TRANSITION_SFX: ${{ github.event.inputs.enable_transition_sfx || 'false' }}
+        DISABLE_SINGLE_SHOT_TTS: ${{ github.event.inputs.use_single_shot_tts == 'false' && 'true' || 'false' }}
+        ENABLE_V92_MOTION_FX: ${{ github.event.inputs.enable_v92_motion_fx || 'true' }}
+        COMIC_ACTION_FX: ${{ github.event.inputs.comic_action_fx || 'false' }}
+        MAX_PAID_IMAGES_PER_RUN: '10'
+        NANO_BANANA_MODEL: gemini-3.1-flash-lite-image
+        EP_NUMBER: ${{ needs.plan-and-script.outputs.ep_number }}
+        ASPECT_RATIO: ${{ needs.plan-and-script.outputs.aspect_ratio }}
+        VOICE_GENDER: ${{ needs.plan-and-script.outputs.voice_gender }}
+        SHOW_SUBTITLES: ${{ (github.event.inputs.show_subtitles != 'false' && 'true' || 'false') }}
+        STYLE_BLUEPRINT: ${{ (github.event.inputs.style_blueprint || '') }}
+      run: python scripts/render_from_sheet.py
+    - name: Render Final MP4 via HyperFrames CLI
+      run: |
+        npx -y hyperframes render "episodes/${EP_DIR}" --fps "${{ '30' }}" --output "${EP_DIR}_final.mp4"
+        ls -lh "${EP_DIR}_final.mp4"
+    - name: Mix BGM & Transition SFX (Lyria AI + Ambient Fallback)
+      env:
+        GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        CINEMA_FX_BGM: ${{ needs.plan-and-script.outputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+      run: python scripts/mix_bgm_sfx.py
+    - name: Upload MP4 Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ env.EP_DIR }}-mp4
+        path: ${{ env.EP_DIR }}_final.mp4
+    - name: Send MP4 to Telegram (3-Group Auto Router)
+      env:
+        EP_NUMBER: ${{ needs.plan-and-script.outputs.ep_number || '' }}
+        ASPECT_RATIO: ${{ needs.plan-and-script.outputs.aspect_ratio || '9:16' }}
+        VOICE_TONE: ${{ needs.plan-and-script.outputs.voice_tone || '' }}
+        TELEGRAM_TARGET: ${{ needs.plan-and-script.outputs.telegram_target || 'AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)' }}
+        ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+        YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+        PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
+        PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
+      run: python scripts/send_to_telegram.py
+    - name: Upload Anime MP4 to Google Drive (06_อนิเมะ_AutoAnime)
+      if: success()
+      env:
+        DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+        STORY_MODE: AUTO_ANIME
+        DRIVE_SUBFOLDER: 06_อนิเมะ_AutoAnime
+      run: python scripts/upload_anime_drive.py
 env:
   GAS_URL: ${{ secrets.GAS_URL }}

@@ -412,8 +412,8 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
                 f'    <div class="sub-clip clip" id="sub_{i}" data-start="{st}" data-duration="{du}" data-track-index="1">'
                 f'<div class="sub-inner" id="subin_{i}"><div class="subtitle-box">{sub_html}</div></div></div>'
             )
-            gsap_lines.append(f'      tl.fromTo("#subin_{i}", {{ y: 22, autoAlpha: 0 }}, {{ y: 0, autoAlpha: 1, duration: 0.22, ease: "power2.out" }}, {st});')
-            gsap_lines.append(f'      tl.to("#subin_{i}", {{ autoAlpha: 0, duration: 0.12 }}, {max(st, round(st + du - 0.12, 2))});')
+            gsap_lines.append(f'      tl.fromTo("#subin_{i}", {{ y: 0, autoAlpha: 0 }}, {{ y: 0, autoAlpha: 1, duration: 0.08, ease: "none" }}, {st});')
+            gsap_lines.append(f'      tl.to("#subin_{i}", {{ autoAlpha: 0, duration: 0.08 }}, {max(st, round(st + du - 0.08, 2))});')
 
         audio_clips.append(
             f'    <audio id="audio_{i}" data-start="{st}" data-duration="{tm["audio_duration"]}" '
@@ -1103,6 +1103,8 @@ def _v294_try_gemini_tts(*args, **kwargs):
                     },
                     timeout=24,
                 )
+                if resp.status_code == 404:
+                    break
                 if resp.status_code != 200:
                     continue
                 cands = resp.json().get("candidates") or []

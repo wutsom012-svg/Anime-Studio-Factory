@@ -501,8 +501,8 @@ __FONT_FACES__
       bottom: 265px !important;
       top: auto !important;
       z-index: 40 !important;
-      padding-left: 26px !important;
-      padding-right: 26px !important;
+      padding-left: 40px !important;
+      padding-right: 108px !important;
     }
     /* แก้ฟอนต์ไทยแปลก: paint-order: stroke fill ทำให้เส้นขอบออกด้านนอก ไม่กินเนื้อสระ/วรรณยุกต์ */
     #sub-line,
