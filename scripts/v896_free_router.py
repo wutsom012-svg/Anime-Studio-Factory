@@ -46,27 +46,16 @@ def parallel_race_text(
         return indexed_pool[pos % len(indexed_pool)]
 
     now_th = datetime.now(timezone(timedelta(hours=7)))
-    is_morning = (5 <= now_th.hour < 18)
-
-    if is_morning:
-        p1, p2, p3 = _pick(0), _pick(1), _pick(2)
-        used_items = [p1, p2, p3]
-        race_plan = [
-            ("gemini-4-hydrogen", p1[0], p1[1], 1, 0.0),
-            ("gemini-4-helium", p2[0], p2[1], 2, 0.0),
-            ("gemini-2.5-flash", p3[0], p3[1], 3, flash_delay_sec),
-        ]
-        wait_cap = heavy_wait_sec
-        mode_lbl = "เช้า-บ่าย"
-    else:
-        p1, p2 = _pick(0), _pick(1)
-        used_items = [p1, p2]
-        race_plan = [
-            ("gemini-2.5-flash", p1[0], p1[1], 1, 0.0),
-            ("gemini-3.1-flash-lite", p2[0], p2[1], 2, flash_delay_sec),
-        ]
-        wait_cap = 12.0
-        mode_lbl = "เย็น-ดึก"
+    is_morning = True  # V12.0: ใช้สาย Helium-First ตลอด 24 ชม.
+    p1, p2, p3 = _pick(0), _pick(1), _pick(2)
+    used_items = [p1, p2, p3]
+    race_plan = [
+        ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
+        ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
+        ("gemini-2.5-flash", p3[0], p3[1], 3, flash_delay_sec),
+    ]
+    wait_cap = min(heavy_wait_sec, 18.0)
+    mode_lbl = "Helium-24H"
 
     plan_parts = []
     for m, ki, _, _, dl in race_plan:
@@ -170,7 +159,7 @@ def parallel_race_text(
                         break
                     if helium_ready_at is None:
                         helium_ready_at = elapsed
-                    if (elapsed - helium_ready_at) >= 2.5 or elapsed >= wait_cap:
+                    if (elapsed - helium_ready_at) >= 1.5 or elapsed >= wait_cap:
                         chosen = results[2]
                         break
                 if last_p in results:

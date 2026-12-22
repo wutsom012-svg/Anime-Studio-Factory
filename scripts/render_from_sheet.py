@@ -31,8 +31,8 @@ STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
 DEFAULT_BLUEPRINT = {
     "font_family": "Kanit",
     "sub_x_pct": 50,
-    "sub_y_pct": 84,
-    "sub_size": 56,
+    "sub_y_pct": 74,
+    "sub_size": 46,
     "stroke_width": 8.0,
     "sub_color": "#ffffff",
     "sub_stroke": "#09090b",
@@ -112,10 +112,7 @@ def parse_scenes(ep: dict) -> list:
         item = dict(s)
         item["scene_no"] = idx
         item["narration"] = dial
-        item["highlight"] = str(str() or "").strip()
-        if not str():
-            words = [w for w in dial.split(" ") if len(w) >= 3]
-            item["highlight"] = words[0] if words else dial[:16]
+        item["highlight"] = str(s.get("highlight") or "").strip()
         item["camera_motion"] = str(s.get("camera_motion") or s.get("cameraMotion") or ("zoom_in" if idx % 2 == 1 else "pan_right")).strip()
         item["image_prompt"] = str(s.get("image_prompt") or s.get("imagePrompt") or "").strip()
 
@@ -179,7 +176,8 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
     if total == 0:
         print("❌ ไม่พบบัญชี Cloudflare ใน CF_ACCOUNTS หรือ CF_ACCOUNT_ID/CF_API_TOKEN", flush=True)
     else:
-        for step in range(total):
+        max_cf_tries = min(2, total) if os.getenv('HF_TOKEN', '').strip() else total
+        for step in range(max_cf_tries):
             idx = (_CF_POOL_CURSOR + step) % total
             if idx in _CF_DEAD_ACCOUNTS:
                 continue
@@ -197,7 +195,7 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
 
             try:
                 print(f"🎨 เจนภาพ FLUX (steps=4) ด้วย Cloudflare บัญชี #{idx + 1}/{total}...", flush=True)
-                r = requests.post(url, headers=headers, json=payload, timeout=75)
+                r = requests.post(url, headers=headers, json=payload, timeout=35)
                 if r.status_code == 200:
                     ct = r.headers.get("content-type", "").lower()
                     if "image/" in ct:
@@ -341,7 +339,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     sub_x = max(10, min(90, float(bp.get("sub_x_pct", 50))))
     sub_y = max(5, min(95, float(bp.get("sub_y_pct", 84))))
     raw_size = int(bp.get("sub_size", 56))
-    sub_size = max(54, int(raw_size * 1.48)) if (is_portrait and raw_size < 54) else raw_size
+    sub_size = max(36, min(64, raw_size))
     stroke_w = max(6.0, min(16.0, float(bp.get("stroke_width", 8.0))))
     sub_color = bp.get("sub_color", "#ffffff")
     sub_stroke = bp.get("sub_stroke", "#09090b")
@@ -409,7 +407,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
         gsap_lines.append(f'      tl.to("#inner_{i}", {{ autoAlpha: 0, duration: 0.16 }}, {max(st, round(st + du - 0.16, 2))});')
 
         if SHOW_SUBTITLES:
-            sub_html = format_subtitle_html(sc.get("narration", ""), str(), bp)
+            sub_html = format_subtitle_html(sc.get("narration", ""), sc.get("highlight", ""), bp)
             sub_clips.append(
                 f'    <div class="sub-clip clip" id="sub_{i}" data-start="{st}" data-duration="{du}" data-track-index="1">'
                 f'<div class="sub-inner" id="subin_{i}"><div class="subtitle-box">{sub_html}</div></div></div>'
@@ -447,7 +445,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     .badge {{ background: rgba(10,15,28,0.85); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {26 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
     .timer {{ font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(10,15,28,0.85); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
     .sub-clip {{ position: absolute; inset: 0; pointer-events: none; z-index: 35; }}
-    .sub-inner {{ position: absolute; top: {sub_y}%; left: {sub_x}%; width: {940 if is_portrait else 1100}px; margin-left: {-470 if is_portrait else -550}px; margin-top: -60px; visibility: hidden; }}
+    .sub-inner {{ position: absolute; top: {sub_y}%; left: {140 if is_portrait else 90}px; right: {140 if is_portrait else 90}px; width: auto; margin-top: -54px; visibility: hidden; }}
     .subtitle-box {{ text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(2, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.95), 0 0 {max(3, round(stroke_w))}px {sub_stroke}; }}
     .hl {{ {hl_css} }}
   
@@ -478,50 +476,7 @@ mark {{
 
 
 
-/* [V29.0 PRESET SUBTITLE] */
-[data-v290-sub-box="1"] {{
-  position: absolute !important;
-  left: 0 !important;
-  right: 0 !important;
-  top: auto !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  height: auto !important;
-  margin: 0 !important;
-  transform: none !important;
-  box-sizing: border-box !important;
-  display: block !important;
-  text-align: center !important;
-  overflow: visible !important;
-  -webkit-line-clamp: unset !important;
-  font-family: 'Noto Sans Thai', 'Sarabun', 'IBM Plex Sans Thai', 'Prompt', sans-serif !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.015em !important;
-  word-break: keep-all !important;
-  overflow-wrap: break-word !important;
-  text-wrap: balance;
-  paint-order: stroke fill !important;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.95) !important;
-}}
-[data-v290-sub-box="1"] * {{
-  font-family: inherit !important;
-  font-weight: inherit !important;
-  font-size: inherit !important;
-  line-height: inherit !important;
-  -webkit-text-stroke: inherit !important;
-  text-shadow: inherit !important;
-  paint-order: stroke fill !important;
-  position: static !important;
-  left: auto !important;
-  right: auto !important;
-  top: auto !important;
-  bottom: auto !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
-  transform: none !important;
-  max-width: 100% !important;
-}}
-/* [END V29.0 PRESET SUBTITLE] */
+
 </style>
 </head>
 <body>
@@ -551,81 +506,7 @@ mark {{
       window.__timelines["{ep_id}"] = tl;
     </script>
   </div>
-<!-- [V29.0 PRESET LAYOUT JS] -->
-<script>
-(function() {{
-  var PRESETS = {{"9:16": {{"fontSize": 42, "minFontSize": 28, "bottom": "10%", "sidePadding": "7%", "lineHeight": "1.38", "stroke": "4px", "maxHeightRatio": 0.22}}, "16:9": {{"fontSize": 32, "minFontSize": 22, "bottom": "4.5%", "sidePadding": "10%", "lineHeight": "1.35", "stroke": "3px", "maxHeightRatio": 0.2}}}};
-  var busy = false;
 
-  function findOuterSubBoxes() {{
-    var sels = '[class*="subtitle"],[id*="subtitle"],[class*="caption"],[id*="caption"],[class*="sub-box"],[id*="sub-box"],[class*="sub-wrap"],[id*="sub-wrap"],[class*="karaoke"],[id*="karaoke"],[class*="narr"],[id*="narr"],.sub,.subs,#sub,#subs';
-    var all = Array.prototype.slice.call(document.querySelectorAll(sels));
-    var vh = window.innerHeight || 1080;
-    var valid = all.filter(function(el) {{
-      if (!el || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'SVG') return false;
-      var txt = (el.innerText || '').trim();
-      if (txt.length < 2) return false;
-      var cs = window.getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-      var r = el.getBoundingClientRect();
-      // ข้ามกล่องคลุมทั้งหน้าจอ (stage/scene wrapper)
-      if (r.height > vh * 0.65 && r.top < vh * 0.25) return false;
-      return true;
-    }});
-    // เลือกเฉพาะกล่องซับชั้นนอกสุด (ไม่เอา span/div ลูกข้างใน)
-    return valid.filter(function(el) {{
-      return !valid.some(function(other) {{ return other !== el && other.contains(el); }});
-    }});
-  }}
-
-  function applyPresetLayout() {{
-    if (busy) return;
-    busy = true;
-    try {{
-      var boxes = findOuterSubBoxes();
-      boxes.forEach(function(box) {{
-        var parent = box.offsetParent || document.documentElement;
-        var vw = (parent && parent.clientWidth > 100) ? parent.clientWidth : (window.innerWidth || 1080);
-        var vh = (parent && parent.clientHeight > 100) ? parent.clientHeight : (window.innerHeight || 1920);
-        var mode = (vw >= vh) ? '16:9' : '9:16';
-        var cfg = PRESETS[mode];
-        var txt = (box.innerText || '').trim();
-        var sig = mode + '|' + vw + 'x' + vh + '|' + txt;
-
-        if (box.getAttribute('data-v290-sig') === sig) return;
-
-        box.setAttribute('data-v290-sub-box', '1');
-        box.style.setProperty('bottom', cfg.bottom, 'important');
-        box.style.setProperty('padding', '0 ' + cfg.sidePadding, 'important');
-        box.style.setProperty('line-height', cfg.lineHeight, 'important');
-        box.style.setProperty('-webkit-text-stroke', cfg.stroke + ' rgba(0, 0, 0, 0.88)', 'important');
-
-        var fs = cfg.fontSize;
-        box.style.setProperty('font-size', fs + 'px', 'important');
-
-        // ย่อขนาดเฉพาะซีนที่ยาวเกินเพดานความสูงของ Preset นั้น
-        var maxH = vh * cfg.maxHeightRatio;
-        var guard = 0;
-        while (box.getBoundingClientRect().height > maxH && fs > cfg.minFontSize && guard < 16) {{
-          fs = Math.max(cfg.minFontSize, fs - 2);
-          box.style.setProperty('font-size', fs + 'px', 'important');
-          guard++;
-        }}
-
-        box.setAttribute('data-v290-sig', sig);
-      }});
-    }} finally {{
-      busy = false;
-    }}
-  }}
-
-  window.addEventListener('load', applyPresetLayout);
-  window.addEventListener('resize', applyPresetLayout);
-  new MutationObserver(applyPresetLayout).observe(document.documentElement, {{ childList: true, subtree: true, characterData: true }});
-  setInterval(applyPresetLayout, 180);
-}})();
-</script>
-<!-- [END V29.0 PRESET LAYOUT JS] -->
 </body>
 </html>
 """
@@ -1204,7 +1085,7 @@ def _v294_try_gemini_tts(*args, **kwargs):
     keys = list(dict.fromkeys(keys))
     _rnd.shuffle(keys)
 
-    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-3.8-flash-lite-tts"]
+    tts_models = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]
     api_base = "https://generativelanguage.googleapis.com/v1beta/models"
 
     for mdl in tts_models:

@@ -118,7 +118,8 @@ def main():
         if len(options) >= 95:
             break
 
-    yml_path = Path(".github/workflows/1_rig_builder.yml")
+    yml_path = Path(".github/workflows_archive/1_rig_builder.yml")
+    yml_path.parent.mkdir(parents=True, exist_ok=True)
     yml_path.write_text(build_rig_workflow_yaml(options), encoding="utf-8")
     print(f"✅ Updated {yml_path} with {len(options) - 1} characters from Google Sheets!")
 

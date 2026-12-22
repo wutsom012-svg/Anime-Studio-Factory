@@ -454,7 +454,7 @@ __FONT_FACES__
     .gc-txt { font-size: 20px; line-height: 1.38; font-weight: 400; color: #26221e; }
     .gc-ref { margin-top: 10px; font-size: 14px; color: #806c54; }
     #sub-layer {
-      position: absolute; left: 42px; right: 116px; bottom: 296px; min-height: 120px;
+      position: absolute; left: 42px; right: 116px; bottom: 320px; min-height: 120px;
       display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
       text-align: center; z-index: 25; pointer-events: none;
     }
@@ -483,7 +483,7 @@ __FONT_FACES__
     }
     /* ยกตัวละครขึ้นเหนือซับไตเติล (bottom: 350px -> รองเท้าสูงกว่ากล่องซับชัดเจน!) */
     body.walk-mode #walk-stage {
-      bottom: 350px !important;
+      bottom: 430px !important;
       z-index: 20 !important;
     }
     body.walk-mode .walk-actor {
@@ -498,7 +498,7 @@ __FONT_FACES__
     body.walk-mode #subtitle-wrap,
     body.walk-mode .sub-box,
     body.walk-mode .subtitle-box {
-      bottom: 145px !important;
+      bottom: 265px !important;
       top: auto !important;
       z-index: 40 !important;
       padding-left: 26px !important;
@@ -518,14 +518,14 @@ __FONT_FACES__
       letter-spacing: 0.015em !important;
       color: #ffffff !important;
       paint-order: stroke fill !important;
-      -webkit-text-stroke: 4.5px rgba(14, 18, 28, 0.92) !important;
-      text-shadow: 0 4px 14px rgba(0, 0, 0, 0.72) !important;
-      background: rgba(12, 16, 24, 0.56) !important;
-      backdrop-filter: blur(8px) !important;
-      -webkit-backdrop-filter: blur(8px) !important;
-      padding: 12px 22px !important;
-      border-radius: 18px !important;
-      border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      -webkit-text-stroke: 5.5px rgba(8, 10, 16, 0.96) !important;
+      text-shadow: 0 3px 12px rgba(0, 0, 0, 0.96), 0 6px 24px rgba(0, 0, 0, 0.88) !important;
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      padding: 4px 10px !important;
+      border-radius: 0 !important;
+      border: none !important;
       display: inline-block !important;
       max-width: 92% !important;
     }
@@ -995,8 +995,8 @@ __FONT_FACES__
         const fadeIn = Math.min(0.22, sd * 0.25);
         const fadeOut = Math.min(0.18, sd * 0.22);
 
-        tl.fromTo(block, { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: fadeIn, ease: "power2.out" }, st);
-        tl.to(block, { y: -6, autoAlpha: 0, duration: fadeOut, ease: "power2.in" }, Math.max(st + fadeIn, et - fadeOut));
+        tl.fromTo(block, { y: 0, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: Math.min(0.08, fadeIn), ease: "none" }, st);
+        tl.to(block, { y: 0, autoAlpha: 0, duration: Math.min(0.08, fadeOut), ease: "none" }, Math.max(st + 0.08, et - Math.min(0.08, fadeOut)));
       });
     });
 

@@ -28,7 +28,7 @@ import requests
 
 GAS_URL = os.getenv("GAS_URL", "").strip()
 RAW_KEYS = os.getenv("GEMINI_API_KEYS", "").strip()
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-4-helium").strip()
 EP_OVERRIDE = os.getenv("EP_OVERRIDE", "").strip()
 CUSTOM_CONTENT = os.getenv("CUSTOM_CONTENT", "").strip()
 TARGET_DURATION = os.getenv("TARGET_DURATION", "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)").strip()
@@ -202,7 +202,7 @@ def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None
     return None
 
 
-def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
+def _load_anime_vendor_prompt_pack(max_chars: int = 2800) -> str:
     try:
         import sys as _sys
         from pathlib import Path as _Path
@@ -211,7 +211,7 @@ def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
             _sys.path.insert(0, _sd)
         from vendor_craft_loader import load_3stage_vendor_packs, load_serial_continuity_vendor_pack
         s1, s2, _ = load_3stage_vendor_packs("ANIME_RECAP")
-        cont = load_serial_continuity_vendor_pack(max_chars=4200)
+        cont = load_serial_continuity_vendor_pack(max_chars=1200)
         combined = (cont + "\n\n" + s1 + "\n\n" + s2).strip()
         return combined[:max_chars]
     except Exception as e:
@@ -222,22 +222,15 @@ def _load_anime_vendor_prompt_pack(max_chars: int = 13500) -> str:
 def _get_time_aware_models(primary_heavy: str = "gemini-4-helium", for_judge: bool = False) -> list:
     from datetime import datetime, timezone, timedelta
     now_th = datetime.now(timezone(timedelta(hours=7)))
-    hour_th = now_th.hour
-    # ใช้ผลยิงจริงคีย์ฟรี: 4-helium / 3.8-flash / 2.5-flash (0.6s) / 3.1-flash-lite (0.4s)
-    # ตัด gemini-3.1-flash-lite (404) และ 4-neon/4-carbon (429 Paid-only) ออกถาวร
     heavy_in = str(primary_heavy or "gemini-4-helium").strip()
     if heavy_in in ("gemini-4-argon", "gemini-4-neon", "gemini-4-carbon", "gemini-2.5-pro", "gemini-3.1-flash-lite"):
         heavy_in = "gemini-4-helium"
-    is_morning_offpeak = (5 <= hour_th < 18)
     tag = "Judge" if for_judge else "Pass 1"
-    if is_morning_offpeak:
-        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite", heavy_in]))
-        if for_judge:
-            order = list(dict.fromkeys(["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"]))
-        print(f"🌅 [V8.9.4 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเช้า-บ่าย) -> คิวโมเดล: {' -> '.join(order)}", flush=True)
+    if for_judge:
+        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"]))
     else:
-        order = list(dict.fromkeys(["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]))
-        print(f"🌙 [V8.9.4 Time-Aware {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. (ช่วงเย็น-ดึก) -> คิวสายไว 200 OK: {' -> '.join(order)}", flush=True)
+        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite", heavy_in]))
+    print(f"⚡ [V12.0 Helium-24H {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. -> คิวโมเดล: {' -> '.join(order)}", flush=True)
     return order
 
 # === [V8.9.6 PARALLEL_RACE START] ===
@@ -262,45 +255,27 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
         return indexed_pool[pos % len(indexed_pool)]
 
     now_th = _dt.now(_tz(_td(hours=7)))
-    is_morning = (5 <= now_th.hour < 18)
+    is_morning = True  # V12.0: Helium-First 24 ชม.
     tag = "Pass 2 Judge" if for_judge else "Pass 1 Storyboard"
-
-    if is_morning:
-        if for_judge:
-            p1, p2 = _pick(0), _pick(1)
-            used_items = [p1, p2]
-            race_plan = [
-                ("gemini-4-hydrogen", p1[0], p1[1], 1, 0.0),
-                ("gemini-2.5-flash", p2[0], p2[1], 2, min(2.5, _V896_FLASH_DELAY_SEC)),
-            ]
-            wait_cap = min(18.0, _V896_HEAVY_WAIT_SEC)
-        else:
-            p1, p2, p3 = _pick(0), _pick(1), _pick(2)
-            used_items = [p1, p2, p3]
-            race_plan = [
-                ("gemini-4-hydrogen", p1[0], p1[1], 1, 0.0),
-                ("gemini-4-helium", p2[0], p2[1], 2, 0.0),
-                ("gemini-2.5-flash", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
-            ]
-            wait_cap = _V896_HEAVY_WAIT_SEC
-        plan_parts = []
-        for m, ki, _, _, dl in race_plan:
-            sfx = f" +{dl:.0f}s" if dl > 0 else ""
-            plan_parts.append(f"{m}(K#{ki}{sfx})")
-        print(f"🏎️ [V8.9.6 Parallel Race {tag}] {now_th.strftime('%H:%M')} น. (เช้า-บ่าย) -> {' | '.join(plan_parts)} [รอลุ้นรุ่น 4 สูงสุด {wait_cap:.0f}s]", flush=True)
-    else:
+    if for_judge:
         p1, p2 = _pick(0), _pick(1)
         used_items = [p1, p2]
         race_plan = [
-            ("gemini-2.5-flash", p1[0], p1[1], 1, 0.0),
-            ("gemini-3.1-flash-lite", p2[0], p2[1], 2, _V896_FLASH_DELAY_SEC),
+            ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
+            ("gemini-3.8-flash", p2[0], p2[1], 2, min(2.0, _V896_FLASH_DELAY_SEC)),
         ]
-        wait_cap = 12.0
-        plan_parts = []
-        for m, ki, _, _, dl in race_plan:
-            sfx = f" +{dl:.0f}s" if dl > 0 else ""
-            plan_parts.append(f"{m}(K#{ki}{sfx})")
-        print(f"🌙 [V8.9.6 Parallel Race {tag}] {now_th.strftime('%H:%M')} น. (เย็น-ดึก) -> {' | '.join(plan_parts)}", flush=True)
+        wait_cap = 16.0
+    else:
+        p1, p2, p3 = _pick(0), _pick(1), _pick(2)
+        used_items = [p1, p2, p3]
+        race_plan = [
+            ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
+            ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
+            ("gemini-2.5-flash", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
+        ]
+        wait_cap = 18.0
+    plan_parts = [f"{m}(K#{ki}{f' +{dl:.0f}s' if dl > 0 else ''})" for m, ki, _, _, dl in race_plan]
+    print(f"🏎️ [V12.0 Parallel Race {tag}] {now_th.strftime('%H:%M')} น. (Helium-24H) -> {' | '.join(plan_parts)} [รอลุ้นสูงสุด {wait_cap:.0f}s]", flush=True)
 
     # เรียงคีย์ที่ยังไม่ได้ใช้ (อีก 5-6 คีย์) ขึ้นหน้าสุดเผื่อ fallback หรือ Pass ถัดไป
     used_set = {k for _, k in used_items}
@@ -619,10 +594,7 @@ def main():
 
         prev_ep_context = _build_prev_episode_context(episodes, recaps, target_num)
         print(f"🔗 Previous Episode Context: {len(prev_ep_context)} chars", flush=True)
-        chars_txt = "\n".join(
-            f"- {c.get('name', '')} ({c.get('gender', '-')}, {c.get('role', '-')}): {c.get('traits', '-')}"
-            for c in chars[:20]
-        )
+        chars_txt = _format_relevant_characters(chars, str(chosen_recap.get("summary") or ""), prev_ep_context, max_chars=20)
 
         prompt = f"""# ROLE: Elite Anime/Manhwa Recap Director (Viral Shorts/Reels Storytelling)
 ภารกิจ: แปลงเรื่องย่อด้านล่างเป็นสตอรี่บอร์ดวิดีโอสปอยล์อนิเมะจำนวน **{scene_range}** สำหรับ {ep_label}

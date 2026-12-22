@@ -1,31 +1,40 @@
-name: 🌸 Auto Anime Factory V2.0 (Script / Render / Full Auto)
-on:
+name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร์ MP4 ครบจบในไฟล์เดียว)'
+'on':
   schedule:
   - cron: 0 1,7,13,19 * * *
   workflow_dispatch:
     inputs:
+      action_mode:
+        description: 0. โหมดการทำงาน (รวบสร้างบท + เรนเดอร์ตอนเดิมจบในไฟล์เดียว!)
+        type: choice
+        required: false
+        default: AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
+        options:
+        - AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
+        - RENDER_EXISTING_ONLY (เรนเดอร์ตอนที่มีบทในชีตแล้ว แทน render_from_sheet)
+        - SCRIPT_ONLY (คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์)
       use_paid_nano_banana:
-        description: '🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)'
+        description: 🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)
         required: false
         default: false
         type: boolean
       enable_transition_sfx:
-        description: '🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)'
+        description: 🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)
         required: false
         default: false
         type: boolean
       use_single_shot_tts:
-        description: '🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)'
+        description: 🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)
         required: false
         default: true
         type: boolean
       enable_v92_motion_fx:
-        description: '⚡ เปิด V9.2 Beat Sync + กล้องดิสนีย์ + ซับคาราโอเกะเด้งตามคำ'
+        description: ⚡ เปิด V9.2 Beat Sync + กล้องดิสนีย์ + ซับคาราโอเกะเด้งตามคำ
         required: false
         default: true
         type: boolean
       comic_action_fx:
-        description: '💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)'
+        description: 💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)
         required: false
         default: false
         type: boolean
@@ -59,6 +68,16 @@ on:
         required: false
         type: string
         default: ''
+      show_subtitles:
+        description: แสดงซับไตเติ้ลบนวิดีโอ (TikTok Safe-Zone)
+        type: boolean
+        required: false
+        default: true
+      style_blueprint:
+        description: JSON ปรับตำแหน่ง/ขนาดซับเอง (เว้นว่าง = ใช้ค่า TikTok Safe-Zone อัตโนมัติ)
+        type: string
+        required: false
+        default: ''
 permissions:
   actions: write
   contents: write
@@ -75,9 +94,11 @@ jobs:
     - name: Cache Pip & Playwright (ซิงก์ความเร็วเดียวกับ Dharma Studio)
       uses: actions/cache@v4
       with:
-        path: |
-          ~/.cache/pip
+        path: '~/.cache/pip
+
           ~/.cache/ms-playwright
+
+          '
         key: asf-anime-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
     - name: Install Dependencies
       run: pip install requests
@@ -94,10 +115,12 @@ jobs:
       run: python scripts/resolve_defaults.py
     - name: Commit Updated Defaults to Repo
       if: env.SHOULD_SAVE_DEFAULTS == 'true'
-      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\nif ! git diff\
-        \ --cached --quiet; then\n  git commit -m \"chore: update anime defaults from GitHub Actions UI\"\n  git push\nfi\n"
+      run: "git config user.name \"github-actions[bot]\"\ngit config user.email \"bot@localhost\"\ngit add factory_defaults.json\nif ! git diff --cached --quiet; then\n  git commit -m \"chore: update anime defaults from GitHub Actions UI\"\n  git push\nfi\n"
+    - name: Resolve Anime Action Mode (V12.0 Unified)
+      if: env.SKIP_RUN != 'true'
+      run: "ACT=\"${{ github.event.inputs.action_mode || 'AUTO_FULL' }}\"\nif [[ \"$ACT\" == RENDER_EXISTING_ONLY* ]]; then\n  echo \"RUN_GEN_SCRIPT=false\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=true\" >> $GITHUB_ENV\n  EP_IN=\"${{ github.event.inputs.ep_number || 'LATEST' }}\"\n  echo \"NEXT_EP=${EP_IN}\" >> $GITHUB_ENV\n  echo \"ALL_DONE=false\" >> $GITHUB_ENV\n  echo \"\U0001F3AC [V12.0 Unified] โหมด RENDER_EXISTING_ONLY -> เรนเดอร์ตอน ${EP_IN} จากชีตทันที (ข้ามขั้นคิดบท)\"\nelif [[ \"$ACT\" == SCRIPT_ONLY* ]]; then\n  echo \"RUN_GEN_SCRIPT=true\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=false\" >> $GITHUB_ENV\n  echo \"✍️ [V12.0 Unified] โหมด SCRIPT_ONLY -> คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์\"\nelse\n  echo \"RUN_GEN_SCRIPT=true\" >> $GITHUB_ENV\n  echo \"RUN_RENDER_VIDEO=true\" >> $GITHUB_ENV\n  echo \"\U0001F680 [V12.0 Unified] โหมด AUTO_FULL -> คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว\"\nfi\n"
     - name: Generate Next Episode or One-Shot Clip via gemini-4-hydrogen
-      if: ${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'RENDER_ONLY' }}
+      if: (${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'RENDER_ONLY' }}) && env.RUN_GEN_SCRIPT == 'true'
       env:
         GAS_URL: ${{ secrets.GAS_URL }}
         GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
@@ -114,20 +137,12 @@ jobs:
         KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
       run: python scripts/auto_gen_next_ep.py
     - name: Trigger Render Factory (render_from_sheet.yml)
-      if: ${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'SCRIPT_ONLY' }}
+      if: (${{ (github.event.inputs.run_mode || 'FULL_AUTO') != 'SCRIPT_ONLY' }}) && env.RUN_RENDER_VIDEO == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         IN_EP_NUM: ${{ github.event.inputs.ep_number || '' }}
-      run: "python3 - << 'PYEOF'\nimport os, requests\nrepo = os.environ[\"GITHUB_REPOSITORY\"]\nep = os.environ[\"NEXT_EP\"]\napi_host = \".\"\
-        .join([\"api\", \"github\", \"com\"])\nurl = \"https\" + \"://\" + api_host + f\"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches\"\
-        \npayload = {\n    \"ref\": \"main\",\n    \"inputs\": {\n        \"ep_number\": ep,\n        \"render_mode\": \"AUTO_CANVAS_OR_V23\"\
-        ,\n        \"aspect_ratio\": os.environ[\"EFF_ASPECT_RATIO\"],\n        \"voice_gender\": os.environ[\"EFF_VOICE_GENDER\"],\n        \"\
-        voice_tone\": os.environ[\"EFF_VOICE_TONE\"],\n        \"cinema_fx_bgm\": os.environ[\"EFF_CINEMA_FX\"],\n        \"telegram_target\"\
-        : os.environ[\"EFF_TELEGRAM_TARGET\"],\n        \"show_subtitles\": \"true\",\n        \"fps\": \"30\",\n    }\n}\nr = requests.post(\n\
-        \    url,\n    headers={\n        \"Accept\": \"application/vnd.github+json\",\n        \"Authorization\": f\"Bearer {os.environ['GH_TOKEN']}\"\
-        ,\n        \"X-GitHub-Api-Version\": \"2022-11-28\",\n    },\n    json=payload,\n    timeout=30,\n)\nassert r.status_code in (200, 201,\
-        \ 204), f\"Dispatch failed ({r.status_code}): {r.text}\"\nprint(f\"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}\"\
-        )\nPYEOF\n"
+      run: "python3 - << 'PYEOF'\nimport os, requests\nrepo = os.environ[\"GITHUB_REPOSITORY\"]\nep = os.environ[\"NEXT_EP\"]\napi_host = \".\".join([\"api\", \"github\", \"com\"])\nurl = \"https\" + \"://\" + api_host + f\"/repos/{repo}/actions/workflows/render_from_sheet.yml/dispatches\"\npayload = {\n    \"ref\": \"main\",\n    \"inputs\": {\n        \"ep_number\": ep,\n        \"render_mode\": \"AUTO_CANVAS_OR_V23\",\n        \"aspect_ratio\": os.environ[\"EFF_ASPECT_RATIO\"],\n        \"voice_gender\": os.environ[\"EFF_VOICE_GENDER\"],\n        \"voice_tone\": os.environ[\"EFF_VOICE_TONE\"],\n        \"cinema_fx_bgm\": os.environ[\"EFF_CINEMA_FX\"],\n        \"telegram_target\": os.environ[\"EFF_TELEGRAM_TARGET\"],\n        \"show_subtitles\": \"true\",\n        \"fps\": \"30\",\n    }\n}\nr = requests.post(\n    url,\n    headers={\n        \"Accept\": \"application/vnd.github+json\",\n        \"Authorization\": f\"Bearer {os.environ['GH_TOKEN']}\",\n        \"X-GitHub-Api-Version\"\
+        : \"2022-11-28\",\n    },\n    json=payload,\n    timeout=30,\n)\nassert r.status_code in (200, 201, 204), f\"Dispatch failed ({r.status_code}): {r.text}\"\nprint(f\"✅ Dispatched {ep} -> Telegram: {os.environ['EFF_TELEGRAM_TARGET']}\")\nPYEOF\n"
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
       KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}

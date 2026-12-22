@@ -64,7 +64,7 @@ def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
     if not keys:
         raise RuntimeError("ไม่พบ GEMINI_API_KEYS / GEMINI_API_KEY สำหรับคิดบท")
 
-    models = ("gemini-2.5-flash", "gemini-3.1-flash-lite")
+    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
     last_err = ""
     for mdl in models:
         for k_idx, key in enumerate(keys[:5], start=1):
@@ -78,6 +78,8 @@ def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
                     },
                     timeout=55,
                 )
+                if r.status_code == 404:
+                    break
                 if r.status_code != 200:
                     last_err = f"{mdl} HTTP {r.status_code}"
                     continue

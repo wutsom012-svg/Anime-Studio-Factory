@@ -729,7 +729,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
     FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
-    free_models = [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-3.1-flash-lite", 45)]
+    free_models = [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-2.5-flash", 45), ("gemini-3.1-flash-lite", 40)]
     paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]
 
     t_start = time.time()
@@ -1263,7 +1263,8 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
         return None
     n = len(CF_POOL)
     cur_prompt = prompt
-    for attempt in range(n + 1):
+    max_cf_tries = min(2, n) if HF_TOKEN else (n + 1)
+    for attempt in range(max_cf_tries):
         with _CF_POOL_LOCK:
             idx = (_CF_ROTATE_IDX + attempt) % n
             if idx in _CF_DEAD_SET:
@@ -1275,7 +1276,7 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
                 url,
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 json={"prompt": cur_prompt, "steps": 4},
-                timeout=55,
+                timeout=35,
             )
             if r.status_code == 200:
                 ctype = r.headers.get("content-type", "")
@@ -2340,7 +2341,12 @@ def _v72_enrich_seed_with_grounding(seed_idea: str, ep_query: str = "") -> tuple
     return "\n".join(parts), meta
 
 def _v73_apply_voice_and_style_overrides(script_data: dict) -> dict:
+    global VISUAL_STYLE
     cfg = _v73_get_control_cfg()
+    vs_ov = str(cfg.get("visual_style") or "").strip()
+    if vs_ov and vs_ov.upper() not in ("DEFAULT", "AUTO", "NONE") and vs_ov in STYLE_PROMPT_SUFFIX:
+        VISUAL_STYLE = vs_ov
+        print(f"🎨 [V12.0 Style Override] ใช้สไตล์ภาพจากชีต: {VISUAL_STYLE}", flush=True)
     v_ov = str(cfg.get("voice_override") or "AUTO").strip()
     if v_ov and v_ov.upper() != "AUTO":
         for sc in (script_data.get("scenes") or []):
@@ -2523,6 +2529,11 @@ def _v80_enrich_seed_from_prompt_and_sheet(seed_idea: str) -> str:
     cp = str(os.environ.get("CUSTOM_PROMPT", "") or "").strip()
     if cp:
         extras.append(f"=== คำสั่ง/พร้อมท์เฉพาะจากผู้ใช้ (CUSTOM PROMPT — บังคับยึดเป็นแกนหลัก) ===\n{cp}")
+    _ctrl_cfg = _v73_get_control_cfg()
+    _sheet_xp = str(_ctrl_cfg.get("custom_extra_prompt") or "").strip()
+    if _sheet_xp and _sheet_xp not in cp:
+        extras.append(f"=== คำสั่งเสริมจากแท็บตั้งค่าการผลิตในชีต ===\n{_sheet_xp}")
+        print(f"🎛️ [V12.0 Sheet Extra Prompt] แนบพร้อมท์เสริมจากชีต ({len(_sheet_xp)} chars) เรียบร้อย!", flush=True)
     src_mode = str(os.environ.get("SCRIPT_SOURCE", "") or "").upper()
     ep_q = str(os.environ.get("EP_QUERY", "") or "").strip()
     gas_url = str(os.environ.get("DHARMA_GAS_URL", "") or "").strip()
@@ -2938,7 +2949,7 @@ def _call_llm_raw_text(prompt: str) -> str:
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-2.5-flash", 50), ("gemini-flash-latest", 50), ("gemini-3.1-flash-lite", 45)]:
+            for mdl, req_timeout in [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-2.5-flash", 45), ("gemini-3.1-flash-lite", 40)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
@@ -2998,6 +3009,9 @@ def _call_llm_raw_text(prompt: str) -> str:
 
 def _v85_filmagent_judge_polish(script_data: dict, story_mode_key: str, style_lock: str, shots_n: int) -> dict:
     if not isinstance(script_data, dict) or not (script_data.get("scenes") or []):
+        return script_data
+    if str(os.environ.get("ENABLE_PASS3_JUDGE", "false")).strip().lower() not in ("1", "true", "yes"):
+        print("⚡ [V12.0 2-Pass Fast Mode] ใช้ร่าง Pass 2 จาก Helium ตรงๆ (ข้าม Pass 3 ประหยัดโควตา 33%)", flush=True)
         return script_data
     # ถ้าเป็นบทสำเร็จรูปจาก V7.7 Fast-Track (ผู้ใช้ตรวจเองแล้ว) ข้าม Pass 3 เพื่อรักษาโควตา 0 Token
     if _v77_load_prebuilt_script_json(os.environ.get("EP_QUERY", "")):
@@ -3399,16 +3413,12 @@ def call_llm_for_script(*args, **kwargs):
         _pr = next((_am[k] for k in _am if any(w in k.lower() for w in ("prompt", "text", "msg", "user"))), "")
         _sys_i = next((_am[k] for k in _am if "system" in k.lower()), "")
         _temp = next((_am[k] for k in _am if "temp" in k.lower()), 0.7)
-        _exp_j = False or any(("json" in k.lower() and bool(_am[k])) for k in _am)
         if isinstance(_pr, str) and len(_pr.strip()) >= 20:
-            _raw, _ = _v897_parallel_race(_pr, expect_json=_exp_j, temperature=float(_temp or 0.7), system_instruction=str(_sys_i or ""), tag="Dharma")
+            _raw, _ = _v897_parallel_race(_pr, expect_json=True, temperature=float(_temp or 0.7), system_instruction=str(_sys_i or ""), tag="Dharma")
             if _raw:
-                if False:
-                    _fb, _lb = _raw.find("{"), _raw.rfind("}")
-                    if _fb != -1 and _lb > _fb:
-                        return _json.loads(_raw[_fb : _lb + 1])
-                else:
-                    return _raw
+                _parsed = _v92g_ensure_script_dict(_raw)
+                if isinstance(_parsed, dict) and isinstance(_parsed.get("scenes"), list) and _parsed["scenes"]:
+                    return _enforce_visual_style_prompts(_parsed)
     except Exception as _le:
         print(f"⚠️ [V8.9.7 Dharma LLM fallback] {str(_le)[:90]}", flush=True)
     return _v897_orig_call_llm_for_script(*args, **kwargs)
@@ -3640,7 +3650,8 @@ def generate_hybrid_scene_image(*args, **kwargs):
                 _cat = _cat or _v.get("shot_category", "")
                 _nar = _nar or _v.get("narration", "") or _v.get("text", "")
         if _pr and _ap and _v90_try_nb(str(_pr), _ap, studio="dharma", narration=str(_nar or ""), shot_category=str(_cat or ""), aspect_ratio=str(_ar or "9:16")):
-            return True
+            if _Path(str(_ap)).exists():
+                return fit_cover_9_16(Image.open(str(_ap)))
     except Exception as _nbe:
         print(f"⚠️ [V9.0 Nano Banana hook fallback -> FLUX] {str(_nbe)[:90]}", flush=True)
     return _v90_orig_img_generate_hybrid_scene_image(*args, **kwargs)
