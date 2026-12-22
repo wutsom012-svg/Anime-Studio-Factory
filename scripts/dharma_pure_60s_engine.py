@@ -49,7 +49,7 @@ EPIC_CINEMA_DHARMA_STYLE = (
     "deep twilight teal-indigo sky contrasting with luminous amber gold glow, volumetric mist rays and floating golden dust motes, "
     "anamorphic cinema lens shallow depth of field, rich moody film color grading, authentic ancient Indian and Thai teakwood sandstone temple aesthetic, "
     "NOT 2D anime, NOT cartoon, NOT flat vector, NOT bland stock photo, "
-    "strictly NO Chinese curved roofs, NO Chinese lattice doors, NO red Chinese lanterns, NO multiple moons (only ONE single moon if moon appears), NO open books with unreadable text, "
+    "strictly NO Chinese curved roofs, NO Chinese lattice doors, NO red Chinese lanterns, NO multiple moons (only ONE single moon if moon appears), NO open books, NO pages with text, NO bearded man, NO Chinese sage, NO upturned Chinese pagoda eaves, "
     "NO text, NO watermark, vertical 9:16"
 )
 
@@ -407,7 +407,7 @@ def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
     return safe
 
 
-def _split_thai_phrases_readable(text: str, max_chars: int = 36) -> List[str]:
+def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
     clean = re.sub(r"\s+", " ", _strip_production_tags(text)).strip()
     if not clean:
         return []
@@ -427,7 +427,7 @@ def _split_thai_phrases_readable(text: str, max_chars: int = 36) -> List[str]:
                 buf = cand
         if buf.strip():
             chunks.append(buf.strip())
-        if len(chunks) >= 2 and len(chunks[-1]) < 10 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 6:
+        if len(chunks) >= 2 and len(chunks[-1]) < 7 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 3:
             chunks[-2] = f"{chunks[-2]} {chunks[-1]}".strip()
             chunks.pop()
         return chunks
@@ -456,13 +456,13 @@ def _split_thai_phrases_readable(text: str, max_chars: int = 36) -> List[str]:
         tok_groups.append(cur)
 
     chunks = [re.sub(r"\s+", " ", "".join(g)).strip() for g in tok_groups if "".join(g).strip()]
-    if len(chunks) >= 2 and len(chunks[-1]) < 10 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 6:
+    if len(chunks) >= 2 and len(chunks[-1]) < 7 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 3:
         chunks[-2] = f"{chunks[-2]} {chunks[-1]}".strip()
         chunks.pop()
     return chunks
 
 
-def _rechunk_long_sub_cues(raw_cues: List[Dict[str, Any]], max_chars: int = 36) -> List[Dict[str, Any]]:
+def _rechunk_long_sub_cues(raw_cues: List[Dict[str, Any]], max_chars: int = 24) -> List[Dict[str, Any]]:
     merged: List[Dict[str, Any]] = []
     for c in raw_cues:
         tx = re.sub(r"\s+", " ", str(c.get("text") or "")).strip()
@@ -472,7 +472,7 @@ def _rechunk_long_sub_cues(raw_cues: List[Dict[str, Any]], max_chars: int = 36) 
             continue
         if (
             merged
-            and (len(tx) <= 12 or len(merged[-1]["text"]) <= 12)
+            and (len(tx) <= 8 or len(merged[-1]["text"]) <= 8)
             and (len(merged[-1]["text"]) + len(tx) + 1 <= max_chars)
             and (st - merged[-1]["end"] <= 0.35)
         ):
@@ -518,11 +518,11 @@ def _build_exact_scene_subtitles(audio_mp3: Path, narration_text: str, scene_sta
                         "text": tx_c,
                     })
             if out:
-                return _rechunk_long_sub_cues(out, max_chars=36)
+                return _rechunk_long_sub_cues(out, max_chars=24)
     except Exception:
         pass
 
-    phrases = _split_thai_phrases_readable(clean_txt, max_chars=36)
+    phrases = _split_thai_phrases_readable(clean_txt, max_chars=24)
     if len(phrases) <= 1:
         return [{"start": round(scene_start, 3), "end": round(scene_start + max(0.5, scene_dur - 0.15), 3), "text": clean_txt}]
 
@@ -571,32 +571,8 @@ def _build_exact_scene_subtitles(audio_mp3: Path, narration_text: str, scene_sta
 
 
 def _format_two_line_thai(text: str) -> str:
-    # ข้อความ <= 24 ตัวอักษร วาง 1 บรรทัดเดี่ยวสวยๆ ไม่หักเป็น 2 บรรทัดสั้นกุด!
-    s = re.sub(r"\s+", " ", str(text or "")).strip()
-    if len(s) <= 24:
-        return s
-    mid = len(s) // 2
-    spaces = [m.start() for m in re.finditer(r" ", s)]
-    if spaces:
-        best_sp = min(spaces, key=lambda idx: abs(idx - mid))
-        l1, l2 = s[:best_sp].strip(), s[best_sp + 1 :].strip()
-        if l1 and l2 and abs(best_sp - mid) <= max(6, int(len(s) * 0.32)):
-            if l1.split(" ")[-1] not in _NO_DANGLING_END_WORDS:
-                return f"{l1}<br/>{l2}"
-    toks = [t for t in _split_thai_tokens_safe(s, max_piece=22) if t]
-    if len(toks) >= 2:
-        best_i, best_diff, acc = 1, 999, 0
-        for i in range(1, len(toks)):
-            acc += len(toks[i - 1])
-            if toks[i - 1].strip() in _NO_DANGLING_END_WORDS:
-                continue
-            if abs(acc - mid) < best_diff:
-                best_diff, best_i = abs(acc - mid), i
-        l1 = re.sub(r"\s+", " ", "".join(toks[:best_i])).strip()
-        l2 = re.sub(r"\s+", " ", "".join(toks[best_i:])).strip()
-        if l1 and l2:
-            return f"{l1}<br/>{l2}"
-    return s
+    # V10.9 Single-Line Mode: แสดงซับ 1 บรรทัดเดี่ยวเสมอ ห้ามใส่ <br/> แบ่งเป็น 2 บรรทัด!
+    return re.sub(r"\s+", " ", str(text or "")).strip()
 
 def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
     scale = max(target_w / float(im.width), target_h / float(im.height))
@@ -932,11 +908,11 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
   .kb-bg {{ position:absolute; inset:-6%; width:112%; height:112%; background-size:cover; background-position:center; will-change:transform; }}
   #cinematic-vignette {{ position:fixed; inset:0; background:radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 48%, rgba(8,10,18,0.45) 100%), linear-gradient(180deg, rgba(8,10,18,0.28) 0%, rgba(8,10,18,0) 24%, rgba(8,10,18,0.08) 64%, rgba(8,10,18,0.82) 100%); pointer-events:none; z-index:30; }}
   #golden-motes {{ position:fixed; inset:0; width:1080px; height:1920px; pointer-events:none; z-index:45; }}
-  #sub-stage {{ position:fixed; left:64px; right:64px; bottom:240px; height:240px; display:flex; align-items:flex-end; justify-content:center; text-align:center; z-index:75; pointer-events:none; }}
+  #sub-stage {{ position:fixed; left:44px; right:44px; bottom:230px; height:240px; display:flex; align-items:flex-end; justify-content:center; text-align:center; z-index:75; pointer-events:none; }}
   .sub-cue {{ position:absolute; left:0; right:0; bottom:0; opacity:0; visibility:hidden; }}
   .sub-text {{
-    display:inline-block; max-width:950px;
-    font-size:44px; font-weight:700; line-height:1.38; color:#fffdf7; letter-spacing:0.3px;
+    display:inline-block; max-width:992px; white-space:nowrap;
+      font-size:40px; font-weight:700; line-height:1.38; color:#fffdf7; letter-spacing:0.3px;
     paint-order:stroke fill;
     -webkit-text-stroke:7px rgba(10,12,20,0.92);
     text-shadow:0 5px 18px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85);
@@ -956,6 +932,15 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
     (function () {{
       var shots = Array.from(document.querySelectorAll(".pure-shot"));
       var subs = Array.from(document.querySelectorAll(".sub-cue"));
+      subs.forEach(function (sb) {{
+        var el = sb.querySelector(".sub-text");
+        if (!el) return;
+        var fs = 40;
+        while (el.scrollWidth > 980 && fs > 26) {{
+          fs -= 2;
+          el.style.fontSize = fs + "px";
+        }}
+      }});
       var totalDur = {total_dur};
       var svg = document.getElementById("golden-motes");
       var ns = "http://www.w3.org/2000/svg";
