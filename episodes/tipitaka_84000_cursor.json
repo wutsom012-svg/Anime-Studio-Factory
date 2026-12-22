@@ -1,15 +1,15 @@
 {
   "nikaya": "mn",
   "sutta_num": 1,
-  "part_idx": 1,
+  "part_idx": 2,
   "edition": "siam_rath",
-  "episode_no": 1,
+  "episode_no": 2,
   "scenes_per_ep": 6,
   "shots_per_scene": 2,
-  "last_uid": "",
-  "last_episode_id": "",
-  "last_title": "",
-  "last_summary": "",
-  "last_url": "",
-  "next_uid": "mn1"
+  "last_uid": "mn1",
+  "last_episode_id": "TIPITAKA-MN1-P1",
+  "last_title": "พระไตรปิฎก EP.1 (MN1 (ตอนที่ 1/8)) — มูลปริยายว่าด้วยปุถุชน",
+  "last_summary": "เล่าจบช่วงเปิดเรื่องที่พระพุทธองค์ประทับ ณ โคนไม้พญารัง ป่าสุภควัน เมืองอุกกัฏฐา และทรงเริ่มแสดงมูลปริยายว่าด้วยปุถุชนผู้สำคัญมั่นหมายและยินดีในธาตุดิน น้ำ ไฟ ลม สัตว์ เทวดา และมาร เพราะยังไม่ได้กำหนดรู้",
+  "last_url": "https://suttacentral.net/mn1/th/siam_rath",
+  "next_uid": "mn1:part2"
 }
