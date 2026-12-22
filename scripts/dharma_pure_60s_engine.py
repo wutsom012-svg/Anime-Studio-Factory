@@ -320,7 +320,7 @@ def _generate_per_scene_synced_voices(
         if ok_gem and raw_wav.exists():
             gemini_hits += 1
             af = (
-                "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-38dB:start_silence=0.02,"
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
                 "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
                 f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
                 f"apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
@@ -573,7 +573,7 @@ def _build_shot_locked_timings_and_subs(
         sh_en = round(scene_start + boundaries[i + 1], 3)
         shot_spans.append((sh_st, sh_en))
         if parts[i].strip():
-            sub_en = round(sh_en - (0.06 if i == n_eff - 1 else 0.0), 3)
+            sub_en = round(sh_en, 3)
             subs.append({
                 "start": sh_st,
                 "end": max(round(sh_st + 0.5, 3), sub_en),
@@ -626,7 +626,8 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
         n_acc = len(cf_pool)
         start_idx = (shot_global_idx - 1) % n_acc
         cur_p = full_prompt[:1000]
-        for step in range(n_acc):
+        max_cf_tries = min(2, n_acc) if (os.environ.get('HF_TOKEN') or core.HF_TOKEN) else n_acc
+        for step in range(max_cf_tries):
             acc_idx = (start_idx + step) % n_acc
             with _CF_DEAD_LOCK:
                 if acc_idx in _CF_DEAD_INDICES:
@@ -637,7 +638,7 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
                     f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
                     headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
                     json={"prompt": cur_p, "steps": 4},
-                    timeout=55,
+                    timeout=35,
                 )
                 if r.status_code == 200:
                     ct = r.headers.get("content-type", "").lower()
@@ -936,12 +937,12 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
   .sub-cue {{ position:absolute; left:0; right:0; bottom:0; opacity:0; visibility:hidden; }}
   .sub-text {{
       display:inline-flex; flex-direction:column; align-items:center; gap:6px; max-width:780px;
-      font-size:44px; font-weight:700; line-height:1.36; color:#fffdf7; letter-spacing:0.2px;
-      padding:10px 22px; border-radius:20px;
-      background:rgba(8,10,18,0.44); backdrop-filter:blur(6px);
+      font-size:44px; font-weight:700; line-height:1.36; color:#fffdf7; letter-spacing:0.3px;
+      padding:0 12px;
+      background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none;
       paint-order:stroke fill;
-      -webkit-text-stroke:6px rgba(10,12,20,0.92);
-      text-shadow:0 4px 16px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85);
+      -webkit-text-stroke:7px rgba(8,10,16,0.96);
+      text-shadow:0 3px 10px rgba(0,0,0,0.96), 0 6px 26px rgba(0,0,0,0.88);
     }}
     .sub-line {{ display:block; white-space:nowrap; }}
 </style>
@@ -1016,21 +1017,19 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         }}
 
         for (var k = 0; k < subs.length; k++) {{
-          var sb = subs[k];
-          var sst = Number(sb.dataset.start || 0);
-          var sen = Number(sb.dataset.end || 0);
-          var sop = 0;
-          if (t >= sst && t <= sen) {{
-            var fi = Math.min(0.14, (sen - sst) * 0.10);
-            var fo = Math.min(0.14, (sen - sst) * 0.10);
-            if (t < sst + fi) sop = (t - sst) / Math.max(0.01, fi);
-            else if (t > sen - fo) sop = (sen - t) / Math.max(0.01, fo);
-            else sop = 1;
-          }}
-          sb.style.opacity = Math.max(0, Math.min(1, sop)).toFixed(3);
-          sb.style.visibility = sop > 0.01 ? "visible" : "hidden";
-          sb.style.transform = "none";
+        var sb = subs[k];
+        var sst = Number(sb.dataset.start || 0);
+        var sen = Number(sb.dataset.end || 0);
+        var isLastSub = (k === subs.length - 1);
+        var active = (t >= sst && (isLastSub ? t <= sen : t < sen));
+        var sop = active ? 1 : 0;
+        if (isLastSub && active && t > sen - 0.35) {{
+          sop = Math.max(0, (sen - t) / 0.35);
         }}
+        sb.style.opacity = sop.toFixed(3);
+        sb.style.visibility = sop > 0.01 ? "visible" : "hidden";
+        sb.style.transform = "none";
+      }}
 
         for (var m = 0; m < motes.length; m++) {{
           var mt = motes[m];
