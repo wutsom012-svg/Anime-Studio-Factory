@@ -459,20 +459,20 @@ def _generate_tripitaka_script(
     )
 
     env_pref = str(os.environ.get("GEMINI_SCRIPT_MODEL") or "").strip()
-    default_chain = list(("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"))
+    default_chain = list(("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"))
     models_to_try = ([env_pref] + [m for m in default_chain if m != env_pref]) if env_pref else default_chain
 
     for mdl in models_to_try:
-        for k_i, key in enumerate(keys[:5], start=1):
+        for k_i, key in enumerate(keys[:3], start=1):
             try:
-                print(f"🧠 [TRIPITAKA V11.5] กำลังเขียนบทเต็มอิ่ม {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
+                print(f"🧠 [TRIPITAKA V11.6] กำลังเขียนบทเต็มอิ่ม {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"temperature": 0.55, "responseMimeType": "application/json"},
                     },
-                    timeout=75,
+                    timeout=45,
                 )
                 if r.status_code == 404:
                     print(f"  ⏭️ [{mdl}] HTTP 404 -> สลับไปโมเดลถัดไปทันที", flush=True)
@@ -588,7 +588,7 @@ def main() -> None:
             n_sc = len(script.get("scenes") or [])
             n_sh = sum(len(s.get("shots") or []) for s in (script.get("scenes") or []))
             md_lines = [
-                "## 📖 สถานะที่คั่นหนังสือพระไตรปิฎก (Tripitaka Studio V11.5)",
+                "## 📖 สถานะที่คั่นหนังสือพระไตรปิฎก (Tripitaka Studio V11.6)",
                 "| รายการ | ข้อมูล |",
                 "| :--- | :--- |",
                 f"| **ตอนที่ผลิตในรอบนี้** | `{script['episode_id']}` — {sutta['thai_title']} (ตอนที่ {cur_part}/{total_parts}) |",

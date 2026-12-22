@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -87,6 +88,17 @@ def _normalize_dharma_tts_text(text: str) -> str:
         "วิญญาณัญจายตนะ": "วิน-ยา-นัน-จา-ยะ-ตะ-นะ",
         "อากาสานัญจายตนะ": "อา-กา-สา-นัน-จา-ยะ-ตะ-นะ",
         "อเนกสัญญายตนะ": "อะ-เน-กะ-สัน-ยา-ยะ-ตะ-นะ",
+        "อากาสานัญจายตนพรหม": "อา-กา-สา-นัน-จา-ยะ-ตะ-นะ-พรม",
+        "วิญญาณัญจายตนพรหม": "วิน-ยา-นัน-จา-ยะ-ตะ-นะ-พรม",
+        "อากิญจัญญายตนพรหม": "อา-กิน-จัน-ยา-ยะ-ตะ-นะ-พรม",
+        "เนวสัญญานาสัญญายตนพรหม": "เน-วะ-สัน-ยา-นา-สัน-ยา-ยะ-ตะ-นะ-พรม",
+        "อาภัสสรพรหม": "อา-พัด-สะ-ระ-พรม",
+        "สุภกิณหพรหม": "สุ-พะ-กิน-หะ-พรม",
+        "เวหัปผลพรหม": "เว-หับ-ปะ-ผะ-ละ-พรม",
+        "อสัญญีสัตว์": "อะ-สัน-ยี-สัด",
+        "ปชาบดี": "ปะ-ชา-บอ-ดี",
+        "พรหมโลก": "พรม-มะ-โลก",
+        "อภิภู": "อะ-พิ-พู",
         "อรูปพรหม": "อะ-รู-ปะ-พรม",
         "สักกายะ": "สัก-กา-ยะ",
         "ธรรมารมณ์": "ทำ-มา-รม",
@@ -151,7 +163,7 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
         "  ]\n"
         "}\n"
     )
-    for mdl in ("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
                 print(f"🪷 [DHARMA_60S_PURE] กำลังเขียนสคริปต์ตาม Prompt 1 ด้วย {mdl} (Free#{k_i})...", flush=True)
@@ -201,9 +213,18 @@ def _write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
         wf.writeframes(raw_bytes)
 
 
+_TTS_COOLDOWN_UNTIL: Dict[str, float] = {}
+
+
 def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wav: Path, style_hint: str) -> bool:
+    now_t = time.time()
+    ready_keys = [k for k in keys if _TTS_COOLDOWN_UNTIL.get(k, 0.0) <= now_t]
+    cool_keys = [k for k in keys if _TTS_COOLDOWN_UNTIL.get(k, 0.0) > now_t]
+    ordered_keys = ready_keys + cool_keys
+
     for mdl in ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"):
-        for k_i, key in enumerate(keys, start=1):
+        for k_i, key in enumerate(ordered_keys, start=1):
+            k_tag = f"...{key[-4:]}" if len(key) >= 4 else f"#{k_i}"
             try:
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
@@ -221,9 +242,13 @@ def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wa
                 )
                 if r.status_code == 404:
                     break
+                if r.status_code == 429:
+                    _TTS_COOLDOWN_UNTIL[key] = time.time() + 45.0
+                    print(f"  ⏳ [REST {mdl} {k_tag}] HTTP 429 -> พักคีย์นี้ 45 วิ แล้วสลับคีย์ถัดไปทันที", flush=True)
+                    continue
                 if r.status_code != 200:
                     if k_i <= 2:
-                        print(f"  ⚠️ [REST {mdl} K#{k_i}] HTTP {r.status_code}: {r.text[:75]}", flush=True)
+                        print(f"  ⚠️ [REST {mdl} {k_tag}] HTTP {r.status_code}: {r.text[:75]}", flush=True)
                     continue
                 parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
                 for pt in parts:
@@ -233,18 +258,18 @@ def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wa
                         if len(b) > 8000:
                             mime = str(inl.get("mimeType") or inl.get("mime_type") or "audio/L16;rate=24000")
                             _write_raw_audio_to_wav(b, mime, out_wav)
-                            print(f"  ✅ [Gemini REST TTS] {mdl} ({voice_name} | K#{k_i}/{len(keys)}) สำเร็จ!", flush=True)
+                            print(f"  ✅ [Gemini REST TTS] {mdl} ({voice_name} | Key {k_tag} | try {k_i}/{len(ordered_keys)}) สำเร็จ!", flush=True)
                             return True
             except Exception as ex:
                 if k_i <= 2:
-                    print(f"  ⚠️ [REST {mdl} K#{k_i}] {re.sub(r'key=[A-Za-z0-9._-]+', 'key=***', str(ex))[:65]}", flush=True)
+                    print(f"  ⚠️ [REST {mdl} {k_tag}] {re.sub(r'key=[A-Za-z0-9._-]+', 'key=***', str(ex))[:65]}", flush=True)
                 continue
 
     try:
         from google import genai
         from google.genai import types
         for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"):
-            for k_i, key in enumerate(keys[:4], start=1):
+            for k_i, key in enumerate(ordered_keys[:4], start=1):
                 try:
                     client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
                     part_obj = types.Part(text=text_th)
@@ -276,7 +301,7 @@ def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wa
                             if len(b) > 8000:
                                 mime = str(getattr(pt.inline_data, "mime_type", "") or "audio/L16;rate=24000")
                                 _write_raw_audio_to_wav(b, mime, out_wav)
-                                print(f"  ✅ [Gemini SDK TTS] {mdl} ({voice_name} | K#{k_i}) สำเร็จ!", flush=True)
+                                print(f"  ✅ [Gemini SDK TTS] {mdl} ({voice_name} | Key ...{key[-4:]}) สำเร็จ!", flush=True)
                                 return True
                 except Exception as ex:
                     if "404" in str(ex) or "NOT_FOUND" in str(ex):
@@ -285,7 +310,6 @@ def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wa
     except Exception:
         pass
     return False
-
 
 def _generate_per_scene_synced_voices(
     scene_texts: List[str],
@@ -344,6 +368,8 @@ def _generate_per_scene_synced_voices(
             )
             edge_raw.unlink(missing_ok=True)
         seg_mp3s.append(out_mp3)
+        if idx < len(scene_texts):
+            time.sleep(0.8)
 
     master_mp3 = audio_dir / "episode_voice_master.wav"
     lst = audio_dir / "_concat_master.txt"
