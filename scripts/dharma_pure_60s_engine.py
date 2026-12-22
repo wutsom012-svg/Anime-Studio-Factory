@@ -363,17 +363,18 @@ _DHARMA_COMPOUND_WORDS = [
     "ความเป็นจริง", "ความไม่รู้แจ้ง", "ไม่ได้สดับ", "ไม่ได้กำหนดรู้", "ไม่กำหนดรู้",
     "ในทำนองเดียวกัน", "โคนไม้พญารัง", "เขตเมืองอุกกัฏฐา", "ในสุภควัน", "เพื่อแสดงธรรม", "แก่เหล่าภิกษุ",
     "ยึดมั่นถือมั่น", "ตัวเราของเรา", "ตามความจริง", "สิ่งรอบตัว", "ความยึดติด", "พระพุทธองค์",
+    "สภาพแวดล้อม", "ความเข้าใจ", "ความรู้สึก", "อย่างแท้จริง", "ในลำดับถัดไป", "รากเหง้า",
 ]
 
 _NO_DANGLING_END_WORDS = {
     "โปรด", "เชิญ", "และ", "แต่", "ว่า", "ใน", "โดย", "เพื่อ", "ที่", "ของ", "กับ", "แก่",
     "แห่ง", "อัน", "เป็น", "ย่อม", "ครั้น", "แม้", "ก็", "จึง", "เพราะ", "การ", "ความ",
     "ผู้", "ตาม", "ยัง", "จะ", "ได้", "ไม่", "มิ", "หรือ", "ซึ่ง", "เกิด", "กลับ", "เข้า",
+    "อย่าง", "ทรง", "เริ่ม", "คือ", "จาก", "ถึง", "ด้วย", "ให้", "ไป", "มา",
 }
 
 
 def _thai_spoken_weight(text: str) -> float:
-    # คำนวณน้ำหนักเวลาพูดจริงของวลีไทย (ตัดวรรณยุกต์/การันต์ที่ไม่ออกเสียงออก)
     s = re.sub(r"[\s,.;:!?\"'()\[\]—–-]+", "", str(text or ""))
     s = re.sub(r"[ก-ฮ][\u0e31-\u0e3a]?์", "", s)
     s = re.sub(r"[\u0e47-\u0e4e]", "", s)
@@ -416,74 +417,102 @@ def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
         if len(tk) <= max_piece:
             safe.append(tk)
         else:
-            for j in range(0, len(tk), max_piece):
-                safe.append(tk[j : j + max_piece])
+            j = 0
+            while j < len(tk):
+                end = min(len(tk), j + max_piece)
+                while end < len(tk) and ("\u0e30" <= tk[end] <= "\u0e3a" or "\u0e47" <= tk[end] <= "\u0e4e"):
+                    end += 1
+                safe.append(tk[j:end])
+                j = end
     return safe
 
 
-def _split_single_clause(clause: str, max_chars: int = 24) -> List[str]:
-    cl = re.sub(r"\s+", " ", str(clause or "")).strip()
-    if not cl:
-        return []
-    if len(cl) <= max_chars:
-        return [cl]
-    toks = _split_thai_tokens_safe(cl, max_piece=max_chars)
-    groups: List[List[str]] = []
-    cur: List[str] = []
-    cur_len = 0
-    for tk in toks:
-        if cur and cur_len + len(tk) > max_chars:
-            carry: List[str] = []
-            while len(cur) >= 2 and cur[-1].strip() in _NO_DANGLING_END_WORDS:
-                carry.insert(0, cur.pop())
-            while cur and cur[-1].strip() == "":
-                cur.pop()
-            if cur:
-                groups.append(cur)
-            cur = carry + ([tk] if tk.strip() else [])
-            cur_len = sum(len(x) for x in cur)
-        else:
-            if not cur and tk.strip() == "":
+def _best_split_point(text: str, target_pos: int, max_left: int = 48) -> int:
+    s = str(text or "")
+    n = len(s)
+    if n <= 10:
+        return n
+    hi_cap = min(n - 6, max_left)
+    lo_cap = min(hi_cap, max(8, target_pos - max(10, int(n * 0.30))))
+
+    spaces = [m.start() for m in re.finditer(r" ", s)]
+    valid_sp = []
+    for sp in spaces:
+        if lo_cap <= sp <= hi_cap:
+            left_part = s[:sp].strip()
+            last_w = left_part.split(" ")[-1] if left_part else ""
+            pen = 8 if last_w in _NO_DANGLING_END_WORDS else 0
+            valid_sp.append((abs(sp - target_pos) + pen, sp))
+    if valid_sp:
+        valid_sp.sort(key=lambda x: x[0])
+        return valid_sp[0][1]
+
+    toks = [t for t in _split_thai_tokens_safe(s, max_piece=24) if t]
+    if len(toks) >= 2:
+        best_pos, best_score, acc = None, 10**9, 0
+        for i in range(1, len(toks)):
+            acc += len(toks[i - 1])
+            if not (6 <= acc <= hi_cap):
                 continue
-            cur.append(tk)
-            cur_len += len(tk)
-    if cur:
-        groups.append(cur)
-    chunks = [re.sub(r"\s+", " ", "".join(g)).strip() for g in groups if "".join(g).strip()]
-    if len(chunks) >= 2 and len(chunks[-1]) < 6 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 2:
-        chunks[-2] = f"{chunks[-2]} {chunks[-1]}".strip()
-        chunks.pop()
-    return chunks
+            prev_w = toks[i - 1].strip()
+            pen = 14 if prev_w in _NO_DANGLING_END_WORDS else 0
+            score = abs(acc - target_pos) + pen
+            if score < best_score:
+                best_score, best_pos = score, acc
+        if best_pos is not None:
+            return best_pos
+    pos = min(hi_cap, max(6, target_pos))
+    while pos < n and ("\u0e30" <= s[pos] <= "\u0e3a" or "\u0e47" <= s[pos] <= "\u0e4e"):
+        pos += 1
+    return pos
 
 
-def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
+def _split_thai_phrases_readable(text: str, max_chars: int = 48) -> List[str]:
+    # V11.1 TikTok Balanced 2-Line Pacing (2–3 คิวต่อซีน คิวละ ~28–48 ตัวอักษร อยู่นาน 3–4 วิ ไม่ตัดถี่!)
     clean = re.sub(r"\s+", " ", _strip_production_tags(text)).strip()
     if not clean:
         return []
-    if len(clean) <= max_chars:
+    n = len(clean)
+    if n <= max_chars:
         return [clean]
 
-    raw_clauses = [c.strip() for c in re.split(r"\s+", clean) if c.strip()]
-    pieces: List[str] = []
-    for cl in raw_clauses:
-        pieces.extend(_split_single_clause(cl, max_chars=max_chars))
+    n_cues = max(2, int((n + max_chars - 1) // max_chars))
+    cues: List[str] = []
+    rem = clean
+    for k in range(n_cues - 1):
+        left_cues = n_cues - k
+        if len(rem) <= max_chars:
+            break
+        target = min(max_chars - 2, int(round(len(rem) / float(left_cues))))
+        cut_i = _best_split_point(rem, target, max_left=max_chars)
+        head = rem[:cut_i].strip()
+        tail = rem[cut_i:].strip()
+        if head:
+            cues.append(head)
+        rem = tail
+    while len(rem) > max_chars + 4:
+        cut_i = _best_split_point(rem, len(rem) // 2, max_left=max_chars)
+        head, tail = rem[:cut_i].strip(), rem[cut_i:].strip()
+        if not head or not tail:
+            break
+        cues.append(head)
+        rem = tail
+    if rem.strip():
+        cues.append(rem.strip())
 
-    merged: List[str] = []
-    for p in pieces:
-        if merged and (len(p) <= 8 or len(merged[-1]) <= 8) and (len(merged[-1]) + len(p) + 1 <= max_chars):
-            merged[-1] = f"{merged[-1]} {p}".strip()
-        else:
-            merged.append(p)
-    return merged
+    if len(cues) >= 2 and len(cues[-1]) < 14 and len(cues[-2]) + len(cues[-1]) + 1 <= max_chars + 4:
+        cues[-2] = f"{cues[-2]} {cues[-1]}".strip()
+        cues.pop()
+    return cues
 
 
 def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_start: float, scene_dur: float) -> List[Dict[str, Any]]:
-    # V11.0 Acoustic Speech-Envelope + Spoken-Syllable + RMS Pause-Valley Sync (ไม่พึ่ง Gemini STT ที่ดีเลย์ 1–2 วิ!)
+    # V11.1 TikTok Calm 2-Line Pacing + Acoustic Speech-Envelope & RMS Pause-Valley Sync
     clean_txt = _strip_production_tags(narration_text)
     if not clean_txt:
         return []
 
-    phrases = _split_thai_phrases_readable(clean_txt, max_chars=24)
+    phrases = _split_thai_phrases_readable(clean_txt, max_chars=48)
     if not phrases:
         return []
 
@@ -504,16 +533,16 @@ def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_st
             act = np.where(rms > peak * 0.09)[0]
             if len(act) >= 3:
                 speak_s = max(0.0, float(act[0]) * 0.02)
-                speak_e = min(scene_dur - 0.04, float(act[-1]) * 0.02 + 0.08)
+                speak_e = min(scene_dur - 0.04, float(act[-1]) * 0.02 + 0.14)
     except Exception:
         rms = None
 
     if len(phrases) == 1:
         st_c = max(scene_start, scene_start + speak_s - 0.06)
-        en_c = min(scene_start + scene_dur - 0.03, scene_start + speak_e + 0.06)
-        return [{"start": round(st_c, 3), "end": round(max(st_c + 0.4, en_c), 3), "text": phrases[0]}]
+        en_c = min(scene_start + scene_dur - 0.03, scene_start + speak_e + 0.12)
+        return [{"start": round(st_c, 3), "end": round(max(st_c + 1.0, en_c), 3), "text": phrases[0]}]
 
-    active_span = max(0.6, speak_e - speak_s)
+    active_span = max(1.2, speak_e - speak_s)
     weights = [_thai_spoken_weight(p) for p in phrases]
     tot_w = sum(weights) or 1.0
 
@@ -523,24 +552,24 @@ def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_st
         acc += w
         raw_t = speak_s + active_span * (acc / tot_w)
         best_t = raw_t
-        if rms is not None and len(rms) > 25:
-            min_t = cuts[-1] + 0.40
-            max_t = speak_e - 0.35 * (len(weights) - 1 - idx_w)
-            lo = max(int(min_t * 50), int((raw_t - 0.30) * 50))
-            hi = min(len(rms) - 2, int(max_t * 50), int((raw_t + 0.30) * 50))
+        if rms is not None and len(rms) > 30:
+            min_t = cuts[-1] + 1.1
+            max_t = speak_e - 1.0 * (len(weights) - 1 - idx_w)
+            lo = max(int(min_t * 50), int((raw_t - 0.42) * 50))
+            hi = min(len(rms) - 2, int(max_t * 50), int((raw_t + 0.42) * 50))
             if hi > lo:
                 window = rms[lo:hi]
                 min_idx = int(np.argmin(window))
-                if float(window[min_idx]) < float(np.median(rms)) * 0.65:
+                if float(window[min_idx]) < float(np.median(rms)) * 0.68:
                     best_t = (lo + min_idx) * 0.02
-        cuts.append(max(cuts[-1] + 0.35, min(speak_e - 0.25, best_t)))
+        cuts.append(max(cuts[-1] + 0.95, min(speak_e - 0.75, best_t)))
     cuts.append(speak_e)
 
     lead = 0.08
     subs: List[Dict[str, Any]] = []
     for i, ph in enumerate(phrases):
         st_rel = max(0.0, cuts[i] - lead)
-        en_rel = max(st_rel + 0.30, cuts[i + 1] - (lead if i < len(phrases) - 1 else -0.05))
+        en_rel = max(st_rel + 0.90, cuts[i + 1] - (lead if i < len(phrases) - 1 else -0.10))
         en_rel = min(scene_dur - 0.03, en_rel)
         subs.append({
             "start": round(scene_start + st_rel, 3),
@@ -551,7 +580,18 @@ def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_st
 
 
 def _format_two_line_thai(text: str) -> str:
-    return re.sub(r"\s+", " ", str(text or "")).strip()
+    # V11.1 TikTok Clean 1–2 Lines: <=22 ตัวอักษรอยู่ 1 บรรทัด | 23–52 ตัวอักษรแบ่ง 2 บรรทัดสมดุล ไม่ตกบรรทัดที่ 3!
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not s:
+        return ""
+    if len(s) <= 22:
+        return f'<span class="sub-line">{s}</span>'
+    cut_i = _best_split_point(s, len(s) // 2, max_left=27)
+    l1 = s[:cut_i].strip()
+    l2 = s[cut_i:].strip()
+    if l1 and l2:
+        return f'<span class="sub-line">{l1}</span><span class="sub-line">{l2}</span>'
+    return f'<span class="sub-line">{s}</span>'
 
 def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
     scale = max(target_w / float(im.width), target_h / float(im.height))
@@ -887,15 +927,18 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
   .kb-bg {{ position:absolute; inset:-6%; width:112%; height:112%; background-size:cover; background-position:center; will-change:transform; }}
   #cinematic-vignette {{ position:fixed; inset:0; background:radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 48%, rgba(8,10,18,0.45) 100%), linear-gradient(180deg, rgba(8,10,18,0.28) 0%, rgba(8,10,18,0) 24%, rgba(8,10,18,0.08) 64%, rgba(8,10,18,0.82) 100%); pointer-events:none; z-index:30; }}
   #golden-motes {{ position:fixed; inset:0; width:1080px; height:1920px; pointer-events:none; z-index:45; }}
-  #sub-stage {{ position:fixed; left:44px; right:44px; bottom:230px; height:240px; display:flex; align-items:flex-end; justify-content:center; text-align:center; z-index:75; pointer-events:none; }}
+  #sub-stage {{ position:fixed; left:150px; right:150px; bottom:480px; height:220px; display:flex; align-items:flex-end; justify-content:center; text-align:center; z-index:75; pointer-events:none; }}
   .sub-cue {{ position:absolute; left:0; right:0; bottom:0; opacity:0; visibility:hidden; }}
   .sub-text {{
-    display:inline-block; max-width:992px; white-space:nowrap;
-      font-size:40px; font-weight:700; line-height:1.38; color:#fffdf7; letter-spacing:0.3px;
-    paint-order:stroke fill;
-    -webkit-text-stroke:7px rgba(10,12,20,0.92);
-    text-shadow:0 5px 18px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85);
-  }}
+      display:inline-flex; flex-direction:column; align-items:center; gap:6px; max-width:780px;
+      font-size:44px; font-weight:700; line-height:1.36; color:#fffdf7; letter-spacing:0.2px;
+      padding:10px 22px; border-radius:20px;
+      background:rgba(8,10,18,0.44); backdrop-filter:blur(6px);
+      paint-order:stroke fill;
+      -webkit-text-stroke:6px rgba(10,12,20,0.92);
+      text-shadow:0 4px 16px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85);
+    }}
+    .sub-line {{ display:block; white-space:nowrap; }}
 </style>
 </head>
 <body>
@@ -912,12 +955,16 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
       var shots = Array.from(document.querySelectorAll(".pure-shot"));
       var subs = Array.from(document.querySelectorAll(".sub-cue"));
       subs.forEach(function (sb) {{
-        var el = sb.querySelector(".sub-text");
-        if (!el) return;
-        var fs = 40;
-        while (el.scrollWidth > 980 && fs > 26) {{
+        var box = sb.querySelector(".sub-text");
+        if (!box) return;
+        var lines = Array.from(box.querySelectorAll(".sub-line"));
+        var fs = 44;
+        var maxW = 740;
+        while (fs > 28) {{
+          var overflow = lines.some(function (ln) {{ return ln.scrollWidth > maxW; }});
+          if (!overflow) break;
           fs -= 2;
-          el.style.fontSize = fs + "px";
+          box.style.fontSize = fs + "px";
         }}
       }});
       var totalDur = {total_dur};
@@ -969,8 +1016,8 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           var sen = Number(sb.dataset.end || 0);
           var sop = 0;
           if (t >= sst && t <= sen) {{
-            var fi = Math.min(0.04, (sen - sst) * 0.12);
-            var fo = Math.min(0.04, (sen - sst) * 0.12);
+            var fi = Math.min(0.08, (sen - sst) * 0.12);
+            var fo = Math.min(0.08, (sen - sst) * 0.12);
             if (t < sst + fi) sop = (t - sst) / Math.max(0.01, fi);
             else if (t > sen - fo) sop = (sen - t) / Math.max(0.01, fo);
             else sop = 1;
