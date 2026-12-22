@@ -71,6 +71,8 @@ jobs:
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TG_TRIPITAKA_BOT_TOKEN: ${{ secrets.TG_TRIPITAKA_BOT_TOKEN }}
+      TG_TRIPITAKA_CHAT_ID: ${{ secrets.TG_TRIPITAKA_CHAT_ID }}
       FPS: "24"
     steps:
       - name: Resolve Tripitaka Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
