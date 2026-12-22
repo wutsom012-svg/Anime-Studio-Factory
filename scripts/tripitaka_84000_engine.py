@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-# Anime-Studio-Factory V10.1 — TRIPITAKA_SERIES SuttaCentral Open API Engine
-# ดึงพระไตรปิฎกภาษาไทยแท้จาก SuttaCentral Open API (JSON) + GitHub suttacentral/sc-data Fallback
-# ไร้ปัญหา 403 Cloudflare Block บน GitHub Actions / Colab 100%!
+# Anime-Studio-Factory V10.7 — TRIPITAKA_SERIES SuttaCentral Open API Engine
+# - SuttaCentral Open API (JSON) + GitHub sc-data Fallback (0% 403)
+# - ซอยประโยคสั้นกระชับ (8 ซีน) + เจนภาพเยอะขึ้น (3 ช็อต/ซีน = 24 ภาพ/คลิป)
+# - ล้างคำเชิญชวน "ในตอนต่อไป" ไม่ให้รั่วไปต้นคลิปถัดไป + พิมพ์ที่คั่นหนังสือลง GitHub Summary
 from __future__ import annotations
 
 import html as html_lib
@@ -43,15 +44,23 @@ NIKAYA_LIMITS: Dict[str, Tuple[int, str]] = {
     "iti": (112, "อิติวุตตกะ (เล่ม 25)"),
 }
 
+DEFAULT_SCENES_PER_EP = 8
+DEFAULT_SHOTS_PER_SCENE = 3
+
 DEFAULT_CURSOR: Dict[str, Any] = {
     "nikaya": "mn",
     "sutta_num": 1,
     "part_idx": 1,
     "edition": "siam_rath",
     "episode_no": 1,
+    "scenes_per_ep": DEFAULT_SCENES_PER_EP,
+    "shots_per_scene": DEFAULT_SHOTS_PER_SCENE,
     "last_uid": "",
+    "last_episode_id": "",
     "last_title": "",
     "last_summary": "",
+    "last_url": "",
+    "next_uid": "mn1",
 }
 
 
@@ -122,22 +131,16 @@ def _pick_thai_translation(translations: List[Dict[str, Any]], pref_edition: str
 
 
 def _fetch_sutta_from_suttacentral(uid: str, pref_edition: str = "siam_rath") -> Dict[str, Any]:
-    # ชั้น 1: SuttaCentral Open API v1 (JSON) -> ชั้น 2: GitHub suttacentral/sc-data Raw HTML
     uid = uid.strip().lower()
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; AnimeStudioFactory/10.1; +https://suttacentral.net)",
+        "User-Agent": "Mozilla/5.0 (compatible; AnimeStudioFactory/10.7; +https://suttacentral.net)",
         "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
     }
     errors: List[str] = []
-
-    pali_title = ""
-    thai_title = ""
-    volpages = ""
+    pali_title, thai_title, volpages = "", "", ""
     author_name = "พระไตรปิฎกฉบับหลวง (สยามรัฐ)"
     author_uid = "siam_rath"
-    segmented = False
 
-    # ชั้น 1: SuttaCentral REST API
     try:
         r_px = requests.get(f"{SC_API_BASE}/suttaplex/{uid}", headers=headers, timeout=25)
         if r_px.status_code == 200:
@@ -181,15 +184,14 @@ def _fetch_sutta_from_suttacentral(uid: str, pref_edition: str = "siam_rath") ->
                         "volpages": volpages,
                         "body_text": body_text,
                     }
-                errors.append(f"API({author_uid}) เนื้อหาไทยน้อย ({_count_thai(body_text)})")
+                errors.append(f"API({author_uid}) เนื้อหาไทยน้อย")
             else:
-                errors.append("API ไม่พบแปลภาษาไทยใน suttaplex")
+                errors.append("API ไม่พบแปลภาษาไทย")
         else:
             errors.append(f"suttaplex HTTP {r_px.status_code}")
     except Exception as ex:
         errors.append(f"API: {str(ex)[:80]}")
 
-    # ชั้น 2: GitHub suttacentral/sc-data Raw HTML (0% 403)
     m_nk = re.match(r"^([a-z]+)", uid)
     nk = m_nk.group(1) if m_nk else "mn"
     for raw_url in (f"{SC_DATA_RAW}/{nk}/{uid}.html", f"{SC_DATA_RAW}/kn/{nk}/{uid}.html"):
@@ -334,6 +336,36 @@ def _advance_next_sutta(nikaya: str, sutta_num: int) -> Tuple[str, int]:
     return nxt, 1
 
 
+def _sanitize_recap_summary(raw_sum: str) -> str:
+    s = re.sub(r"\s+", " ", str(raw_sum or "")).strip()
+    s = re.sub(r"(?:ใน)?ตอนต่อไป[\s\S]*$", "", s).strip(" ,.;:-")
+    s = re.sub(r"ขอเชิญ[\s\S]*$", "", s).strip(" ,.;:-")
+    s = re.sub(r"ติดตาม[\s\S]*$", "", s).strip(" ,.;:-")
+    return s[:220]
+
+
+def _ensure_rich_shots_per_scene(scenes: List[Dict[str, Any]], target_shots: int = 3) -> List[Dict[str, Any]]:
+    # รับประกันว่าทุกซีนมีภาพครบตาม target_shots (เช่น 3 ช็อต/ซีน = 24 ภาพ) โดยเติมมุมกล้องหลากหลายให้ถ้า AI ส่งมาไม่ครบ
+    angle_prefixes = [
+        "Epic wide cinematic establishing shot of",
+        "Atmospheric dramatic medium shot of",
+        "Intimate poetic close-up detail shot of",
+        "Sweeping low-angle moonlight silhouette view of",
+    ]
+    for sc in scenes:
+        raw_shots = [str(x).strip() for x in (sc.get("shots") or []) if str(x).strip()]
+        if not raw_shots:
+            raw_shots = ["ancient tranquil Indian-Thai sandstone Buddhist temple courtyard glowing with warm candlelight at twilight"]
+        base_seed = raw_shots[0]
+        while len(raw_shots) < target_shots:
+            idx_a = len(raw_shots) % len(angle_prefixes)
+            raw_shots.append(
+                f"{angle_prefixes[idx_a]} {base_seed}, subtle shift in perspective, dramatic teal and gold lighting, no text"
+            )
+        sc["shots"] = raw_shots[:target_shots]
+    return scenes
+
+
 def _generate_tripitaka_script(
     sutta: Dict[str, Any],
     part_text: str,
@@ -341,6 +373,8 @@ def _generate_tripitaka_script(
     total_parts: int,
     cursor: Dict[str, Any],
     extra_note: str = "",
+    scenes_per_ep: int = DEFAULT_SCENES_PER_EP,
+    shots_per_scene: int = DEFAULT_SHOTS_PER_SCENE,
 ) -> Dict[str, Any]:
     keys = pure_engine._get_gemini_keys()
     if not keys:
@@ -351,29 +385,35 @@ def _generate_tripitaka_script(
     part_suffix = f"-P{part_idx}" if total_parts > 1 else ""
     ep_code = f"TIPITAKA-{uid}{part_suffix}"
     part_label_th = f" (ตอนที่ {part_idx}/{total_parts})" if total_parts > 1 else ""
+    total_shots = scenes_per_ep * shots_per_scene
 
-    prev_summary = str(cursor.get("last_summary") or "").strip()
+    prev_summary = _sanitize_recap_summary(cursor.get("last_summary") or "") if part_idx > 1 else ""
     continuity_block = (
-        f"บริบทจากตอนก่อนหน้า (ใช้เชื่อมคำเปิดตอนให้ต่อเนื่องสั้นๆ ไม่เกิน 1 ประโยค): {prev_summary}\n"
+        f"บริบทตอนก่อนหน้า (ให้รู้ว่าตอนที่แล้วจบเรื่องอะไร ห้ามคัดลอกมาอ่านซ้ำ และห้ามพูดคำว่า ในตอนต่อไป ในซีน 1 เด็ดขาด! เปิดซีน 1 แค่เกริ่นสั้นๆ ไม่เกิน 10 คำ เช่น ต่อจากตอนที่แล้ว... แล้วเข้าเนื้อหาตอนนี้ทันที): {prev_summary}\n"
         if prev_summary
-        else "นี่คือตอนเปิดเรื่อง (ไม่ต้องพูดคำว่าจากตอนที่แล้ว)\n"
+        else "นี่คือตอนเปิดเรื่อง (ไม่ต้องพูดคำว่าจากตอนที่แล้ว หรือ ตอนต่อไป ในซีน 1 เด็ดขาด)\n"
     )
     extra_block = f"คำสั่งเสริมจากผู้ใช้: {extra_note}\n" if extra_note else ""
     closing_rule = (
-        "6. จบซีนที่ 6 ด้วยการสรุปแก่นสั้นๆ และทิ้งท้ายชวนติดตามตอนต่อไปของพระสูตรนี้อย่างนุ่มนวล\n"
+        f"6. จบซีนที่ {scenes_per_ep} (ซีนสุดท้ายเท่านั้น!) ด้วยการสรุปแก่นสั้นๆ และทิ้งท้ายชวนติดตามตอนต่อไปอย่างนุ่มนวล\n"
         if part_idx < total_parts
-        else "6. จบซีนที่ 6 ด้วยการสรุปข้อคิดแก่นธรรมที่นำไปใช้ได้จริงในชีวิตอย่างสงบและกินใจ\n"
+        else f"6. จบซีนที่ {scenes_per_ep} ด้วยการสรุปข้อคิดแก่นธรรมที่นำไปใช้ได้จริงในชีวิตอย่างสงบและกินใจ\n"
+    )
+
+    shots_example = ",\n".join(
+        f'        "English epic historical documentary film still shot {i} (distinct angle: {"wide establishing" if i == 1 else ("medium atmospheric" if i == 2 else "intimate close-up detail")}), dramatic teal and gold lighting, ancient Indian/Thai Buddhist atmosphere, NOT 2D anime, NO Chinese roof, no text"'
+        for i in range(1, shots_per_scene + 1)
     )
 
     prompt = (
         "คุณคือผู้กำกับสารคดีพระไตรปิฎกระดับโรงภาพยนตร์ และนักวิชาการพระพุทธศาสนาเถรวาท\n"
-        "ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับภาษาไทยจาก SuttaCentral ด้านล่าง ให้เป็นบทสารคดีเล่าเรื่องความยาวประมาณ 55-65 วินาที (6 ซีน)\n\n"
-        "กฎเหล็กด้านความถูกต้อง (ห้ามละเมิดเด็ดขาด):\n"
+        f"ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับภาษาไทยจาก SuttaCentral ด้านล่าง ให้เป็นบทสารคดีเล่าเรื่องความยาวประมาณ 60-72 วินาที โดยซอยประโยคสั้นกระชับเป็นทั้งหมด {scenes_per_ep} ซีน\n\n"
+        "กฎเหล็กด้านความถูกต้องและจังหวะเล่าเรื่อง (ห้ามละเมิดเด็ดขาด):\n"
         "1. ยึดเนื้อความจริงจากข้อความต้นฉบับด้านล่างเท่านั้น ห้ามแต่งเรื่องหรือเติมเหตุการณ์ที่ไม่มีในข้อความ\n"
-        "2. แปลงสำนวนโบราณของฉบับหลวงให้เป็นภาษาไทยสารคดีที่สละสลวย ฟังลื่น เข้าใจง่าย โดยไม่บิดเบือนแก่นธรรม\n"
-        "3. ห้ามสร้างพุทธพจน์ปลอม ให้ใช้คำอ้างอิงที่แม่นยำ เช่น 'ในพระสูตรนี้ทรงแสดงหลัก...' หรือ 'ตามนัยแห่ง...'\n"
-        "4. ไม่มีตัวละคร 2D ต้น/เพื่อน เด็ดขาด ใช้ผู้บรรยายสารคดีคนเดียว น้ำเสียงสุขุม ลุ่มลึก มีพลัง\n"
-        "5. แต่ละซีนต้องมีพรอมพ์ภาพภาษาอังกฤษ 2 ช็อต (รวม 12 ช็อต) สไตล์ High-Budget Historical Documentary Film Still (แสงจันทร์/แสงเทียนทองตัดฟ้าครามลึก อินเดียโบราณ/วัดไทยโบราณ ห้าม 2D การ์ตูน ห้ามวัดจีน ห้ามข้อความในภาพ)\n"
+        f"2. ซอยประโยคให้สั้น กระชับ ฟังลื่น (ซีนละ 1-2 ประโยคสั้นๆ ประมาณ 14-22 คำ หรืออ่าน ~7-9 วินาที/ซีน เพื่อไม่ให้ซับยาวและไม่ให้เสียงอึกอัด หลีกเลี่ยงการเรียงศัพท์บาลียาวติดกันหลายคำในประโยคเดียว)\n"
+        "3. ห้ามสร้างพุทธพจน์ปลอม ให้ใช้คำอ้างอิงที่แม่นยำ เช่น ในพระสูตรนี้ทรงแสดงหลัก... หรือ ตามนัยแห่ง...\n"
+        "4. ห้ามพูดคำว่า ในตอนต่อไป หรือคำเชิญชวนติดตามในซีนที่ 1 เด็ดขาด! คำเชิญชวนให้อยู่เฉพาะซีนสุดท้ายเท่านั้น\n"
+        f"5. แต่ละซีนต้องมีพรอมพ์ภาพภาษาอังกฤษครบ {shots_per_scene} ช็อตในฟิลด์ shots (รวมทั้งหมด {total_shots} ภาพ!) มุมกล้องต่างกันชัดเจน สไตล์ High-Budget Historical Documentary Film Still (แสงจันทร์/แสงเทียนทองตัดฟ้าครามลึก อินเดียโบราณ/วัดไทยโบราณ ห้าม 2D การ์ตูน ห้ามวัดจีน ห้ามข้อความในภาพ)\n"
         f"{closing_rule}\n"
         f"พระสูตรต้นฉบับ: {uid} — {sutta['thai_title']} ({sutta.get('pali_title', '')}){part_label_th}\n"
         f"ฉบับแปล: {sutta.get('author_name', 'ฉบับหลวง')} | เล่ม/หน้า: {sutta.get('volpages', '-')}\n"
@@ -388,38 +428,38 @@ def _generate_tripitaka_script(
         '  "principle": "แก่นหลักธรรมสำคัญที่ปรากฏในตอนนี้",\n'
         f'  "sutta_ref": "{uid} {sutta["thai_title"]}{part_label_th} | {sutta["url"]}",\n'
         '  "audit_status": "GROUNDED_SUTTACENTRAL_API",\n'
-        '  "next_continuity_summary": "สรุปสั้นๆ 1-2 ประโยคของตอนนี้เพื่อส่งต่อให้ตอนถัดไปเล่าต่อเนื่องได้ลื่นไหล",\n'
-        '  "scenes": [\n'
+        '  "next_continuity_summary": "บันทึกช่วยจำอดีต 1 ประโยคสั้นๆ ว่าตอนนี้เล่าจบเนื้อหาเรื่องใดไปแล้ว (ห้ามเขียนคำว่า ในตอนต่อไป หรือ คำเชิญชวนติดตาม เด็ดขาด!)",\n'
+        f'  "scenes": [  /* ต้องมีครบ {scenes_per_ep} ซีน และซีนละ {shots_per_scene} ช็อต */\n'
         "    {\n"
         '      "id": 1,\n'
         '      "motion": "zoom_in | pan_left | zoom_out | pan_right | fade_out",\n'
-        '      "narration": "บทบรรยายภาษาไทยสารคดี 1-2 ประโยค (อ่านแล้วประมาณ 8-11 วินาที ไม่มีสัญลักษณ์แปลกๆ)",\n'
+        '      "narration": "บทบรรยายภาษาไทยสารคดีสั้นกระชับ 1-2 ประโยค (14-22 คำ ไม่มีสัญลักษณ์แปลกๆ)",\n'
         '      "shots": [\n'
-        '        "English epic historical documentary film still shot 1 matching this exact scene, dramatic teal and gold lighting, ancient Indian/Thai Buddhist atmosphere, NOT 2D anime, NO Chinese roof, no text",\n'
-        '        "English epic historical documentary film still shot 2 (different camera angle/close-up), no text"\n'
-        '      ]\n'
-        '    }\n'
-        '  ]\n'
-        '}\n'
+        f"{shots_example}\n"
+        "      ]\n"
+        "    }\n"
+        "  ]\n"
+        "}\n"
     )
 
     for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
-                print(f"📜 [TRIPITAKA_SERIES] เรียบเรียงบท {uid}{part_label_th} ด้วย {mdl} (Free#{k_i})...", flush=True)
+                print(f"📜 [TRIPITAKA V10.7] เรียบเรียงบท {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"temperature": 0.35, "responseMimeType": "application/json"},
                     },
-                    timeout=55,
+                    timeout=60,
                 )
                 if r.status_code != 200:
                     continue
                 txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
                 data = pure_engine._parse_json_obj(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
+                    data["scenes"] = _ensure_rich_shots_per_scene(data["scenes"], target_shots=shots_per_scene)
                     data["episode_id"] = ep_code
                     data["story_mode"] = "TRIPITAKA_SERIES"
                     data["sutta_ref"] = f"{uid} {sutta['thai_title']}{part_label_th} | {sutta['url']}"
@@ -438,6 +478,10 @@ def main() -> None:
     chunk_mode = (os.environ.get("TRIPITAKA_CHUNK_MODE") or "PARTS_2400").strip().upper()
 
     cursor = load_cursor()
+    scenes_per_ep = max(6, min(10, int(os.environ.get("TRIPITAKA_SCENES_PER_EP") or cursor.get("scenes_per_ep") or DEFAULT_SCENES_PER_EP)))
+    shots_per_scene = max(2, min(4, int(os.environ.get("TRIPITAKA_SHOTS_PER_SCENE") or cursor.get("shots_per_scene") or DEFAULT_SHOTS_PER_SCENE)))
+    os.environ["MAX_SHOTS_PER_SCENE"] = str(shots_per_scene)
+
     nikaya, sutta_num, part_idx, edition, extra_note = parse_target_sutta(ep_query, custom_prompt, cursor)
     uid = f"{nikaya}{sutta_num}"
 
@@ -450,10 +494,15 @@ def main() -> None:
 
     print(
         f"✅ [SuttaCentral Ready] {uid.upper()} — {sutta['thai_title']} "
-        f"(ตอนที่ {cur_part}/{total_parts} | {len(part_text):,} ตัวอักษร | แหล่ง: {sutta['source_layer']})",
+        f"(ตอนที่ {cur_part}/{total_parts} | {len(part_text):,} ตัวอักษร | เป้าหมาย {scenes_per_ep} ซีน × {shots_per_scene} ช็อต = {scenes_per_ep * shots_per_scene} ภาพ)",
         flush=True,
     )
-    script = _generate_tripitaka_script(sutta, part_text, cur_part, total_parts, cursor, extra_note=extra_note)
+    script = _generate_tripitaka_script(
+        sutta, part_text, cur_part, total_parts, cursor,
+        extra_note=extra_note,
+        scenes_per_ep=scenes_per_ep,
+        shots_per_scene=shots_per_scene,
+    )
 
     if cur_part < total_parts:
         nxt_nk, nxt_num, nxt_part = nikaya, sutta_num, cur_part + 1
@@ -467,15 +516,39 @@ def main() -> None:
         "part_idx": nxt_part,
         "edition": edition,
         "episode_no": int(cursor.get("episode_no", 1)) + 1,
+        "scenes_per_ep": scenes_per_ep,
+        "shots_per_scene": shots_per_scene,
         "last_uid": uid,
         "last_episode_id": script["episode_id"],
         "last_title": script.get("title", ""),
-        "last_summary": str(script.get("next_continuity_summary") or script.get("principle") or "")[:400],
+        "last_summary": _sanitize_recap_summary(script.get("next_continuity_summary") or script.get("principle") or ""),
         "last_url": sutta["url"],
         "next_uid": f"{nxt_nk}{nxt_num}" + (f":part{nxt_part}" if nxt_part > 1 else ""),
     }
     save_cursor(next_cursor)
     print(f"🔖 [Cursor Updated] รอบถัดไป -> {next_cursor['next_uid'].upper()}", flush=True)
+
+    gh_sum = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if gh_sum:
+        try:
+            n_sc = len(script.get("scenes") or [])
+            n_sh = sum(len(s.get("shots") or []) for s in (script.get("scenes") or []))
+            md_lines = [
+                "## 📖 สถานะที่คั่นหนังสือพระไตรปิฎก (Tripitaka Studio V10.7)",
+                "| รายการ | ข้อมูล |",
+                "| :--- | :--- |",
+                f"| **ตอนที่ผลิตในรอบนี้** | `{script['episode_id']}` — {sutta['thai_title']} (ตอนที่ {cur_part}/{total_parts}) |",
+                f"| **จำนวนซีน / ภาพ AI** | {n_sc} ซีน / {n_sh} ภาพ ({shots_per_scene} ช็อตต่อซีน) |",
+                f"| **ลิงก์ต้นฉบับ SuttaCentral** | {sutta['url']} |",
+                f"| **ไฟล์แคชบน GitHub** | `episodes/tripitaka_library/sc_{nikaya}/{uid}.json` |",
+                f"| **⏭️ รอบหน้า (ถ้าเว้นช่อง 1 ว่าง)** | **`{next_cursor['next_uid']}`** (แก้ไข/รันซ้ำตอนนี้ให้พิมพ์ `{uid}:{cur_part}` ในช่อง 1) |",
+                f"| **บันทึกช่วยจำส่งต่อ** | {next_cursor['last_summary'] or '-'} |",
+                "",
+            ]
+            with open(gh_sum, "a", encoding="utf-8") as sf:
+                sf.write("\n".join(md_lines) + "\n")
+        except Exception:
+            pass
 
     if exec_stage == "SCRIPT_ONLY_REVIEW":
         pure_engine._log_to_dharma_sheet(script, "Draft (SCRIPT_ONLY_REVIEW)")
