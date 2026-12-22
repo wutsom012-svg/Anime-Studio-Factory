@@ -1,10 +1,13 @@
 {
   "nikaya": "mn",
   "sutta_num": 1,
-  "part_idx": 1,
+  "part_idx": 2,
   "edition": "siam_rath",
-  "episode_no": 1,
-  "last_uid": "",
-  "last_title": "",
-  "last_summary": ""
+  "episode_no": 2,
+  "last_uid": "mn1",
+  "last_episode_id": "TIPITAKA-MN1-P1",
+  "last_title": "มูลปริยายสูตร: รากเหง้าแห่งความสำคัญผิด",
+  "last_summary": "หลังจากปุถุชนหลงยึดถือในธาตุและสิ่งต่างๆ ด้วยความไม่รู้แจ้ง ในตอนต่อไปเราจะไปดูว่าพระอริยเจ้าผู้รู้แจ้งนั้น มีมุมมองต่อสิ่งเหล่านี้อย่างไร",
+  "last_url": "https://suttacentral.net/mn1/th/siam_rath",
+  "next_uid": "mn1:part2"
 }
