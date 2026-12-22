@@ -350,7 +350,7 @@ def _ensure_rich_shots_per_scene(scenes: List[Dict[str, Any]], target_shots: int
         "Epic wide cinematic establishing shot of",
         "Atmospheric dramatic medium shot of",
         "Intimate poetic close-up detail shot of",
-        "Sweeping low-angle moonlight silhouette view of",
+        "Sweeping low-angle twilight silhouette view of",
     ]
     for sc in scenes:
         raw_shots = [str(x).strip() for x in (sc.get("shots") or []) if str(x).strip()]
@@ -389,51 +389,51 @@ def _generate_tripitaka_script(
 
     prev_summary = _sanitize_recap_summary(cursor.get("last_summary") or "") if part_idx > 1 else ""
     continuity_block = (
-        f"บริบทตอนก่อนหน้า (ให้รู้ว่าตอนที่แล้วจบเรื่องอะไร ห้ามคัดลอกมาอ่านซ้ำ และห้ามพูดคำว่า ในตอนต่อไป ในซีน 1 เด็ดขาด! เปิดซีน 1 แค่เกริ่นสั้นๆ ไม่เกิน 10 คำ เช่น ต่อจากตอนที่แล้ว... แล้วเข้าเนื้อหาตอนนี้ทันที): {prev_summary}\n"
+        f"บริบทตอนก่อนหน้า (เพื่อให้รู้จุดต่อเรื่อง ห้ามคัดลอกมาอ่านซ้ำ และห้ามพูดคำว่า ตอนต่อไป ในซีน 1 เด็ดขาด): {prev_summary}\n"
         if prev_summary
-        else "นี่คือตอนเปิดเรื่อง (ไม่ต้องพูดคำว่าจากตอนที่แล้ว หรือ ตอนต่อไป ในซีน 1 เด็ดขาด)\n"
+        else "นี่คือตอนเปิดเรื่อง (ห้ามพูดคำว่า จากตอนที่แล้ว หรือ ตอนต่อไป ในซีน 1 เด็ดขาด)\n"
     )
     extra_block = f"คำสั่งเสริมจากผู้ใช้: {extra_note}\n" if extra_note else ""
     closing_rule = (
-        f"6. จบซีนที่ {scenes_per_ep} (ซีนสุดท้ายเท่านั้น!) ด้วยการสรุปแก่นสั้นๆ และทิ้งท้ายชวนติดตามตอนต่อไปอย่างนุ่มนวล\n"
+        f"ซีนที่ {scenes_per_ep} (ซีนสุดท้ายเท่านั้น): สรุปข้อคิดที่เชื่อมกับชีวิตจริง 1 ประโยคคมๆ แล้วทิ้งท้ายชวนฟังตอนหน้าอย่างเป็นธรรมชาติ (ห้ามใช้ประโยคซ้ำซากอย่าง เพื่อร่วมเจาะลึกรากเหง้าแห่งธรรมะด้วยกัน)"
         if part_idx < total_parts
-        else f"6. จบซีนที่ {scenes_per_ep} ด้วยการสรุปข้อคิดแก่นธรรมที่นำไปใช้ได้จริงในชีวิตอย่างสงบและกินใจ\n"
+        else f"ซีนที่ {scenes_per_ep}: สรุปแก่นธรรมที่นำไปใช้ได้จริงในชีวิตอย่างสงบและกินใจ"
     )
 
     shots_example = ",\n".join(
-        f'        "English epic historical documentary film still shot {i} (distinct angle: {"wide establishing" if i == 1 else ("medium atmospheric" if i == 2 else "intimate close-up detail")}), dramatic teal and gold lighting, ancient Indian/Thai Buddhist atmosphere, NOT 2D anime, NO Chinese roof, no text"'
+        f'        "Cinematic ancient Indian forest and stone monastery scene shot {i} ({"wide atmospheric view" if i == 1 else "serene close-up natural detail"}), warm clay oil lamp glow, misty twilight indigo sky, calm water reflection"'
         for i in range(1, shots_per_scene + 1)
     )
 
     prompt = (
-        "คุณคือผู้กำกับสารคดีพระไตรปิฎกระดับโรงภาพยนตร์ และนักวิชาการพระพุทธศาสนาเถรวาท\n"
-        f"ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับภาษาไทยจาก SuttaCentral ด้านล่าง ให้เป็นบทสารคดีเล่าเรื่องความยาวประมาณ 60-72 วินาที โดยซอยประโยคสั้นกระชับเป็นทั้งหมด {scenes_per_ep} ซีน\n\n"
-        "กฎเหล็กด้านความถูกต้องและจังหวะเล่าเรื่อง (ห้ามละเมิดเด็ดขาด):\n"
-        "1. ยึดเนื้อความจริงจากข้อความต้นฉบับด้านล่างเท่านั้น ห้ามแต่งเรื่องหรือเติมเหตุการณ์ที่ไม่มีในข้อความ\n"
-        f"2. ซอยประโยคให้สั้น กระชับ ฟังลื่น (ซีนละ 1-2 ประโยคสั้นๆ ประมาณ 14-22 คำ หรืออ่าน ~7-9 วินาที/ซีน เพื่อไม่ให้ซับยาวและไม่ให้เสียงอึกอัด หลีกเลี่ยงการเรียงศัพท์บาลียาวติดกันหลายคำในประโยคเดียว)\n"
-        "3. ห้ามสร้างพุทธพจน์ปลอม ให้ใช้คำอ้างอิงที่แม่นยำ เช่น ในพระสูตรนี้ทรงแสดงหลัก... หรือ ตามนัยแห่ง...\n"
-        "4. ห้ามพูดคำว่า ในตอนต่อไป หรือคำเชิญชวนติดตามในซีนที่ 1 เด็ดขาด! คำเชิญชวนให้อยู่เฉพาะซีนสุดท้ายเท่านั้น\n"
-        f"5. แต่ละซีนต้องมีพรอมพ์ภาพภาษาอังกฤษครบ {shots_per_scene} ช็อตในฟิลด์ shots (รวมทั้งหมด {total_shots} ภาพ!) มุมกล้องต่างกันชัดเจน สไตล์ High-Budget Historical Documentary Film Still (แสงจันทร์/แสงเทียนทองตัดฟ้าครามลึก อินเดียโบราณ/วัดไทยโบราณ ห้าม 2D การ์ตูน ห้ามวัดจีน ห้ามข้อความในภาพ)\n"
-        f"{closing_rule}\n"
+        "คุณคือนักเล่าเรื่องสารคดีพระพุทธศาสนามืออาชีพ ที่ถ่ายทอดพระไตรปิฎกให้คนยุคปัจจุบันฟังแล้วเข้าใจลึกซึ้งและอินตามได้ทันที\n"
+        f"ภารกิจ: เรียบเรียงเนื้อความพระไตรปิฎกต้นฉบับด้านล่าง เป็นบทสารคดีความยาว 55-65 วินาที แบ่งเป็น {scenes_per_ep} ซีน\n\n"
+        "กฎเหล็ก 7 ข้อ (ห้ามละเมิดเด็ดขาด!):\n"
+        "1. **1 ซีน = 1 ใจความที่จบประโยคสมบูรณ์ในตัวเอง!** ห้ามขึ้นต้นประโยคใหม่ทิ้งค้างไว้ท้ายซีนแล้วข้ามไปต่อซีนถัดไปเด็ดขาด (เช่น ห้ามจบซีนด้วยคำว่า เมื่อรู้ธาตุดินแล้ว หรือ เช่นเดียวกันกับ... แล้วไปต่อซีนหน้า)\n"
+        "2. **เล่าแบบสารคดีร่วมสมัย ไม่ใช่แปลบาลีทื่อๆ:** ยึดเนื้อหาตรงตามต้นฉบับ 100% ห้ามแต่งเรื่องเพิ่ม แต่ให้แปลงสำนวนโบราณ (เช่น ปุถุชนผู้ไม่ได้สดับ, สัตบุรุษ, สำคัญมั่นหมาย, ไม่ได้กำหนดรู้) เป็นภาษาไทยสารคดีที่สละสลวย ฟังเข้าใจทันที\n"
+        "3. **ห้ามท่องรายการซ้ำซาก:** หากต้นฉบับไล่รายการซ้ำกันหลายข้อ (เช่น ดิน น้ำ ไฟ ลม สัตว์ เทวดา มาร) ให้รวบเล่าอย่างมีจังหวะและเห็นภาพ ไม่พูดประโยคโครงสร้างเดิมซ้ำ 3 รอบ\n"
+        "4. **โครงสร้างเล่าเรื่องน่าฟัง:** ซีน 1 เปิดด้วยประเด็นชวนคิด (Hook) + ปูฉากสั้นๆ | ซีน 2-4 ถ่ายทอดแก่นคำสอนตามลำดับอย่างลื่นไหล | ซีน 5 ชี้ให้เห็นกลไกของจิตใจคนเรา | " + closing_rule + "\n"
+        "5. **เว้นวรรคตามจังหวะหายใจ:** ทุกซีนยาว 15-24 คำ และเว้นวรรค (1 เคาะ) ทุกๆ 14-22 ตัวอักษรตามวลีธรรมชาติ เพื่อให้เสียงพากย์และซับไตเติ้ล 1 บรรทัดลงจังหวะเป๊ะ\n"
+        "6. ห้ามสร้างพุทธพจน์ปลอม หากกล่าวถึงคำสอนให้ใช้คำว่า พระพุทธองค์ทรงชี้ให้เห็นว่า... หรือ ในพระสูตรนี้ทรงอธิบายว่า...\n"
+        f"7. **กฎภาพ (สำคัญมากสำหรับ FLUX):** แต่ละซีนต้องมีพรอมพ์ภาพภาษาอังกฤษ {shots_per_scene} ช็อต (รวม {total_shots} ภาพ) ใช้คำบรรยายเชิงบวกเท่านั้น (เช่น ancient Indian forest grove, sacred Bodhi tree, weathered sandstone stupa, glowing earthen clay oil lamp, calm misty river at dusk, tranquil mountain valley) **ห้ามพิมพ์คำว่า Chinese, pagoda, lantern, book, scroll, text, moon ในพรอมพ์ภาพเด็ดขาด** (แม้จะใส่คำว่า NO นำหน้าก็ห้าม!)\n\n"
         f"พระสูตรต้นฉบับ: {uid} — {sutta['thai_title']} ({sutta.get('pali_title', '')}){part_label_th}\n"
-        f"ฉบับแปล: {sutta.get('author_name', 'ฉบับหลวง')} | เล่ม/หน้า: {sutta.get('volpages', '-')}\n"
-        f"ลิงก์อ้างอิง: {sutta['url']}\n"
+        f"ฉบับแปล: {sutta.get('author_name', 'ฉบับหลวง')} | ลิงก์: {sutta['url']}\n"
         f"{continuity_block}{extra_block}\n"
         f"=== เนื้อความต้นฉบับจาก SuttaCentral ===\n{part_text[:6000]}\n=== จบเนื้อความต้นฉบับ ===\n\n"
         "ตอบกลับเป็น JSON OBJECT เดียวตามโครงสร้างนี้เท่านั้น:\n"
         "{\n"
         f'  "episode_id": "{ep_code}",\n'
         f'  "story_mode": "TRIPITAKA_SERIES",\n'
-        f'  "title": "พระไตรปิฎก EP.{ep_no} ({uid}{part_label_th}) — ชื่อตอนสั้นๆ ที่สื่อใจความสำคัญ",\n'
-        '  "principle": "แก่นหลักธรรมสำคัญที่ปรากฏในตอนนี้",\n'
+        f'  "title": "พระไตรปิฎก EP.{ep_no} ({uid}{part_label_th}) — ชื่อตอนชวนคิดสั้นๆ",\n'
+        '  "principle": "แก่นหลักธรรมสำคัญของตอนนี้ใน 1 ประโยคเข้าใจง่าย",\n'
         f'  "sutta_ref": "{uid} {sutta["thai_title"]}{part_label_th} | {sutta["url"]}",\n'
         '  "audit_status": "GROUNDED_SUTTACENTRAL_API",\n'
-        '  "next_continuity_summary": "บันทึกช่วยจำอดีต 1 ประโยคสั้นๆ ว่าตอนนี้เล่าจบเนื้อหาเรื่องใดไปแล้ว (ห้ามเขียนคำว่า ในตอนต่อไป หรือ คำเชิญชวนติดตาม เด็ดขาด!)",\n'
-        f'  "scenes": [  /* ต้องมีครบ {scenes_per_ep} ซีน และซีนละ {shots_per_scene} ช็อต */\n'
+        '  "next_continuity_summary": "บันทึกช่วยจำอดีต 1 ประโยคสั้นๆ ว่าตอนนี้เล่าจบเนื้อหาเรื่องใดไปแล้ว (ห้ามมีคำว่า ตอนต่อไป)",\n'
+        '  "scenes": [\n'
         "    {\n"
         '      "id": 1,\n'
         '      "motion": "zoom_in | pan_left | zoom_out | pan_right | fade_out",\n'
-        '      "narration": "บทบรรยายภาษาไทยสารคดีสั้นกระชับ 1-2 ประโยค (14-22 คำ ไม่มีสัญลักษณ์แปลกๆ)",\n'
+        '      "narration": "บทบรรยายสารคดี 1 ใจความจบสมบูรณ์ เว้นวรรคทุก 14-22 ตัวอักษร",\n'
         '      "shots": [\n'
         f"{shots_example}\n"
         "      ]\n"
@@ -445,12 +445,12 @@ def _generate_tripitaka_script(
     for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
-                print(f"📜 [TRIPITAKA V10.7] เรียบเรียงบท {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
+                print(f"📜 [TRIPITAKA V11.0] เรียบเรียงบทสารคดี {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.35, "responseMimeType": "application/json"},
+                        "generationConfig": {"temperature": 0.42, "responseMimeType": "application/json"},
                     },
                     timeout=60,
                 )
@@ -459,6 +459,15 @@ def _generate_tripitaka_script(
                 txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
                 data = pure_engine._parse_json_obj(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
+                    for sc in data["scenes"]:
+                        cleaned_sh = []
+                        for sh in (sc.get("shots") or []):
+                            sh_c = re.sub(r"\b(?:no\s+)?(?:chinese|pagoda|lanterns?|books?|scrolls?|pages?|moons?|bearded|sage|text|watermark)\b", "", str(sh or ""), flags=re.IGNORECASE)
+                            sh_c = re.sub(r"\s{2,}", " ", sh_c).strip(" ,.")
+                            if len(sh_c) < 18:
+                                sh_c = "ancient Indian forest grove with sacred Bodhi tree and glowing clay oil lamp at dusk, misty valley"
+                            cleaned_sh.append(sh_c)
+                        sc["shots"] = cleaned_sh
                     data["scenes"] = _ensure_rich_shots_per_scene(data["scenes"], target_shots=shots_per_scene)
                     data["episode_id"] = ep_code
                     data["story_mode"] = "TRIPITAKA_SERIES"
@@ -469,7 +478,6 @@ def _generate_tripitaka_script(
                 print(f"⚠️ [{mdl} K#{k_i}] {str(ex)[:80]}", flush=True)
                 continue
     raise RuntimeError(f"ไม่สามารถเรียบเรียงบทจากพระสูตร {uid} ได้ (ลองเช็ก GEMINI_API_KEYS)")
-
 
 def main() -> None:
     ep_query = (os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()

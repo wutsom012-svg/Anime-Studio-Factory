@@ -45,12 +45,9 @@ PROMPT1_MD_PATH = REPO_ROOT / "prompts" / "dharma_60s_pure_prompt.md"
 # สไตล์ภาพ: ภาพยนตร์สารคดีฟอร์มยักษ์ แสงเงาอลังการ (Teal & Gold Chiaroscuro, 35mm Anamorphic)
 # ไม่ใช่ 2D การ์ตูน (เก็บ 2D ไว้เฉพาะ WALK_TON_FRIEND) และไม่ใช่ภาพ Stock Photo แบนๆ จืดๆ
 EPIC_CINEMA_DHARMA_STYLE = (
-    "epic high-budget theatrical historical documentary film still, dramatic chiaroscuro golden moonlight and warm temple candlelight, "
-    "deep twilight teal-indigo sky contrasting with luminous amber gold glow, volumetric mist rays and floating golden dust motes, "
-    "anamorphic cinema lens shallow depth of field, rich moody film color grading, authentic ancient Indian and Thai teakwood sandstone temple aesthetic, "
-    "NOT 2D anime, NOT cartoon, NOT flat vector, NOT bland stock photo, "
-    "strictly NO Chinese curved roofs, NO Chinese lattice doors, NO red Chinese lanterns, NO multiple moons (only ONE single moon if moon appears), NO open books, NO pages with text, NO bearded man, NO Chinese sage, NO upturned Chinese pagoda eaves, "
-    "NO text, NO watermark, vertical 9:16"
+    "cinematic historical documentary film still shot on 35mm anamorphic lens, tranquil ancient Indian forest and sandstone stupa atmosphere at twilight, "
+    "serene sacred Bodhi tree grove, warm glowing clay earthen oil lamp light, soft misty deep teal evening sky with gentle amber highlights, "
+    "floating golden dust motes, shallow depth of field, rich atmospheric color grading, peaceful minimalist nature composition, vertical 9:16"
 )
 
 _CF_DEAD_LOCK = threading.Lock()
@@ -312,7 +309,7 @@ def _generate_per_scene_synced_voices(
     for idx, raw_t in enumerate(scene_texts, start=1):
         tts_txt = _normalize_dharma_tts_text(raw_t)
         raw_wav = audio_dir / f"_raw_s{idx:02d}.wav"
-        out_mp3 = audio_dir / f"s{idx:02d}.mp3"
+        out_mp3 = audio_dir / f"s{idx:02d}.wav"
 
         print(f"🎙️ [ซีน {idx}/{len(scene_texts)}] สร้างเสียงพากย์ ({voice_name}): {tts_txt[:42]}...", flush=True)
         rot_keys = keys[(idx - 1) % len(keys) :] + keys[: (idx - 1) % len(keys)] if keys else []
@@ -327,7 +324,7 @@ def _generate_per_scene_synced_voices(
                 "apad=pad_dur=0.45,loudnorm=I=-15:TP=-1.5:LRA=11"
             )
             subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-b:a", "192k", str(out_mp3)],
+                ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
                 check=True,
             )
             raw_wav.unlink(missing_ok=True)
@@ -340,17 +337,17 @@ def _generate_per_scene_synced_voices(
             )
             af_e = "highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur=0.45,loudnorm=I=-15:TP=-1.5:LRA=11"
             subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(edge_raw), "-af", af_e, "-ar", "44100", "-ac", "1", "-b:a", "192k", str(out_mp3)],
+                ["ffmpeg", "-y", "-v", "error", "-i", str(edge_raw), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
                 check=True,
             )
             edge_raw.unlink(missing_ok=True)
         seg_mp3s.append(out_mp3)
 
-    master_mp3 = audio_dir / "episode_voice_master.mp3"
+    master_mp3 = audio_dir / "episode_voice_master.wav"
     lst = audio_dir / "_concat_master.txt"
     lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_mp3s), encoding="utf-8")
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c:a", "libmp3lame", "-b:a", "192k", str(master_mp3)],
+        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_mp3)],
         check=True,
     )
     engine_lbl = f"Gemini AI ({voice_name} {gemini_hits}/{len(scene_texts)} ซีน)" if gemini_hits > 0 else f"Edge ({edge_voice})"
@@ -365,13 +362,30 @@ _DHARMA_COMPOUND_WORDS = [
     "สำคัญมั่นหมาย", "โปรดติดตาม", "ตอนต่อไป", "สิ่งทั้งปวง", "ธรรมทั้งปวง",
     "ความเป็นจริง", "ความไม่รู้แจ้ง", "ไม่ได้สดับ", "ไม่ได้กำหนดรู้", "ไม่กำหนดรู้",
     "ในทำนองเดียวกัน", "โคนไม้พญารัง", "เขตเมืองอุกกัฏฐา", "ในสุภควัน", "เพื่อแสดงธรรม", "แก่เหล่าภิกษุ",
+    "ยึดมั่นถือมั่น", "ตัวเราของเรา", "ตามความจริง", "สิ่งรอบตัว", "ความยึดติด", "พระพุทธองค์",
 ]
 
 _NO_DANGLING_END_WORDS = {
-    "โปรด", "และ", "แต่", "ว่า", "ใน", "โดย", "เพื่อ", "ที่", "ของ", "กับ", "แก่",
+    "โปรด", "เชิญ", "และ", "แต่", "ว่า", "ใน", "โดย", "เพื่อ", "ที่", "ของ", "กับ", "แก่",
     "แห่ง", "อัน", "เป็น", "ย่อม", "ครั้น", "แม้", "ก็", "จึง", "เพราะ", "การ", "ความ",
-    "ผู้", "ตาม", "ยัง", "จะ", "ได้", "ไม่", "มิ", "หรือ", "ซึ่ง",
+    "ผู้", "ตาม", "ยัง", "จะ", "ได้", "ไม่", "มิ", "หรือ", "ซึ่ง", "เกิด", "กลับ", "เข้า",
 }
+
+
+def _thai_spoken_weight(text: str) -> float:
+    # คำนวณน้ำหนักเวลาพูดจริงของวลีไทย (ตัดวรรณยุกต์/การันต์ที่ไม่ออกเสียงออก)
+    s = re.sub(r"[\s,.;:!?\"'()\[\]—–-]+", "", str(text or ""))
+    s = re.sub(r"[ก-ฮ][\u0e31-\u0e3a]?์", "", s)
+    s = re.sub(r"[\u0e47-\u0e4e]", "", s)
+    w = 0.0
+    for ch in s:
+        if "\u0e31" <= ch <= "\u0e3a":
+            w += 0.45
+        elif ch in ("า", "ี", "ื", "ู", "เ", "แ", "โ", "ใ", "ไ"):
+            w += 0.70
+        else:
+            w += 1.0
+    return max(2.5, w)
 
 
 def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
@@ -407,33 +421,14 @@ def _split_thai_tokens_safe(text: str, max_piece: int = 24) -> List[str]:
     return safe
 
 
-def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
-    clean = re.sub(r"\s+", " ", _strip_production_tags(text)).strip()
-    if not clean:
+def _split_single_clause(clause: str, max_chars: int = 24) -> List[str]:
+    cl = re.sub(r"\s+", " ", str(clause or "")).strip()
+    if not cl:
         return []
-    if len(clean) <= max_chars:
-        return [clean]
-
-    raw_clauses = [c.strip() for c in re.split(r"\s+", clean) if c.strip()]
-    if len(raw_clauses) >= 2 and all(len(c) <= max_chars for c in raw_clauses):
-        chunks: List[str] = []
-        buf = ""
-        for cl in raw_clauses:
-            cand = f"{buf} {cl}".strip() if buf else cl
-            if buf and len(cand) > max_chars:
-                chunks.append(buf.strip())
-                buf = cl
-            else:
-                buf = cand
-        if buf.strip():
-            chunks.append(buf.strip())
-        if len(chunks) >= 2 and len(chunks[-1]) < 7 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 3:
-            chunks[-2] = f"{chunks[-2]} {chunks[-1]}".strip()
-            chunks.pop()
-        return chunks
-
-    toks = _split_thai_tokens_safe(clean, max_piece=max_chars)
-    tok_groups: List[List[str]] = []
+    if len(cl) <= max_chars:
+        return [cl]
+    toks = _split_thai_tokens_safe(cl, max_piece=max_chars)
+    groups: List[List[str]] = []
     cur: List[str] = []
     cur_len = 0
     for tk in toks:
@@ -444,7 +439,7 @@ def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
             while cur and cur[-1].strip() == "":
                 cur.pop()
             if cur:
-                tok_groups.append(cur)
+                groups.append(cur)
             cur = carry + ([tk] if tk.strip() else [])
             cur_len = sum(len(x) for x in cur)
         else:
@@ -453,84 +448,51 @@ def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
             cur.append(tk)
             cur_len += len(tk)
     if cur:
-        tok_groups.append(cur)
-
-    chunks = [re.sub(r"\s+", " ", "".join(g)).strip() for g in tok_groups if "".join(g).strip()]
-    if len(chunks) >= 2 and len(chunks[-1]) < 7 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 3:
+        groups.append(cur)
+    chunks = [re.sub(r"\s+", " ", "".join(g)).strip() for g in groups if "".join(g).strip()]
+    if len(chunks) >= 2 and len(chunks[-1]) < 6 and len(chunks[-2]) + len(chunks[-1]) + 1 <= max_chars + 2:
         chunks[-2] = f"{chunks[-2]} {chunks[-1]}".strip()
         chunks.pop()
     return chunks
 
 
-def _rechunk_long_sub_cues(raw_cues: List[Dict[str, Any]], max_chars: int = 24) -> List[Dict[str, Any]]:
-    merged: List[Dict[str, Any]] = []
-    for c in raw_cues:
-        tx = re.sub(r"\s+", " ", str(c.get("text") or "")).strip()
-        st = float(c.get("start") or 0.0)
-        en = float(c.get("end") or (st + 1.0))
-        if not tx:
-            continue
-        if (
-            merged
-            and (len(tx) <= 8 or len(merged[-1]["text"]) <= 8)
-            and (len(merged[-1]["text"]) + len(tx) + 1 <= max_chars)
-            and (st - merged[-1]["end"] <= 0.35)
-        ):
-            merged[-1]["text"] = f"{merged[-1]['text']} {tx}".strip()
-            merged[-1]["end"] = round(max(merged[-1]["end"], en), 3)
+def _split_thai_phrases_readable(text: str, max_chars: int = 24) -> List[str]:
+    clean = re.sub(r"\s+", " ", _strip_production_tags(text)).strip()
+    if not clean:
+        return []
+    if len(clean) <= max_chars:
+        return [clean]
+
+    raw_clauses = [c.strip() for c in re.split(r"\s+", clean) if c.strip()]
+    pieces: List[str] = []
+    for cl in raw_clauses:
+        pieces.extend(_split_single_clause(cl, max_chars=max_chars))
+
+    merged: List[str] = []
+    for p in pieces:
+        if merged and (len(p) <= 8 or len(merged[-1]) <= 8) and (len(merged[-1]) + len(p) + 1 <= max_chars):
+            merged[-1] = f"{merged[-1]} {p}".strip()
         else:
-            merged.append({"start": round(st, 3), "end": round(en, 3), "text": tx})
-
-    out: List[Dict[str, Any]] = []
-    for c in merged:
-        tx, st, en = c["text"], c["start"], c["end"]
-        if len(tx) <= max_chars:
-            out.append({"start": round(st, 3), "end": round(en, 3), "text": tx})
-            continue
-        pieces = _split_thai_phrases_readable(tx, max_chars=max_chars)
-        weights = [max(4.0, float(len(re.sub(r"\s+", "", p)))) for p in pieces]
-        tot = sum(weights) or 1.0
-        cur = st
-        span = max(0.6, en - st)
-        for p, w in zip(pieces, weights):
-            seg = span * (w / tot)
-            out.append({"start": round(cur, 3), "end": round(cur + seg, 3), "text": p})
-            cur += seg
-    return out
+            merged.append(p)
+    return merged
 
 
-def _build_exact_scene_subtitles(audio_mp3: Path, narration_text: str, scene_start: float, scene_dur: float) -> List[Dict[str, Any]]:
+def _build_exact_scene_subtitles(audio_path: Path, narration_text: str, scene_start: float, scene_dur: float) -> List[Dict[str, Any]]:
+    # V11.0 Acoustic Speech-Envelope + Spoken-Syllable + RMS Pause-Valley Sync (ไม่พึ่ง Gemini STT ที่ดีเลย์ 1–2 วิ!)
     clean_txt = _strip_production_tags(narration_text)
     if not clean_txt:
         return []
 
-    try:
-        from gemini_stt_sync import align_subtitles_with_gemini_stt
-        stt_items = align_subtitles_with_gemini_stt(audio_mp3, clean_txt, scene_dur)
-        if stt_items and len(stt_items) >= 1:
-            out = []
-            for s_t, e_t, tx in stt_items:
-                tx_c = re.sub(r"\s+", " ", str(tx or "")).strip()
-                if tx_c:
-                    out.append({
-                        "start": round(scene_start + max(0.0, s_t), 3),
-                        "end": round(scene_start + min(scene_dur, e_t), 3),
-                        "text": tx_c,
-                    })
-            if out:
-                return _rechunk_long_sub_cues(out, max_chars=24)
-    except Exception:
-        pass
-
     phrases = _split_thai_phrases_readable(clean_txt, max_chars=24)
-    if len(phrases) <= 1:
-        return [{"start": round(scene_start, 3), "end": round(scene_start + max(0.5, scene_dur - 0.15), 3), "text": clean_txt}]
+    if not phrases:
+        return []
 
-    speak_s, speak_e = 0.03, max(0.6, scene_dur - 0.30)
+    speak_s = 0.02
+    speak_e = max(0.5, scene_dur - 0.42)
     rms = None
     try:
         pr = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(audio_mp3), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+            ["ffmpeg", "-v", "error", "-i", str(audio_path), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
             capture_output=True, timeout=15,
         )
         if pr.returncode == 0 and len(pr.stdout) > 4000:
@@ -539,39 +501,56 @@ def _build_exact_scene_subtitles(audio_mp3: Path, narration_text: str, scene_sta
             nf = len(y) // hop
             rms = np.sqrt(np.mean(y[: nf * hop].reshape(nf, hop) ** 2, axis=1) + 1e-12)
             peak = float(np.percentile(rms, 95)) or 0.05
-            act = np.where(rms > peak * 0.08)[0]
-            if len(act) >= 2:
-                speak_s = max(0.0, float(act[0]) * 0.02 - 0.03)
-                speak_e = min(scene_dur, float(act[-1]) * 0.02 + 0.10)
+            act = np.where(rms > peak * 0.09)[0]
+            if len(act) >= 3:
+                speak_s = max(0.0, float(act[0]) * 0.02)
+                speak_e = min(scene_dur - 0.04, float(act[-1]) * 0.02 + 0.08)
     except Exception:
         rms = None
 
+    if len(phrases) == 1:
+        st_c = max(scene_start, scene_start + speak_s - 0.06)
+        en_c = min(scene_start + scene_dur - 0.03, scene_start + speak_e + 0.06)
+        return [{"start": round(st_c, 3), "end": round(max(st_c + 0.4, en_c), 3), "text": phrases[0]}]
+
     active_span = max(0.6, speak_e - speak_s)
-    weights = [max(4.0, float(len(re.sub(r"\s+", "", p)))) for p in phrases]
-    tot_w = sum(weights)
+    weights = [_thai_spoken_weight(p) for p in phrases]
+    tot_w = sum(weights) or 1.0
 
     cuts = [speak_s]
     acc = 0.0
-    for w in weights[:-1]:
+    for idx_w, w in enumerate(weights[:-1]):
         acc += w
         raw_t = speak_s + active_span * (acc / tot_w)
         best_t = raw_t
-        if rms is not None and len(rms) > 20:
-            lo = max(int((cuts[-1] + 0.45) * 50), int((raw_t - 0.45) * 50))
-            hi = min(len(rms) - 2, int((raw_t + 0.45) * 50))
+        if rms is not None and len(rms) > 25:
+            min_t = cuts[-1] + 0.40
+            max_t = speak_e - 0.35 * (len(weights) - 1 - idx_w)
+            lo = max(int(min_t * 50), int((raw_t - 0.30) * 50))
+            hi = min(len(rms) - 2, int(max_t * 50), int((raw_t + 0.30) * 50))
             if hi > lo:
-                best_t = (lo + int(np.argmin(rms[lo:hi]))) * 0.02
-        cuts.append(best_t)
+                window = rms[lo:hi]
+                min_idx = int(np.argmin(window))
+                if float(window[min_idx]) < float(np.median(rms)) * 0.65:
+                    best_t = (lo + min_idx) * 0.02
+        cuts.append(max(cuts[-1] + 0.35, min(speak_e - 0.25, best_t)))
     cuts.append(speak_e)
 
-    return [
-        {"start": round(scene_start + cuts[i], 3), "end": round(scene_start + cuts[i + 1], 3), "text": ph}
-        for i, ph in enumerate(phrases)
-    ]
+    lead = 0.08
+    subs: List[Dict[str, Any]] = []
+    for i, ph in enumerate(phrases):
+        st_rel = max(0.0, cuts[i] - lead)
+        en_rel = max(st_rel + 0.30, cuts[i + 1] - (lead if i < len(phrases) - 1 else -0.05))
+        en_rel = min(scene_dur - 0.03, en_rel)
+        subs.append({
+            "start": round(scene_start + st_rel, 3),
+            "end": round(scene_start + en_rel, 3),
+            "text": ph,
+        })
+    return subs
 
 
 def _format_two_line_thai(text: str) -> str:
-    # V10.9 Single-Line Mode: แสดงซับ 1 บรรทัดเดี่ยวเสมอ ห้ามใส่ <br/> แบ่งเป็น 2 บรรทัด!
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
 def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -629,7 +608,7 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
                         _CF_DEAD_INDICES.add(acc_idx)
                     print(f"⚡ [CF Pool Acc#{acc_idx+1}] HTTP {r.status_code} -> มาร์กข้ามและสลับบัญชีถัดไปทันที!", flush=True)
                 elif r.status_code == 400:
-                    cur_p = "Serene golden full moon over tranquil ancient Thai teakwood temple pavilion at twilight, warm glowing lanterns, misty mountain silhouette, cinematic film photography, vertical 9:16, no text"
+                    cur_p = "Tranquil ancient Indian forest clearing with sacred Bodhi tree at twilight, soft glowing clay oil lamp on stone step, calm dark water reflection, misty indigo evening sky, cinematic film still, vertical 9:16"
                     print(f"🧹 [CF Pool Acc#{acc_idx+1}] HTTP 400 -> ล้างพรอมพ์ปลอดภัยแล้วลองบัญชีถัดไป", flush=True)
             except Exception as ex:
                 print(f"⚠️ [CF Pool Acc#{acc_idx+1}] ช็อต #{shot_global_idx:02d}: {str(ex)[:70]}", flush=True)
@@ -695,7 +674,7 @@ def _synthesize_warm_pad_bgm(dur_sec: float, out_wav: Path) -> None:
 
 def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.16) -> Path:
     master_wav = out_dir / "master_audio.wav"
-    voice_src = audio_dir / "episode_voice_master.mp3"
+    voice_src = audio_dir / "episode_voice_master.wav"
 
     bgm_path: Optional[Path] = None
     chosen_txt = out_dir / "chosen_bgm.txt"
@@ -852,7 +831,7 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         dur = _probe_duration(ap) if ap.exists() else max(6.0, len(texts[sc_i - 1]) / 10.5)
         st_sc = round(t_cur, 3)
         en_sc = round(t_cur + dur, 3)
-        timings.append({"id": sc_i, "start": st_sc, "end": en_sc, "dur": round(dur, 3), "audio": f"audio/s{sc_i:02d}.mp3"})
+        timings.append({"id": sc_i, "start": st_sc, "end": en_sc, "dur": round(dur, 3), "audio": f"audio/s{sc_i:02d}.wav"})
 
         sc_shots = [j for j in shot_jobs if j[1] == sc_i]
         n_sh = len(sc_shots)
@@ -990,8 +969,8 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
           var sen = Number(sb.dataset.end || 0);
           var sop = 0;
           if (t >= sst && t <= sen) {{
-            var fi = Math.min(0.08, (sen - sst) * 0.15);
-            var fo = Math.min(0.08, (sen - sst) * 0.15);
+            var fi = Math.min(0.04, (sen - sst) * 0.12);
+            var fo = Math.min(0.04, (sen - sst) * 0.12);
             if (t < sst + fi) sop = (t - sst) / Math.max(0.01, fi);
             else if (t > sen - fo) sop = (sen - t) / Math.max(0.01, fo);
             else sop = 1;
@@ -1074,7 +1053,7 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
         "final_mp4": str((REPO_ROOT / f"dharma_{ep_code.lower()}.mp4").resolve()),
         "width": 1080,
         "height": 1920,
-        "audio_master": "audio/episode_voice_master.mp3",
+        "audio_master": "audio/episode_voice_master.wav",
         "scenes": timings,
     }
     (out_dir / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
