@@ -1,15 +1,15 @@
 {
   "nikaya": "mn",
   "sutta_num": 1,
-  "part_idx": 2,
+  "part_idx": 3,
   "edition": "siam_rath",
-  "episode_no": 2,
+  "episode_no": 3,
   "scenes_per_ep": 10,
   "shots_per_scene": 2,
   "last_uid": "mn1",
-  "last_episode_id": "TIPITAKA-MN1-P1",
-  "last_title": "พระไตรปิฎก EP.1 (MN1 (ตอนที่ 1/8)) — รากเหง้าที่จิตเริ่มหลงยึดติด",
-  "last_summary": "เล่าถึงฉากเปิดในป่าสุภควัน การประกาศสอนมูลปริยาย และลักษณะที่ปุถุชนผู้ยังไม่เข้าใจความจริงหลงยึดติดในธาตุทั้งสี่ สัตว์ เทวดา และมาร",
+  "last_episode_id": "TIPITAKA-MN1-P2",
+  "last_title": "พระไตรปิฎก EP.2 (MN1 (ตอนที่ 2/8)) — แม้ในภพพรหมอันสูงส่ง จิตก็ยังหลงยึดติดได้",
+  "last_summary": "เล่าถึงการที่คนทั่วไปผู้ยังไม่เข้าใจความจริงยังคงปรุงแต่งยึดติดและยินดีแม้ในภพพรหมชั้นสูง อสัญญีสัตว์ และอรูปพรหมสามชั้นแรก",
   "last_url": "https://suttacentral.net/mn1/th/siam_rath",
-  "next_uid": "mn1:part2"
+  "next_uid": "mn1:part3"
 }
