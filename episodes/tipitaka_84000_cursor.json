@@ -1,15 +1,15 @@
 {
   "nikaya": "mn",
   "sutta_num": 1,
-  "part_idx": 2,
+  "part_idx": 1,
   "edition": "siam_rath",
-  "episode_no": 2,
+  "episode_no": 1,
   "scenes_per_ep": 6,
   "shots_per_scene": 2,
-  "last_uid": "mn1",
-  "last_episode_id": "TIPITAKA-MN1-P1",
-  "last_title": "พระไตรปิฎก EP.1 (MN1 (ตอนที่ 1/8)) — รากเหง้าแห่งความคิด",
-  "last_summary": "สรุปการเปิดเผยรากเหง้าธรรมะและมุมมองของปุถุชนที่มีต่อธาตุทั้งปวงเรียบร้อยแล้ว",
-  "last_url": "https://suttacentral.net/mn1/th/siam_rath",
-  "next_uid": "mn1:part2"
+  "last_uid": "",
+  "last_episode_id": "",
+  "last_title": "",
+  "last_summary": "",
+  "last_url": "",
+  "next_uid": "mn1"
 }

@@ -151,7 +151,7 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
         "  ]\n"
         "}\n"
     )
-    for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    for mdl in ("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
                 print(f"🪷 [DHARMA_60S_PURE] กำลังเขียนสคริปต์ตาม Prompt 1 ด้วย {mdl} (Free#{k_i})...", flush=True)
@@ -163,6 +163,8 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
                     },
                     timeout=45,
                 )
+                if r.status_code == 404:
+                    break
                 if r.status_code != 200:
                     continue
                 txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
@@ -321,7 +323,7 @@ def _generate_per_scene_synced_voices(
                 "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-38dB:start_silence=0.02,"
                 "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
                 f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
-                "apad=pad_dur=0.45,loudnorm=I=-15:TP=-1.5:LRA=11"
+                f"apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
             )
             subprocess.run(
                 ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
@@ -335,7 +337,7 @@ def _generate_per_scene_synced_voices(
                 [sys.executable, "-m", "edge_tts", "--voice", edge_voice, f"--rate={edge_rate}", f"--pitch={edge_pitch}", "--text", tts_txt, "--write-media", str(edge_raw)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
             )
-            af_e = "highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur=0.45,loudnorm=I=-15:TP=-1.5:LRA=11"
+            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
             subprocess.run(
                 ["ffmpeg", "-y", "-v", "error", "-i", str(edge_raw), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
                 check=True,

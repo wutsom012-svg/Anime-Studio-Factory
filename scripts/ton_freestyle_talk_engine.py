@@ -158,7 +158,7 @@ def _enrich_direct_script(turns: List[Tuple[str, str]], ep_id: str, raw_prompt: 
     meta_scenes: List[Dict[str, Any]] = []
     badge, title, hashtags = "พี่ต้น & เพื่อน", turns[0][1][:45], "#พี่ต้นและเพื่อน"
 
-    for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    for mdl in ("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for key in keys[:5]:
             try:
                 r = requests.post(
@@ -166,6 +166,8 @@ def _enrich_direct_script(turns: List[Tuple[str, str]], ep_id: str, raw_prompt: 
                     json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"}},
                     timeout=45,
                 )
+                if r.status_code == 404:
+                    break
                 if r.status_code != 200:
                     continue
                 txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
@@ -269,7 +271,7 @@ def generate_freestyle_script(topic: str) -> Dict[str, Any]:
         "}\n"
     )
 
-    for mdl in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    for mdl in ("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
                 print(f"💬 [TON_FREESTYLE V10.5] กำลังเขียนบทสไตล์คนจริงด้วย {mdl} (Key#{k_i})...", flush=True)
@@ -281,6 +283,8 @@ def generate_freestyle_script(topic: str) -> Dict[str, Any]:
                     },
                     timeout=55,
                 )
+                if r.status_code == 404:
+                    break
                 if r.status_code != 200:
                     continue
                 txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
@@ -345,7 +349,7 @@ def _write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
 
 
 def _try_gemini_tts(text_th: str, voice_name: str, keys: List[str], out_wav: Path) -> bool:
-    for mdl in ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"):
+    for mdl in ("gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for key in keys[:5]:
             try:
                 r = requests.post(
@@ -360,6 +364,8 @@ def _try_gemini_tts(text_th: str, voice_name: str, keys: List[str], out_wav: Pat
                     },
                     timeout=35,
                 )
+                if r.status_code == 404:
+                    break
                 if r.status_code == 404:
                     break
                 if r.status_code != 200:
