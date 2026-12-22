@@ -19,6 +19,7 @@ MODE_TO_DRIVE_SUBFOLDER = {
     "HOOK_TRIPITAKA": "05_ธรรมะซีนีมาติก_อื่นๆ",
     "SURREAL_DHARMA_ART": "05_ธรรมะซีนีมาติก_อื่นๆ",
     "AUTO_ANIME": "06_อนิเมะ_AutoAnime",
+    "TON_FREESTYLE_TALK": "07_พี่ต้น_ฟรีสไตล์",
     "ANIME": "06_อนิเมะ_AutoAnime",
 }
 

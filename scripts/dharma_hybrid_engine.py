@@ -39,6 +39,7 @@ def _normalize_thai_wf_input(name: str, val: str) -> str:
     s = str(val or "").strip()
     if name == "story_mode":
         if "ธรรมะ 60 วิ" in s or "DHARMA_60S_PURE" in s: return "DHARMA_60S_PURE"
+        if "ฟรีสไตล์" in s or "TON_FREESTYLE_TALK" in s: return "TON_FREESTYLE_TALK"
         if "ต้น & เพื่อน เดินคุย" in s or "WALK_TON_FRIEND" in s: return "WALK_TON_FRIEND"
         if "ต้น & เพื่อน คอมิก" in s or "COMIC_TON_FRIEND" in s: return "COMIC_TON_FRIEND"
         if "เณรน้อย" in s or "WALK_NEN_DHARMA" in s: return "WALK_NEN_DHARMA"
