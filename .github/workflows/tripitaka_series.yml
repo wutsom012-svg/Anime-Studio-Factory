@@ -49,31 +49,15 @@ on:
           - '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
           - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
 
-      source_mode:
-        description: แหล่งข้อมูล (BOOK_FILE=หนังสือเสียง / SUTTACENTRAL_VERBATIM=อ่านตรงฉบับ / SUTTACENTRAL=สารคดีเดิม)
-        type: choice
-        required: false
-        default: SUTTACENTRAL
-        options:
-          - BOOK_FILE
-          - SUTTACENTRAL_VERBATIM
-          - SUTTACENTRAL
-      book_file:
-        description: ชื่อไฟล์ใน episodes/tripitaka_books/ (เว้นว่าง=ไฟล์แรกอัตโนมัติ)
-        type: string
-        required: false
-        default: ''
       clip_length:
-        description: ความยาวคลิปเป้าหมาย (LONG_*=คลิปยาว FFmpeg / SHORT=90วิเดิม)
+        description: ความยาวและรูปแบบบท (VERBATIM = อ่านตรงฉบับ SuttaCentral ไม่ใช้ AI แต่งบท)
         type: choice
         required: false
-        default: SHORT
+        default: LONG_10M
         options:
           - LONG_10M
-          - LONG_15M
-          - LONG_8M
           - LONG_5M
-          - LONG_3M
+          - LONG_15M
           - WHOLE_SUTTA
           - SHORT
       tg_target:
@@ -189,10 +173,9 @@ jobs:
           python scripts/tripitaka_84000_engine.py
 
         env:
-          SOURCE_MODE: ${{ inputs.source_mode || 'SUTTACENTRAL' }}
-          BOOK_FILE: ${{ inputs.book_file || '' }}
-          CLIP_LENGTH: ${{ inputs.clip_length || 'SHORT' }}
-          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
+          SOURCE_MODE: SUTTACENTRAL_VERBATIM
+          CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
+          TG_TARGET: ${{ inputs.tg_target || 'TRIPITAKA' }}
           ASPECT_RATIO: 16:9
       - name: Save SuttaCentral Cursor & Cached Sutta to Repo
         run: |

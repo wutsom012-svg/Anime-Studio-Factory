@@ -936,7 +936,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     n_needed = max(2, int(np.ceil(total_dur / max(10.0, float(cfg["seconds_per_image"])))))
     n_images = min(int(cfg["max_images_cap"]), n_needed)
     print(f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ ({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...", flush=True)
-    prompts = _plan_visual_prompts_zero_llm(n_images, is_landscape=is_land)
+    prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
     shots_dir = HF_PROJECT_DIR / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
     safe_fallback_p = (
@@ -1170,6 +1170,93 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
     concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_wav)], check=True)
     return seg_wavs, seg_durs, master_wav, f"Dual-Voice({vm}: Gem={gem_hits}, Edge={edge_hits})"
+
+
+
+# === [V12.6 SCENE_MATCHED_VISUAL_PROMPTS] ===
+def _v126_plan_scene_matched_prompts(
+    segments: List[str],
+    seg_durs: List[float],
+    n_images: int,
+    pure_engine: Any,
+    is_landscape: bool,
+    is_book: bool,
+) -> List[str]:
+    # ใช้ Gemini API Key อ่านเนื้อหาจริงแต่ละช่วงเวลา แล้วสร้างพรอมพ์ภาพอังกฤษส่ง CF FLUX (ไม่แก้บทพูดเลย!)
+    n_images = max(2, int(n_images))
+    frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+    if is_book:
+        style_suffix = (
+            f"warm healing cinematic 35mm film still, soft golden sunlight, natural botanical garden and cozy peaceful daily life atmosphere, "
+            f"shallow depth of field, NO text, NO watermark, NO cartoon, {frame_tag}"
+        )
+        fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
+        theme_hint = "warm healing Thai mother-and-child life reflection audiobook (daily life, planting trees, sunlit garden, wildflowers, cozy home, peaceful nature)"
+    else:
+        style_suffix = (
+            f"epic theatrical historical documentary film still, 35mm anamorphic lens, ancient Indian forest monastery and Bodhi tree atmosphere, "
+            f"warm clay oil lamp glow contrasting deep twilight teal-indigo shadows, NO text, NO watermark, NO cartoon, {frame_tag}"
+        )
+        fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
+        theme_hint = "authentic ancient Buddhist Tripitaka documentary (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, oil lamps, serene nature)"
+
+    total_dur = sum(seg_durs) or 1.0
+    buckets: List[str] = ["" for _ in range(n_images)]
+    cum = 0.0
+    for txt, d in zip(segments, seg_durs):
+        bi = min(n_images - 1, int((cum / total_dur) * n_images))
+        if len(buckets[bi]) < 260:
+            buckets[bi] = (buckets[bi] + " " + txt).strip()[:260]
+        cum += d
+
+    keys = pure_engine._get_gemini_keys()
+    chosen: List[str] = []
+    if keys:
+        scene_lines = "\n".join(f"{i+1}. {buckets[i] or '(continuous calm transition)'}" for i in range(n_images))
+        prompt = (
+            f"You are a cinematographer creating {n_images} English photography prompts for Cloudflare FLUX.\n"
+            f"Theme: {theme_hint}\n"
+            f"Read each numbered Thai narration excerpt below and create 1 matching English visual scene prompt per number.\n"
+            f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
+            f"NO text, NO letters, NO watermarks, NO 2D cartoon, NO modern messy crowds.\n"
+            f'Return ONLY a JSON array of exactly {n_images} English strings: ["prompt 1", "prompt 2", ...]\n\n'
+            f"Narration excerpts:\n{scene_lines}"
+        )
+        for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
+            for key in keys[:3]:
+                try:
+                    r = requests.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
+                        json={
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": {"temperature": 0.55, "responseMimeType": "application/json"},
+                        },
+                        timeout=45,
+                    )
+                    if r.status_code == 404:
+                        break
+                    if r.status_code != 200:
+                        continue
+                    raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
+                    raw_t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_t, flags=re.IGNORECASE).strip()
+                    arr = json.loads(raw_t)
+                    if isinstance(arr, dict):
+                        arr = arr.get("prompts") or arr.get("scenes") or []
+                    if isinstance(arr, list) and len(arr) >= 2:
+                        chosen = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
+                        print(f"🎬 [V12.6 Scene-Matched Prompts] ใช้ {mdl} คิดพรอมพ์ภาพตรงตามบทครบ {len(chosen)} ฉาก ✅", flush=True)
+                        break
+                except Exception:
+                    continue
+            if chosen:
+                break
+
+    if not chosen:
+        random.shuffle(fallback_pool)
+        chosen = fallback_pool
+        print("⚠️ [V12.6 Scene-Matched Prompts] Gemini ไม่ว่าง -> ใช้คลังภาพสำรองแทน", flush=True)
+
+    return [f"{chosen[i % len(chosen)]}, {style_suffix}" for i in range(n_images)]
 
 
 if __name__ == "__main__":
