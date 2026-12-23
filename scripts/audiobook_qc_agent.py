@@ -1,0 +1,326 @@
+# -*- coding: utf-8 -*-
+# Anime-Studio-Factory V13.1 — Pre-Render AI QC Agent (Audio Acoustic QC + Gemini Vision Contact-Sheet QC)
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import io
+import json
+import re
+import time
+import wave
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+import requests
+from PIL import Image, ImageDraw
+
+API_BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+def _analyze_wav_health(wav_path: Path, text: str) -> Tuple[bool, str, float]:
+    if not wav_path.exists() or wav_path.stat().st_size < 2500:
+        return False, "ไฟล์เสียงหายหรือเล็กเกินไป", 0.0
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            fr = wf.getframerate() or 44100
+            n_frames = wf.getnframes()
+            sw = wf.getsampwidth()
+            ch = wf.getnchannels() or 1
+            raw = wf.readframes(n_frames)
+        dur = n_frames / float(fr)
+        if dur < 0.4:
+            return False, f"เสียงสั้นผิดปกติ ({dur:.2f}s)", dur
+        if sw == 2 and raw:
+            samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+            if ch > 1:
+                samples = samples.reshape(-1, ch).mean(axis=1)
+            rms = float(np.sqrt(np.mean(samples * samples) + 1e-12))
+            rms_db = 20.0 * float(np.log10(rms + 1e-12))
+            if rms_db < -42.0:
+                return False, f"เสียงเงียบผิดปกติ (RMS {rms_db:.1f} dB)", dur
+            frame_sz = max(1, int(fr * 0.05))
+            n_win = len(samples) // frame_sz
+            if n_win >= 10:
+                blk = samples[: n_win * frame_sz].reshape(n_win, frame_sz)
+                blk_rms = np.sqrt(np.mean(blk * blk, axis=1) + 1e-12)
+                silent_ratio = float(np.mean(blk_rms < 0.004))
+                if silent_ratio > 0.72 and dur > 3.0:
+                    return False, f"ช่วงเงียบเกิน {silent_ratio * 100:.0f}% ({dur:.1f}s)", dur
+
+        clean_len = len(re.sub(r"\s+", "", str(text or "")))
+        if clean_len >= 25:
+            min_exp = max(1.0, clean_len / 30.0)
+            max_exp = max(25.0, clean_len / 1.8)
+            if dur < min_exp:
+                return False, f"เสียงอ่านขาดห้วน ({dur:.1f}s จาก {clean_len} ตัวอักษร)", dur
+            if dur > max_exp:
+                return False, f"เสียงยาวผิดปกติ/มีเสียงหลอน ({dur:.1f}s จาก {clean_len} ตัวอักษร)", dur
+        return True, "OK", dur
+    except Exception as ex:
+        return False, f"อ่าน WAV ไม่ได้: {str(ex)[:60]}", 0.0
+
+
+def qc_and_repair_audio_segments(
+    seg_wavs: List[Path],
+    seg_durs: List[float],
+    seg_texts: List[str],
+    resynth_fn: Optional[Callable[[int], Tuple[Path, float]]] = None,
+    max_retries: int = 2,
+) -> Dict[str, Any]:
+    total = len(seg_wavs)
+    failed_initial = []
+    repaired = []
+    still_bad = []
+
+    for i in range(total):
+        ok, reason, _ = _analyze_wav_health(seg_wavs[i], seg_texts[i] if i < len(seg_texts) else "")
+        if ok:
+            continue
+        failed_initial.append({"idx": i + 1, "reason": reason})
+        print(f"🔎 [Audio QC] ท่อน #{i + 1:03d} ไม่ผ่าน: {reason}", flush=True)
+        fixed = False
+        if resynth_fn is not None:
+            for att in range(1, max_retries + 1):
+                try:
+                    print(f"🔧 [Audio QC Repair] ซ่อมเสียงท่อน #{i + 1:03d} รอบ {att}/{max_retries}...", flush=True)
+                    new_wav, new_dur = resynth_fn(i)
+                    ok2, reason2, _ = _analyze_wav_health(new_wav, seg_texts[i] if i < len(seg_texts) else "")
+                    seg_wavs[i] = new_wav
+                    seg_durs[i] = new_dur
+                    if ok2:
+                        repaired.append(i + 1)
+                        fixed = True
+                        print(f"✅ [Audio QC Repair] ท่อน #{i + 1:03d} ผ่านแล้ว ({new_dur:.1f}s)", flush=True)
+                        break
+                    reason = reason2
+                except Exception as ex:
+                    reason = str(ex)[:70]
+        if not fixed:
+            still_bad.append({"idx": i + 1, "reason": reason})
+
+    summary = {
+        "total_segments": total,
+        "initial_failed": len(failed_initial),
+        "repaired": repaired,
+        "still_bad": still_bad,
+    }
+    print(
+        f"🎙️ [Audio QC Summary] ทั้งหมด {total} ท่อน | ผ่านทันที {total - len(failed_initial)} | ซ่อมผ่าน {len(repaired)} | ยังมีปัญหา {len(still_bad)}",
+        flush=True,
+    )
+    return summary
+
+
+def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bool) -> str:
+    cols = 3
+    rows = (len(tile_items) + cols - 1) // cols
+    tw, th = (384, 216) if is_landscape else (240, 384)
+    pad = 8
+    canvas = Image.new("RGB", (cols * tw + (cols + 1) * pad, rows * th + (rows + 1) * pad), (24, 24, 28))
+    dr = ImageDraw.Draw(canvas)
+
+    for pos, (shot_no, img_p) in enumerate(tile_items):
+        r_i, c_i = divmod(pos, cols)
+        x0 = pad + c_i * (tw + pad)
+        y0 = pad + r_i * (th + pad)
+        try:
+            im = Image.open(img_p).convert("RGB").resize((tw, th), Image.LANCZOS)
+            canvas.paste(im, (x0, y0))
+        except Exception:
+            dr.rectangle((x0, y0, x0 + tw, y0 + th), fill=(60, 20, 20))
+        dr.rectangle((x0 + 4, y0 + 4, x0 + 68, y0 + 30), fill=(18, 18, 22))
+        dr.text((x0 + 12, y0 + 10), f"#{shot_no}", fill=(255, 240, 120))
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="JPEG", quality=82, optimize=True)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _extract_json_payload(raw_t: str) -> Any:
+    txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw_t or "").strip(), flags=re.IGNORECASE).strip()
+    try:
+        return json.loads(txt)
+    except Exception:
+        m = re.search(r"(\[[\s\S]*\]|\{[\s\S]*\})", txt)
+        if m:
+            try:
+                return json.loads(m.group(1))
+            except Exception:
+                return []
+    return []
+
+
+def _vision_inspect_grid(
+    tile_items: List[Tuple[int, Path]],
+    excerpts_by_shot: Dict[int, str],
+    is_book: bool,
+    is_landscape: bool,
+    keys: List[str],
+    dead_pairs: set,
+    batch_idx: int,
+) -> List[Dict[str, Any]]:
+    b64_grid = _make_contact_sheet_b64(tile_items, is_landscape=is_landscape)
+    shot_nums = [sn for sn, _ in tile_items]
+    ctx_lines = "\n".join(
+        f"- Shot #{sn}: {excerpts_by_shot.get(sn, '(calm ambient transition)')[:160]}"
+        for sn in shot_nums
+    )
+    if is_book:
+        style_rule = (
+            "1) STYLE: Must look like a soft warm muted wax-crayon / oil-pastel storybook illustration on textured cream paper. "
+            "REJECT if it looks like a real photograph, photorealistic human photo, glossy 3D CGI, dark horror, or harsh neon.\n"
+            "2) MODESTY & ANATOMY: REJECT if any person has bare back, bare shoulders, strapless/revealing clothes, melted/distorted faces, extra fingers, or weird close-up hands.\n"
+        )
+    else:
+        style_rule = (
+            "1) STYLE: Must look like a serene ancient Buddhist documentary film still (Indian/Thai temple, forest, lotus, lamps). "
+            "REJECT if modern clothes, Chinese red lanterns, 2D cartoon, or horror.\n"
+            "2) ANATOMY: REJECT if distorted faces, extra limbs, or inappropriate clothing.\n"
+        )
+
+    prompt = (
+        f"You are a strict Art Director QA inspecting a labeled contact sheet containing shots {shot_nums}.\n"
+        f"Check EVERY numbered panel against these rules:\n"
+        f"{style_rule}"
+        f"3) CLEANLINESS: REJECT if there is garbled text, gibberish letters, logos, or watermarks.\n"
+        f"4) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n\n"
+        f"Thai narration per shot:\n{ctx_lines}\n\n"
+        f"Return ONLY a JSON array for shots that FAILED (return [] if ALL shots pass!).\n"
+        f"Each failed item must be:\n"
+        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English scene prompt that fixes the issue completely, modest full-sleeve cozy clothes, no bare skin, no close-up hands>"}}'
+    )
+
+    models = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium", "gemini-3.1-flash-lite")
+    rot_keys = keys[batch_idx % len(keys):] + keys[:batch_idx % len(keys)] if keys else []
+
+    for mdl in models:
+        for key in rot_keys:
+            if (mdl, key) in dead_pairs:
+                continue
+            try:
+                r = requests.post(
+                    f"{API_BASE_GEMINI}/{mdl}:generateContent?key={key}",
+                    json={
+                        "contents": [{
+                            "parts": [
+                                {"text": prompt},
+                                {"inlineData": {"mimeType": "image/jpeg", "data": b64_grid}},
+                            ]
+                        }],
+                        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
+                    },
+                    timeout=50,
+                )
+                if r.status_code == 404:
+                    for k_all in keys:
+                        dead_pairs.add((mdl, k_all))
+                    break
+                if r.status_code == 429:
+                    dead_pairs.add((mdl, key))
+                    time.sleep(0.8)
+                    continue
+                if r.status_code != 200:
+                    continue
+                raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "")
+                parsed = _extract_json_payload(raw_t)
+                if isinstance(parsed, dict):
+                    parsed = parsed.get("failed") or parsed.get("issues") or parsed.get("shots") or []
+                if isinstance(parsed, list):
+                    valid_set = set(shot_nums)
+                    cleaned = []
+                    for it in parsed:
+                        if not isinstance(it, dict):
+                            continue
+                        try:
+                            sn = int(re.sub(r"[^\d]", "", str(it.get("shot", ""))))
+                        except Exception:
+                            continue
+                        if sn in valid_set:
+                            cleaned.append({
+                                "shot": sn,
+                                "reason": str(it.get("reason") or "QC rejected")[:120],
+                                "fix_prompt": str(it.get("fix_prompt") or "").strip(),
+                            })
+                    return cleaned
+            except Exception:
+                continue
+    return []
+
+
+def qc_and_repair_shots_vision(
+    shot_jpgs: List[Path],
+    buckets: List[str],
+    style_suffix: str,
+    safe_fallback_p: str,
+    is_book: bool,
+    width: int,
+    height: int,
+    keys: List[str],
+    smc: Any,
+    max_rounds: int = 2,
+    max_repairs_per_round: int = 12,
+) -> Dict[str, Any]:
+    if not keys or not shot_jpgs:
+        print("ℹ️ [Vision QC] ข้าม (ไม่มี Gemini Key หรือไม่มีภาพ)", flush=True)
+        return {"enabled": False, "checked": 0, "repaired_count": 0, "repaired_shots": []}
+
+    is_land = width >= height
+    excerpts_by_shot = {i + 1: (buckets[i] if i < len(buckets) else "") for i in range(len(shot_jpgs))}
+    dead_pairs: set = set()
+    to_check = list(range(1, len(shot_jpgs) + 1))
+    repaired_history: List[Dict[str, Any]] = []
+
+    for rnd in range(1, max_rounds + 1):
+        if not to_check:
+            break
+        print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต (กริดละ 6 ภาพ)...", flush=True)
+        failed_all: List[Dict[str, Any]] = []
+        for gi in range(0, len(to_check), 6):
+            batch_nums = to_check[gi : gi + 6]
+            tiles = [(sn, shot_jpgs[sn - 1]) for sn in batch_nums if shot_jpgs[sn - 1].exists()]
+            if not tiles:
+                continue
+            issues = _vision_inspect_grid(
+                tiles, excerpts_by_shot, is_book=is_book, is_landscape=is_land, keys=keys, dead_pairs=dead_pairs, batch_idx=(rnd * 10 + gi)
+            )
+            failed_all.extend(issues)
+
+        if not failed_all:
+            print(f"✅ [Vision QC รอบ {rnd}] ผ่านครบทุกช็อตที่ตรวจ! (0 ภาพพัง)", flush=True)
+            break
+
+        failed_capped = failed_all[:max_repairs_per_round]
+        print(f"🚨 [Vision QC รอบ {rnd}] พบภาพไม่ผ่าน {len(failed_all)} ช็อต -> เจนซ่อมใหม่เฉพาะ {len(failed_capped)} ช็อตนี้!", flush=True)
+        for it in failed_capped:
+            print(f"   • Shot #{it['shot']:02d}: {it['reason']}", flush=True)
+
+        next_check: List[int] = []
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(failed_capped)))) as pool:
+            futs = {}
+            for it in failed_capped:
+                sn = it["shot"]
+                base_fix = it["fix_prompt"] or safe_fallback_p
+                full_fix = f"{base_fix}, modest comfortable full-sleeve clothing, NO bare back, NO close-up hands, {style_suffix}"
+                out_p = shot_jpgs[sn - 1]
+                futs[pool.submit(smc.generate_flux_image_failfast, full_fix, out_p, (width, height), sn + rnd * 100, 40, safe_fallback_p)] = (sn, it["reason"])
+            for fut in as_completed(futs):
+                sn, rsn = futs[fut]
+                try:
+                    ok_reg = bool(fut.result())
+                    repaired_history.append({"round": rnd, "shot": sn, "reason": rsn, "regenerated": ok_reg})
+                    if ok_reg:
+                        next_check.append(sn)
+                except Exception as ex:
+                    print(f"⚠️ [Vision QC Repair #{sn:02d}] เจนใหม่ไม่สำเร็จ: {str(ex)[:70]}", flush=True)
+        to_check = sorted(next_check)
+
+    summary = {
+        "enabled": True,
+        "checked": len(shot_jpgs),
+        "repaired_count": len(repaired_history),
+        "repaired_shots": repaired_history,
+    }
+    print(f"👁️ [Vision QC Summary] ตรวจทั้งหมด {len(shot_jpgs)} ภาพ | สั่งเจนซ่อมเฉพาะจุด {len(repaired_history)} ครั้ง", flush=True)
+    return summary

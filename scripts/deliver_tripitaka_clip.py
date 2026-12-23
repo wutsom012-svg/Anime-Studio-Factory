@@ -52,9 +52,10 @@ def main() -> None:
     cfg = fetch_sheet_control_settings()
 
     drive_url = ""
-    sub_folder = resolve_drive_subfolder("TRIPITAKA_SERIES", ep_code)
+    story_mode = str(meta.get("story_mode") or "TRIPITAKA_SERIES").strip()
+    sub_folder = resolve_drive_subfolder(story_mode, ep_code)
     if str(cfg.get("upload_drive_mode", "MP4_AND_IMAGES")).upper() != "OFF":
-        drive_url = upload_mp4_to_drive(ep_code, mp4_cand, story_mode="TRIPITAKA_SERIES")
+        drive_url = upload_mp4_to_drive(ep_code, mp4_cand, story_mode=story_mode)
         if drive_url:
             _update_sheet_mp4_link(ep_code, title, drive_url)
 

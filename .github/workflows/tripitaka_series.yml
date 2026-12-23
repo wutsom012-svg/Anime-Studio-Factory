@@ -185,7 +185,7 @@ jobs:
         env:
           SOURCE_MODE: SUTTACENTRAL_VERBATIM
           CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
-          TG_TARGET: ${{ inputs.tg_target || 'TRIPITAKA' }}
+          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           ASPECT_RATIO: 16:9
           SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}

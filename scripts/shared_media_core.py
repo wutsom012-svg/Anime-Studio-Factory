@@ -260,7 +260,8 @@ def compress_for_telegram(mp4_path: Path, dur: int, max_mb: float = 48.5) -> Pat
     if size_mb <= max_mb:
         return mp4_path
     print(f"📦 [Core TG] ไฟล์ใหญ่ {size_mb:.1f} MB -> บีบอัดอัตโนมัติให้ต่ำกว่า 50 MB...", flush=True)
-    target_kbps = max(450, int((44.0 * 8192.0) / max(1, dur)) - 128)
+    aud_kbps = 96 if dur > 600 else 128
+    target_kbps = max(120, int((41.0 * 8192.0) / max(1, dur)) - aud_kbps)
     comp = mp4_path.with_name(mp4_path.stem + "_tgcomp.mp4")
     r = subprocess.run(
         [
@@ -268,7 +269,7 @@ def compress_for_telegram(mp4_path: Path, dur: int, max_mb: float = 48.5) -> Pat
             "-c:v", "libx264", "-preset", "fast",
             "-b:v", f"{target_kbps}k", "-maxrate", f"{int(target_kbps * 1.15)}k", "-bufsize", f"{target_kbps * 2}k",
             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(comp),
+            "-c:a", "aac", "-b:a", f"{aud_kbps}k", "-movflags", "+faststart", str(comp),
         ],
         capture_output=True, text=True, timeout=240,
     )

@@ -11,6 +11,7 @@ _SETTINGS_CACHE: dict | None = None
 MODE_TO_DRIVE_SUBFOLDER = {
     "DHARMA_60S_PURE": "01_ธรรมะ60วิ_PURE",
     "TRIPITAKA_SERIES": "02_พระไตรปิฎก_84000",
+    "AUDIOBOOK": "08_หนังสือเสียง_Audiobook",
     "WALK_TON_FRIEND": "03_ต้นและเพื่อน_2D",
     "COMIC_TON_FRIEND": "03_ต้นและเพื่อน_2D",
     "WALK_NEN_DHARMA": "03_ต้นและเพื่อน_2D",
@@ -196,7 +197,8 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str
                 _dur_s = max(10.0, float(_pd.stdout.strip()))
         except Exception:
             pass
-        _vid_kbps = max(200, min(1600, int((21.0 * 8192.0) / _dur_s) - 96))
+        _aud_kbps = 64 if _dur_s > 720 else 96
+        _vid_kbps = max(80, min(1600, int((20.0 * 8192.0) / _dur_s) - _aud_kbps))
         shrunk = p.with_name("drive_upload_comp.mp4")
         subprocess.run(
             [
@@ -204,7 +206,7 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str
                 "-vf", _vf_scale,
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
                 "-b:v", f"{_vid_kbps}k", "-maxrate", f"{int(_vid_kbps * 1.15)}k", "-bufsize", f"{_vid_kbps * 2}k",
-                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(shrunk),
+                "-c:a", "aac", "-b:a", f"{_aud_kbps}k", "-movflags", "+faststart", str(shrunk),
             ],
             check=True,
         )
@@ -238,6 +240,9 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str
             print(f"⚠️ อัปโหลด MP4 ขึ้น Drive HTTP {r.status_code}: {r.text[:140]}", flush=True)
     except Exception as e:
         print(f"⚠️ อัปโหลด MP4 ขึ้น Drive error: {str(e)[:120]}", flush=True)
+    finally:
+        if send_p != p and send_p.exists():
+            send_p.unlink(missing_ok=True)
     return ""
 
 

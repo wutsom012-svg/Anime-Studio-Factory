@@ -174,6 +174,8 @@ def should_handle_current_run() -> bool:
             print("ℹ️ [Cron Safe] ยังไม่มีไฟล์หนังสือใน episodes/tripitaka_books/ -> สลับไปรันโหมดพระไตรปิฎกสั้น (SuttaCentral) อัตโนมัติ", flush=True)
             return False
         return True
+    if cfg["clip_length"] == "SHORT":
+        return False
     if cfg["source_mode"] == "SUTTACENTRAL_VERBATIM":
         return True
     if cfg["clip_length"].startswith("LONG") or cfg["clip_length"] == "WHOLE_SUTTA":
@@ -606,7 +608,10 @@ def _render_subtitle_pngs_chromium(
 ) -> List[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     font_css = ""
-    local_font = REPO_ROOT / "_fonts" / "Kanit-Bold.ttf"
+    local_font = next((p for p in (
+        REPO_ROOT / "_fonts" / "Kanit-Bold.ttf",
+        Path.home() / ".local" / "share" / "fonts" / "Kanit-Bold.ttf",
+    ) if p.exists() and p.stat().st_size > 20_000), REPO_ROOT / "_fonts" / "Kanit-Bold.ttf")
     if local_font.exists() and local_font.stat().st_size > 20_000:
         b64_f = base64.b64encode(local_font.read_bytes()).decode("ascii")
         font_css = f"@font-face {{ font-family: 'KanitLocal'; src: url(data:font/ttf;base64,{b64_f}) format('truetype'); font-weight: 700; }}"
@@ -955,7 +960,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
 
     script_obj = {
         "episode_id": ep_code,
-        "story_mode": "TRIPITAKA_SERIES",
+        "story_mode": "AUDIOBOOK" if cfg["source_mode"] == "BOOK_FILE" else "TRIPITAKA_SERIES",
         "source_mode": cfg["source_mode"],
         "title": title,
         "principle": principle,
@@ -1040,6 +1045,64 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
     print(f"✅ เจนภาพสำเร็จ {len(ok_map)}/{n_images} ภาพ", flush=True)
 
+    # 2.5) V13.1 Pre-Render AI QC Agent (ตรวจเสียง WAV + ซ่อมเฉพาะท่อนพัง + ตรวจภาพ Gemini Vision กริด 6 ช็อต -> เจนใหม่เฉพาะภาพพัง!)
+    if os.environ.get("ENABLE_AUDIOBOOK_QC", "true").strip().lower() in ("1", "true", "yes", "on"):
+        try:
+            import audiobook_qc_agent as _qc_ag
+            _qc_keys = list(pure_engine._get_gemini_keys() or [])
+            _qc_pairs = cfg.get("_qa_pairs") or [("MALE", s) for s in segments]
+            _qc_vmap = {
+                "MOM": ("Vindemiatrix", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
+                "SON": ("Orus", "Polite, earnest young Thai man asking his mother a heartfelt question"),
+                "MALE": ("Charon", "Warm, calm, grounded Thai male Tripitaka documentary narrator speaking steadily"),
+            }
+            def _qc_resynth_one(seg_i: int):
+                spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
+                gv_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
+                out_w = seg_wavs[seg_i]
+                raw_w = out_w.with_name(f"_qc_raw_{seg_i + 1:03d}.wav")
+                rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)] if _qc_keys else []
+                if rot_k and pure_engine._try_gemini_tts_chunk(pure_engine._normalize_dharma_tts_text(txt_i), gv_i, rot_k, raw_w, hint_i):
+                    if raw_w.exists() and raw_w.stat().st_size > 2000:
+                        sp_v = float(cfg.get("voice_speed") or 0.95)
+                        af_q = (
+                            "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
+                            "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                            f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur=0.50,loudnorm=I=-15:TP=-1.5:LRA=11"
+                        )
+                        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                        raw_w.unlink(missing_ok=True)
+                        return out_w, pure_engine._probe_duration(out_w)
+                return out_w, seg_durs[seg_i]
+            _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
+            if _qc_audio.get("repaired"):
+                _ct_p = audio_dir / "_concat_voice.txt"
+                _ct_p.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(_ct_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_master_wav)], check=True)
+                total_dur = round(sum(seg_durs), 3)
+            _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
+            _qc_frame = "wide 16:9 horizontal landscape composition" if is_land else "vertical 9:16 portrait composition"
+            _qc_style = (
+                f"soft warm muted wax crayon and oil pastel storybook illustration, textured cream paper grain, cozy earthy pastel tones, modest full-sleeve casual clothes, NO real photograph, NO bare back, NO close-up hands, NO text, {_qc_frame}"
+                if cfg["source_mode"] == "BOOK_FILE" else
+                f"serene ancient Buddhist documentary film still, warm clay oil lamp glow, NO text, NO cartoon, {_qc_frame}"
+            )
+            _qc_fb = (
+                f"soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}"
+                if cfg["source_mode"] == "BOOK_FILE" else safe_fallback_p
+            )
+            _qc_vis = _qc_ag.qc_and_repair_shots_vision(
+                shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
+                is_book=(cfg["source_mode"] == "BOOK_FILE"),
+                width=width, height=height,
+                keys=_qc_keys, smc=smc, max_rounds=2, max_repairs_per_round=12,
+            )
+            (HF_PROJECT_DIR / "qc_report.json").write_text(
+                json.dumps({"audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception as _qce:
+            print(f"⚠️ [V13.1 AI QC Skip] {str(_qce)[:100]}", flush=True)
+
     # 3) มิกซ์เสียงพากย์ + เพลงคลอ
     master_audio_wav = pure_engine._build_master_audio_wav(
         HF_PROJECT_DIR, audio_dir, total_dur, bgm_vol=float(cfg["bgm_volume"])
@@ -1061,7 +1124,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         "dharma_principle": principle,
         "sutta_ref": sutta_ref,
         "hashtags": "#หนังสือเสียงธรรมะ #พระไตรปิฎก #ธรรมะ" if cfg["source_mode"] == "BOOK_FILE" else "#พระไตรปิฎก #อ่านตรงฉบับ #SuttaCentral",
-        "story_mode": "TRIPITAKA_SERIES",
+        "story_mode": "AUDIOBOOK" if cfg["source_mode"] == "BOOK_FILE" else "TRIPITAKA_SERIES",
         "source_mode": cfg["source_mode"],
         "duration": total_dur,
         "duration_sec": total_dur,
@@ -1106,37 +1169,49 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
 
 # === [V12.5 DUAL_VOICE_AUDIOBOOK_ADDON] ===
 COZY_BOOK_VISUAL_PROMPTS = [
-    "warm sunlit botanical wildflower meadow swaying gently in golden morning breeze, soft pastel glow, peaceful healing atmosphere",
-    "cozy minimalist sunlit wooden table beside open window overlooking lush green garden, warm cup of herbal tea, soft morning light rays, tranquil mood",
-    "gentle warm sunrise over misty green valley with blooming pastel wildflowers in foreground, calm hopeful healing mood",
-    "quiet wooden porch overlooking a serene lotus pond and blooming garden flowers at golden hour, soft warm light, contemplative stillness",
-    "sunbeams filtering through soft green leaves of a grand sheltering tree in a peaceful park, floating golden dust motes, warm natural tones",
-    "close-up of delicate blooming cosmos and daisies bathed in warm amber sunset light, soft dreamy cream background, peaceful healing aesthetic",
-    "tranquil winding garden path lined with soft wildflowers leading toward warm morning horizon, gentle warm pastel sky",
-    "calm mirror-like lake reflecting soft pastel pink and gold sunset clouds, gentle ripples, serene meditative atmosphere",
-    "warm cozy reading nook by a sunlit window with soft linen curtains and potted green plants, peaceful afternoon sunlight",
-    "gentle rain droplets glistening on fresh green leaves with warm golden sunlight breaking through clouds, renewal and acceptance mood",
-    "vast peaceful meadow of blooming flowers under a soft golden twilight sky, serene warm glow, gentle pastel palette",
-    "quiet sunlit riverside with gentle flowing water and overhanging green willow branches, peaceful warm natural light",
+    "soft muted warm wax crayon and oil pastel storybook illustration of a peaceful wildflower meadow swaying in gentle morning breeze on textured cream paper",
+    "soft muted warm pastel crayon illustration of a cozy sunlit wooden table with a warm ceramic teacup beside a garden window, hand-drawn textured paper grain",
+    "gentle muted warm colored-pencil and crayon illustration of a sunlit green valley with pastel wildflowers at sunrise, calm healing storybook art",
+    "cozy muted warm crayon storybook illustration of a quiet wooden porch overlooking a calm lotus pond and garden flowers in soft golden light",
+    "warm muted oil pastel illustration of soft sunbeams filtering through gentle green leaves of a sheltering tree, earthy pastel colors, textured cream paper",
+    "soft warm muted crayon illustration of blooming cosmos and daisies bathed in gentle amber twilight, dreamy hand-drawn storybook aesthetic",
+    "peaceful muted pastel crayon illustration of a winding garden path lined with wildflowers toward a warm sunrise horizon, gentle grain",
+    "serene muted warm crayon storybook illustration of a calm lake reflecting pastel peach and soft gold sunset clouds, quiet meditative mood",
+    "cozy warm muted wax crayon illustration of a sunlit reading corner with linen curtains and potted plants, peaceful afternoon glow",
+    "gentle muted oil pastel illustration of fresh green leaves glistening after light rain with soft golden sun breaking through clouds",
+    "warm muted crayon storybook illustration of a small green seedling growing in rich soil watered gently under soft morning light",
+    "peaceful muted pastel crayon illustration of a quiet riverside with gentle flowing water and warm overhanging willow branches",
 ]
 
 
 def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_chars: int = 320) -> List[Tuple[str, str]]:
+    # V13.1: ไม่เอาคำนำหน้าทุกแบบ (ลูกถาม:/แม่ตอบ:/แม่ถาม:/ลูกตอบ:) + สลับเสียงแม่-ลูกอัตโนมัติแม้ต้นฉบับไม่มีคำนำหน้า
     vm = str(voice_mode or "DUAL_MOM_SON").upper()
     paras = [p.strip() for p in re.split(r"\n+", _clean_text(text)) if p.strip()]
     cur_spk = "MALE" if vm.startswith("SINGLE_MALE") else "MOM"
     tagged: List[Tuple[str, str]] = []
+    hdr_skip = re.compile(r"^(?:ลูกถาม\s*[–—-]\s*แม่ตอบ|แม่ถาม\s*[–—-]\s*ลูกตอบ|ถาม\s*[–—-]\s*ตอบ)$")
+    son_prefix = re.compile(r"^(?:ลูกถาม|ลูกตอบ|ลูกชาย|ผู้ถาม)\s*[:：]\s*")
+    mom_prefix = re.compile(r"^(?:แม่ตอบ|แม่ถาม|คุณแม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*")
+    son_greet = re.compile(r"^(?:แม่จ๋า|คุณแม่จ๋า|แม่ครับ|แม่คะ|คุณแม่ครับ|คุณแม่คะ)")
+    mom_greet = re.compile(r"^(?:ลูกจ๋า|ลูกแม่|ลูกครับ|ลูกคะ)")
+    mom_heads = ("บทที่ ", "เรื่องใกล้ตัว", "ธรรมะที่อยู่ในเรื่องนี้", "ชวนลูก", "ก่อนจบบท", "คำที่แม่ฝากไว้")
+
     for p in paras:
-        if p in ("ลูกถาม – แม่ตอบ", "ลูกถาม - แม่ตอบ", "ลูกถาม-แม่ตอบ"):
+        if hdr_skip.match(p):
             continue
-        if vm.startswith("DUAL"):
-            if re.match(r"^(?:ลูกถาม|ลูกชาย|ผู้ถาม)\s*[:：]\s*", p):
+        if son_prefix.match(p):
+            if vm.startswith("DUAL"):
                 cur_spk = "SON"
-                p = re.sub(r"^(?:ลูกถาม|ลูกชาย|ผู้ถาม)\s*[:：]\s*", "", p).strip()
-            elif re.match(r"^(?:แม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*", p):
+            p = son_prefix.sub("", p).strip()
+        elif mom_prefix.match(p):
+            if vm.startswith("DUAL"):
                 cur_spk = "MOM"
-                p = re.sub(r"^(?:แม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*", "", p).strip()
-            elif any(p.startswith(h) for h in ("บทที่ ", "เรื่องใกล้ตัว", "ธรรมะที่อยู่ในเรื่องนี้", "ชวนลูก", "ก่อนจบบท", "คำที่แม่ฝากไว้")):
+            p = mom_prefix.sub("", p).strip()
+        elif vm.startswith("DUAL"):
+            if son_greet.match(p):
+                cur_spk = "SON"
+            elif mom_greet.match(p) or any(p.startswith(h) for h in mom_heads):
                 cur_spk = "MOM"
         if p:
             tagged.append((cur_spk, p))
@@ -1150,7 +1225,6 @@ def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_cha
             else:
                 out.append((spk, pc))
     return out
-
 
 _v124_orig_plan_visuals = _plan_visual_prompts_zero_llm
 def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
@@ -1331,12 +1405,12 @@ def _v126_plan_scene_matched_prompts(
     frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
     if is_book:
         style_suffix = (
-            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
-            f"gentle smudged waxy pastel strokes and soft grainy edges, soft golden sunlight, natural botanical garden and cozy peaceful daily life atmosphere, "
-            f"warm honey-amber, soft peach, cream, and sage green palette, tender healing mood, NO text, NO watermark, {frame_tag}"
+            f"soft warm muted wax crayon and oil pastel storybook illustration, gentle hand-drawn colored pencil texture on warm cream paper grain, "
+            f"cozy muted earthy pastel palette, modest comfortable full-sleeve casual clothing, gentle warm lighting, peaceful healing picture-book mood, "
+            f"NO real photograph, NO photorealism, NO 3D CGI, NO bare skin, NO bare back, NO close-up hands, NO text, NO watermark, {frame_tag}"
         )
         fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
-        theme_hint = "warm healing Thai mother-and-child life reflection illustrated audiobook (daily life, planting trees, sunlit garden, wildflowers, cozy home, peaceful nature, rendered in soft warm wax crayon and oil pastel art)"
+        theme_hint = "warm muted wax-crayon and oil-pastel storybook illustration for a Thai mother-and-child reflection audiobook (planting a small tree, sunlit wildflowers, cozy modest daily life, calm nature; NEVER photorealistic photos, NEVER bare shoulders/back, NEVER close-up hands)"
     else:
         style_suffix = (
             f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
