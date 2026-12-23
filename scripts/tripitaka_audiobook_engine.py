@@ -414,7 +414,7 @@ def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str
         f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
         f"gentle smudged waxy pastel strokes and soft grainy edges, authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
         f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, gentle floating warm golden dust motes, "
-        f"peaceful contemplative healing mood, delicate hand-colored charm, NO text, NO watermark, {frame_tag}"
+        f"peaceful contemplative healing mood, delicate hand-colored charm, NO real photograph, NO photorealism, NO 3D CGI, NO revealing clothes, NO close-up hands, NO text, NO watermark, {frame_tag}"
     )
     chosen = list(FALLBACK_VISUAL_PROMPTS)
     random.shuffle(chosen)
@@ -1003,11 +1003,16 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
     shots_dir = HF_PROJECT_DIR / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
+    _fb_frame = "wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration"
     safe_fallback_p = (
-        "hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
-        "gentle smudged waxy pastel strokes and soft grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
-        "glowing honey-amber earthen oil lamp, soft warm twilight sky, NO text, NO watermark, "
-        + ("wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration")
+        f"soft muted warm wax crayon and oil pastel storybook illustration, visible textured cream cotton sketchbook paper, "
+        f"gentle smudged waxy pastel strokes and soft grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
+        f"cozy muted earthy pastel tones, NO real photograph, NO bare skin, NO close-up hands, NO text, NO watermark, {_fb_frame}"
+        if cfg["source_mode"] == "BOOK_FILE" else (
+            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
+            f"gentle smudged waxy pastel strokes and soft grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
+            f"glowing honey-amber earthen oil lamp, soft warm twilight sky, NO real photograph, NO photorealism, NO text, NO watermark, {_fb_frame}"
+        )
     )
     ok_map: Dict[int, Path] = {}
 
@@ -1085,7 +1090,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
             _qc_style = (
                 f"soft warm muted wax crayon and oil pastel storybook illustration, textured cream paper grain, cozy earthy pastel tones, modest full-sleeve casual clothes, NO real photograph, NO bare back, NO close-up hands, NO text, {_qc_frame}"
                 if cfg["source_mode"] == "BOOK_FILE" else
-                f"serene ancient Buddhist documentary film still, warm clay oil lamp glow, NO text, NO cartoon, {_qc_frame}"
+                f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, ancient Indian forest monastery and Bodhi tree atmosphere, warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, modest traditional robes if people appear, NO real photograph, NO photorealism, NO 3D CGI, NO revealing clothes, NO close-up hands, NO text, NO watermark, {_qc_frame}"
             )
             _qc_fb = (
                 f"soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}"
@@ -1235,7 +1240,7 @@ def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str
         chosen = list(COZY_BOOK_VISUAL_PROMPTS)
         random.shuffle(chosen)
         return [
-            f"{chosen[i % len(chosen)]}, hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, cozy warm honey-amber, soft peach, cream, and sage green palette, NO text, NO watermark, {frame_tag}"
+            f"{chosen[i % len(chosen)]}, hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, cozy warm honey-amber, soft peach, cream, and sage green palette, modest full-sleeve casual clothing, NO real photograph, NO bare back, NO close-up hands, NO text, NO watermark, {frame_tag}"
             for i in range(n_images)
         ]
     return _v124_orig_plan_visuals(n_images, is_landscape)
@@ -1445,8 +1450,8 @@ def _v126_plan_scene_matched_prompts(
                 f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English illustration scene prompt per number.\n"
                 f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
                 f"Describe every scene purely as a cozy, gentle, hand-drawn wax crayon and soft oil pastel illustration on textured cream cotton sketchbook paper with warm pastel colors, soft smudged shading, and handmade grainy strokes. "
-                f"Vary composition framing (wide landscape view, medium scene, gentle close-up, over-the-shoulder, cozy nature detail) so consecutive scenes never look identical. "
-                f"NO photography, NO camera terms, NO bokeh, NO 3D render, NO glossy digital look, NO harsh black outlines, NO text, NO letters, NO watermarks, NO modern messy crowds.\n"
+                f"Vary composition framing (wide landscape view, medium scene, cozy medium-wide vignette, over-the-shoulder, gentle distant nature detail) so consecutive scenes never look identical. "
+                f"STRICT MODESTY & ANATOMY: People MUST wear modest full-coverage clothing (for storybook, cozy full-sleeve casual wear; for Tripitaka, modest traditional robes; NEVER bare back, bare shoulders, or revealing attire). Avoid close-up hands or fingers. NO photography, NO camera terms, NO bokeh, NO 3D render, NO glossy digital look, NO harsh black outlines, NO text, NO letters, NO watermarks, NO modern messy crowds.\n"
                 f'Return ONLY a JSON array of exactly {need} English strings: ["prompt 1", "prompt 2", ...]\n\n'
                 f"Narration excerpts:\n{scene_lines}"
             )

@@ -175,9 +175,10 @@ def _vision_inspect_grid(
         )
     else:
         style_rule = (
-            "1) STYLE: Must look like a serene ancient Buddhist documentary film still (Indian/Thai temple, forest, lotus, lamps). "
-            "REJECT if modern clothes, Chinese red lanterns, 2D cartoon, or horror.\n"
-            "2) ANATOMY: REJECT if distorted faces, extra limbs, or inappropriate clothing.\n"
+            "1) STYLE: Must look like a soft warm muted wax-crayon / oil-pastel storybook illustration of a serene ancient Buddhist setting "
+            "(Indian/Thai forest monastery, Bodhi tree, sandstone stupa, lotus pond, clay oil lamps) on textured cream paper. "
+            "REJECT if it looks like a real photograph, photorealistic CGI, glossy digital art, Chinese red lanterns, modern clothes, dark horror, or harsh neon.\n"
+            "2) MODESTY & ANATOMY: REJECT if distorted faces, extra limbs/fingers, weird close-up hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
         )
 
     prompt = (
@@ -189,7 +190,7 @@ def _vision_inspect_grid(
         f"Thai narration per shot:\n{ctx_lines}\n\n"
         f"Return ONLY a JSON array for shots that FAILED (return [] if ALL shots pass!).\n"
         f"Each failed item must be:\n"
-        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English scene prompt that fixes the issue completely, modest full-sleeve cozy clothes, no bare skin, no close-up hands>"}}'
+        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English wax-crayon storybook scene prompt that fixes the issue completely, modest full-coverage attire, no revealing clothes, no close-up hands>"}}'
     )
 
     models = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium", "gemini-3.1-flash-lite")
@@ -302,7 +303,12 @@ def qc_and_repair_shots_vision(
             for it in failed_capped:
                 sn = it["shot"]
                 base_fix = it["fix_prompt"] or safe_fallback_p
-                full_fix = f"{base_fix}, modest comfortable full-sleeve clothing, NO bare back, NO close-up hands, {style_suffix}"
+                _attire_guard = (
+                    "modest comfortable full-sleeve casual clothing, NO bare back, NO bare shoulders, NO close-up hands"
+                    if is_book else
+                    "modest full-coverage traditional robes if people appear, NO revealing clothes, NO close-up hands"
+                )
+                full_fix = f"{base_fix}, {_attire_guard}, {style_suffix}"
                 out_p = shot_jpgs[sn - 1]
                 futs[pool.submit(smc.generate_flux_image_failfast, full_fix, out_p, (width, height), sn + rnd * 100, 40, safe_fallback_p)] = (sn, it["reason"])
             for fut in as_completed(futs):
