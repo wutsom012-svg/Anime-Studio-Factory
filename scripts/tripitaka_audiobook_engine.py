@@ -117,7 +117,7 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
     cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"]).upper()
     cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"])
     cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON").upper()
-    cfg["ep_query"] = _read_input("ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
+    cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
     cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="")
     cfg["exec_stage"] = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO").upper()
 
@@ -716,7 +716,7 @@ def _render_long_video_ffmpeg(
     seg_mp4s: List[Path] = []
     cum_t = 0.0
     for idx, (dur, s_cues) in enumerate(zip(seg_durs, cue_plan if cue_plan else [[] for _ in seg_durs])):
-        img_idx = min(len(shot_jpgs) - 1, int(cum_t // sec_per_img) % len(shot_jpgs)) if shot_jpgs else 0
+        img_idx = min(len(shot_jpgs) - 1, int((cum_t / max(1.0, total_dur)) * len(shot_jpgs))) if shot_jpgs else 0
         src_img = shot_jpgs[img_idx]
         if src_img not in prep_cache:
             prep_cache[src_img] = _prep_2x_cover_jpg(src_img, work_dir / f"_prep_{len(prep_cache):03d}.jpg", width * 2, height * 2)
@@ -840,7 +840,9 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         # อ่านตามต้นฉบับ 100% ไม่ผ่าน LLM ย่อ/แต่งเด็ดขาด!
         narration_text = parts[part_idx - 1]
 
-        slug = re.sub(r"[^A-Za-z0-9]+", "_", book_path.stem).strip("_")[:20].upper() or "BOOK"
+        _mv = re.search(r"เล่ม\s*(\d+)", book_path.stem)
+        _mc = re.search(r"บทที่\s*(\d+)", book_path.stem)
+        slug = f"V{_mv.group(1)}_CH{_mc.group(1)}" if (_mv and _mc) else (f"CH{_mc.group(1)}" if _mc else (re.sub(r"[^A-Za-z0-9]+", "_", book_path.stem).strip("_")[:18].upper() or "BOOK"))
         ep_code = f"BOOK-{slug}-P{part_idx}"
         title = f"{book_path.stem} (ตอนที่ {part_idx}/{total_parts})"
         sutta_ref = f"BOOK: {book_path.name} | Part {part_idx}/{total_parts}"

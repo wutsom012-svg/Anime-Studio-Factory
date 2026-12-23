@@ -189,14 +189,22 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str
             pass
         _vf_scale = "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=16/9" if _is_land else "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,setdar=9/16"
         print(f"🗜️ คลิปขนาด {size_mb:.1f} MB (เกิน 25 MB สำหรับ GAS Drive) -> บีบเบาๆ {'16:9' if _is_land else '9:16'} ก่อนอัปขึ้น Drive...", flush=True)
+        _dur_s = 60.0
+        try:
+            _pd = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(p)], capture_output=True, text=True, timeout=15)
+            if _pd.stdout.strip():
+                _dur_s = max(10.0, float(_pd.stdout.strip()))
+        except Exception:
+            pass
+        _vid_kbps = max(200, min(1600, int((21.0 * 8192.0) / _dur_s) - 96))
         shrunk = p.with_name("drive_upload_comp.mp4")
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", str(p),
                 "-vf", _vf_scale,
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "26",
-                "-maxrate", "1800k", "-bufsize", "3600k",
-                "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", str(shrunk),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+                "-b:v", f"{_vid_kbps}k", "-maxrate", f"{int(_vid_kbps * 1.15)}k", "-bufsize", f"{_vid_kbps * 2}k",
+                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(shrunk),
             ],
             check=True,
         )

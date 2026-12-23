@@ -85,7 +85,7 @@ jobs:
         run: |
           BOOK_IN="${{ inputs.book_file || '' }}"
           if [ -z "$BOOK_IN" ] && [ "${{ github.event_name }}" = "push" ]; then
-            BOOK_IN=$(git diff --name-only HEAD~1 HEAD -- 'episodes/tripitaka_books/*' | grep -E '\.(docx|txt|md)$' | head -n 1 || true)
+            BOOK_IN=$(git -c core.quotepath=false diff --name-only HEAD~1 HEAD -- 'episodes/tripitaka_books/*' | grep -E '\.(docx|txt|md)$' | head -n 1 || true)
           fi
           echo "book_file=${BOOK_IN}" >> "$GITHUB_OUTPUT"
           echo "📚 Target Book: ${BOOK_IN:-<auto-first>}"
