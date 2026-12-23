@@ -49,13 +49,48 @@ on:
           - '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
           - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
 
+      source_mode:
+        description: แหล่งข้อมูล (BOOK_FILE=หนังสือเสียง / SUTTACENTRAL_VERBATIM=อ่านตรงฉบับ / SUTTACENTRAL=สารคดีเดิม)
+        type: choice
+        required: false
+        default: BOOK_FILE
+        options:
+          - BOOK_FILE
+          - SUTTACENTRAL_VERBATIM
+          - SUTTACENTRAL
+      book_file:
+        description: ชื่อไฟล์ใน episodes/tripitaka_books/ (เว้นว่าง=ไฟล์แรกอัตโนมัติ)
+        type: string
+        required: false
+        default: ''
+      clip_length:
+        description: ความยาวคลิปเป้าหมาย (LONG_*=คลิปยาว FFmpeg / SHORT=90วิเดิม)
+        type: choice
+        required: false
+        default: LONG_10M
+        options:
+          - LONG_10M
+          - LONG_15M
+          - LONG_8M
+          - LONG_5M
+          - LONG_3M
+          - WHOLE_SUTTA
+          - SHORT
+      tg_target:
+        description: กลุ่ม Telegram ปลายทาง (YOUTUBE=TG_YOUTUBE / TRIPITAKA=TG_TRIPITAKA)
+        type: choice
+        required: false
+        default: YOUTUBE
+        options:
+          - YOUTUBE
+          - TRIPITAKA
 permissions:
   contents: write
 
 jobs:
   render-tripitaka:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       STORY_MODE: TRIPITAKA_SERIES
       DRIVE_SUBFOLDER: 02_พระไตรปิฎก_SuttaCentral
@@ -141,7 +176,7 @@ jobs:
           curl -sL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o ~/.local/share/fonts/Kanit-Bold.ttf || true
           curl -sL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-SemiBold.ttf" -o ~/.local/share/fonts/Kanit-SemiBold.ttf || true
           fc-cache -f >/dev/null 2>&1 || true
-          pip install -q pyyaml requests pillow numpy edge-tts google-genai pythainlp
+          pip install -q pyyaml requests pillow numpy edge-tts google-genai pythainlp pypdf
 
       - name: Install HyperFrames & Playwright Chromium
         if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
@@ -153,19 +188,26 @@ jobs:
         run: |
           python scripts/tripitaka_84000_engine.py
 
+        env:
+          SOURCE_MODE: ${{ inputs.source_mode || 'BOOK_FILE' }}
+          BOOK_FILE: ${{ inputs.book_file || '' }}
+          CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
+          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
+          ASPECT_RATIO: 16:9
       - name: Save SuttaCentral Cursor & Cached Sutta to Repo
         run: |
-          if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ | grep -q .; then
+          if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ episodes/tripitaka_book_cursor.json | grep -q .; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/
+            [ -f episodes/tripitaka_book_cursor.json ] && git add episodes/tripitaka_book_cursor.json || true
             git commit -m "chore(tripitaka): advance SuttaCentral cursor & cache sutta [skip ci]"
             git pull --rebase origin main || true
             git push origin main || true
           fi
 
       - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
-        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+        if: (env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.SKIP_HF_RENDER != 'true'
         run: |
           node scripts/hf_render_runner.mjs
 
@@ -173,3 +215,18 @@ jobs:
         if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
         run: |
           python scripts/deliver_tripitaka_clip.py
+        env:
+          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
+          TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+      - name: Backup Long MP4 Artifact (7d)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripitaka-long-mp4-${{ github.run_number }}
+          path: |
+            tripitaka_*.mp4
+            dharma_*.mp4
+            !_hf_project/**
+          if-no-files-found: ignore
+          retention-days: 7

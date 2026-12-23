@@ -1,0 +1,1028 @@
+# -*- coding: utf-8 -*-
+# Anime-Studio-Factory V12.4-v3 — Isolated Tripitaka Audiobook & Verbatim Engine
+# - BOOK_FILE: ดึงข้อความ Pure-Python (.docx/.txt/.md/.pdf) อ่านเป๊ะทุกคำ ไม่ใช้ AI ย่อ/แต่ง
+# - SUTTACENTRAL_VERBATIM: ดึงพระสูตร SuttaCentral (เช่น mn1) อ่านตรงฉบับเป๊ะ 100% ไม่ใช้ AI ย่อ
+# - SUTTACENTRAL + SHORT: ส่งกลับให้ tripitaka_84000_engine เดิมทำงาน (9:16 10 ซีน) ไม่โดนบล็อก!
+# - Cron Safe: ถ้ารันตาม schedule แล้วยังไม่มีไฟล์หนังสือใน episodes/tripitaka_books/ จะสลับกลับโหมดพระไตรปิฎกสั้นให้อัตโนมัติไม่แครช
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import html as html_lib
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import requests
+from PIL import Image, ImageDraw
+
+if "__file__" in globals():
+    REPO_ROOT = Path(__file__).resolve().parent.parent
+elif Path("/content/Anime-Studio-Factory").exists():
+    REPO_ROOT = Path("/content/Anime-Studio-Factory").resolve()
+else:
+    REPO_ROOT = Path.cwd().resolve()
+
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
+BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
+BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
+
+DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 28, 'max_images_cap': 20, 'max_tts_chunk_chars': 320, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
+
+CLIP_LENGTH_MINUTES = {
+    "SHORT": 0,
+    "LONG_3M": 3,
+    "LONG_5M": 5,
+    "LONG_8M": 8,
+    "LONG_10M": 10,
+    "LONG_15M": 15,
+    "WHOLE_SUTTA": 20,
+}
+
+FALLBACK_VISUAL_PROMPTS = [
+    "wide serene ancient Indian forest monastery grove at twilight, sacred Bodhi tree, glowing clay oil lamp on stone step, calm misty teal and amber atmosphere",
+    "peaceful sandstone stupa nestled inside tranquil bamboo and banyan forest at dawn, warm golden sunlight filtering through soft fog",
+    "still dark mirror lotus pond inside an ancient Buddhist sanctuary courtyard reflecting warm flickering clay lamps at blue hour",
+    "ancient carved stone temple walkway lined with quiet earthen oil lamps, soft golden dust motes floating through deep twilight mist",
+    "calm mountain valley viewed from an ancient teakwood sanctuary balcony at golden sunrise, drifting white clouds, serene meditative mood",
+    "close-up of a single antique brass water bowl resting on weathered sandstone beside a fallen Bodhi leaf, warm candlelight bokeh",
+    "tranquil ancient river bending gently past misty sandstone banks and ancient fig trees at dusk, soft amber horizon reflection",
+    "blooming white sacred lotus rising calmly above dark tranquil pond water under soft diagonal morning sunbeams",
+    "quiet meditation clearing beneath colossal ancient roots illuminated by soft dappled amber light, peaceful forest stillness",
+    "warm glowing earthen lamps arranged gracefully along ancient stone monastery steps at twilight, deep indigo shadows",
+    "vast tranquil sky at sunset over ancient forest canopy and distant sandstone sanctuary spire, contemplative silence",
+    "gentle mist rolling across a peaceful sacred lotus lake framed by ancient gnarled Bodhi branches at blue hour",
+]
+
+_TTS_COOLDOWN_LOCK = threading.Lock()
+_TTS_FAIL_STREAK = 0
+_TTS_PAUSE_UNTIL = 0.0
+
+
+def _write_gh_env(k: str, v: str) -> None:
+    gh_env = os.environ.get("GITHUB_ENV", "").strip()
+    if gh_env:
+        with open(gh_env, "a", encoding="utf-8") as f:
+            f.write(f"{k}={v}\n")
+
+
+def _read_input(name: str, *env_keys: str, default: str = "") -> str:
+    ev_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
+    if ev_path and Path(ev_path).exists():
+        try:
+            ev = json.loads(Path(ev_path).read_text(encoding="utf-8"))
+            val = (ev.get("inputs") or {}).get(name)
+            if val is not None and str(val).strip() != "":
+                return str(val).strip()
+        except Exception:
+            pass
+    for ek in env_keys:
+        v = os.environ.get(ek, "")
+        if str(v).strip() != "":
+            return str(v).strip()
+    return str(default or "").strip()
+
+
+def _has_any_book_file() -> bool:
+    if not BOOKS_DIR.exists():
+        return False
+    exts = (".docx", ".txt", ".md", ".pdf")
+    return any(p.is_file() and p.suffix.lower() in exts and p.stat().st_size > 20 for p in BOOKS_DIR.iterdir())
+
+
+def resolve_runtime_cfg() -> Dict[str, Any]:
+    cfg = dict(DEFAULT_CFG)
+    cfg["source_mode"] = _read_input("source_mode", "SOURCE_MODE", "INPUT_SOURCE_MODE", default=cfg["source_mode"]).upper()
+    cfg["book_file"] = _read_input("book_file", "BOOK_FILE", "INPUT_BOOK_FILE", default=cfg["book_file"])
+    cfg["clip_length"] = _read_input("clip_length", "CLIP_LENGTH", "INPUT_CLIP_LENGTH", default=cfg["clip_length"]).upper()
+    cfg["aspect_ratio"] = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"])
+    cfg["tg_target"] = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"]).upper()
+    cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"]).upper()
+    cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"]).upper()
+    cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"])
+    cfg["ep_query"] = _read_input("ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
+    cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="")
+    cfg["exec_stage"] = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO").upper()
+
+    if cfg["source_mode"] not in ("BOOK_FILE", "SUTTACENTRAL_VERBATIM", "SUTTACENTRAL"):
+        if "VERBATIM" in cfg["source_mode"]:
+            cfg["source_mode"] = "SUTTACENTRAL_VERBATIM"
+        elif "SUTTA" in cfg["source_mode"]:
+            cfg["source_mode"] = "SUTTACENTRAL"
+        else:
+            cfg["source_mode"] = "BOOK_FILE"
+
+    if cfg["clip_length"] in CLIP_LENGTH_MINUTES and CLIP_LENGTH_MINUTES[cfg["clip_length"]] > 0:
+        cfg["target_minutes"] = CLIP_LENGTH_MINUTES[cfg["clip_length"]]
+    env_min = os.environ.get("TRIPITAKA_TARGET_MINUTES", "").strip()
+    if env_min:
+        try:
+            cfg["target_minutes"] = max(1, min(30, int(float(env_min))))
+        except Exception:
+            pass
+    env_fps = os.environ.get("TRIPITAKA_FPS", "").strip()
+    if env_fps.isdigit():
+        cfg["fps"] = max(8, min(30, int(env_fps)))
+    env_sub = os.environ.get("TRIPITAKA_SUBTITLES", "").strip().lower()
+    if env_sub in ("true", "1", "yes", "on"):
+        cfg["subtitles_enabled"] = True
+    elif env_sub in ("false", "0", "no", "off"):
+        cfg["subtitles_enabled"] = False
+    return cfg
+
+
+def should_handle_current_run() -> bool:
+    """V12.4-v3 Fixed Router:
+    - BOOK_FILE -> เข้าโหมดหนังสือเสียง (ถ้าเป็น cron/schedule แล้วยังไม่มีไฟล์หนังสือ ให้ fallback โหมดสั้นอัตโนมัติไม่แครช!)
+    - SUTTACENTRAL_VERBATIM -> เข้าโหมดอ่านพระไตรปิฎกตรงฉบับ 100% (ไม่ใช้ AI ย่อ)
+    - SUTTACENTRAL + LONG_* / WHOLE_SUTTA -> เข้าโหมดคลิปยาว
+    - SUTTACENTRAL + SHORT -> คืน False เพื่อให้ tripitaka_84000_engine เดิมทำงาน 9:16 10 ซีนตามปกติ!
+    """
+    cfg = resolve_runtime_cfg()
+    ev_name = os.environ.get("GITHUB_EVENT_NAME", "").strip().lower()
+    if cfg["source_mode"] == "BOOK_FILE":
+        if ev_name == "schedule" and not _has_any_book_file():
+            print("ℹ️ [Cron Safe] ยังไม่มีไฟล์หนังสือใน episodes/tripitaka_books/ -> สลับไปรันโหมดพระไตรปิฎกสั้น (SuttaCentral) อัตโนมัติ", flush=True)
+            return False
+        return True
+    if cfg["source_mode"] == "SUTTACENTRAL_VERBATIM":
+        return True
+    if cfg["clip_length"].startswith("LONG") or cfg["clip_length"] == "WHOLE_SUTTA":
+        return True
+    env_min = os.environ.get("TRIPITAKA_TARGET_MINUTES", "").strip()
+    try:
+        if env_min and float(env_min) > 2.5:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _parse_resolution(cfg: Dict[str, Any]) -> Tuple[int, int]:
+    is_land = "16:9" in str(cfg.get("aspect_ratio", "16:9"))
+    raw = str(cfg["resolution_16_9"] if is_land else cfg["resolution_9_16"])
+    m = re.match(r"^\s*(\d+)\s*[xX]\s*(\d+)\s*$", raw)
+    if m:
+        w, h = int(m.group(1)), int(m.group(2))
+        return w - (w % 2), h - (h % 2)
+    return (1280, 720) if is_land else (1080, 1920)
+
+
+# -------------------- Pure-Python Book Extractor (Zero AI) --------------------
+
+def _clean_text(raw: str) -> str:
+    s = str(raw or "").replace("\ufeff", "").replace("\u200b", "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in s.splitlines()]
+    out = "\n".join(lines)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
+
+def _extract_docx(path: Path) -> str:
+    ns_w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    paras: List[str] = []
+    with zipfile.ZipFile(path, "r") as zf:
+        xml_bytes = zf.read("word/document.xml")
+    root = ET.fromstring(xml_bytes)
+    for p in root.iter(f"{ns_w}p"):
+        buf: List[str] = []
+        for elem in p.iter():
+            if elem.tag == f"{ns_w}t" and elem.text:
+                buf.append(elem.text)
+            elif elem.tag == f"{ns_w}tab":
+                buf.append(" ")
+            elif elem.tag == f"{ns_w}br":
+                buf.append("\n")
+        line = "".join(buf).strip()
+        if line:
+            paras.append(line)
+    return _clean_text("\n\n".join(paras))
+
+
+def _extract_txt_or_md(path: Path) -> str:
+    raw_bytes = path.read_bytes()
+    text = ""
+    for enc in ("utf-8-sig", "utf-8", "cp874", "tis-620"):
+        try:
+            text = raw_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if not text:
+        text = raw_bytes.decode("utf-8", errors="replace")
+    if path.suffix.lower() == ".md":
+        text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+        text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+        text = re.sub(r"`([^`]+)`", r"\1", text)
+    return _clean_text(text)
+
+
+def _extract_pdf(path: Path) -> str:
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        pages = [(pg.extract_text() or "").strip() for pg in reader.pages]
+        txt = _clean_text("\n\n".join(p for p in pages if p))
+        if txt:
+            return txt
+    except Exception:
+        pass
+    try:
+        pr = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, text=True, timeout=60)
+        if pr.returncode == 0 and pr.stdout.strip():
+            return _clean_text(pr.stdout)
+    except Exception:
+        pass
+    raise RuntimeError(f"ไม่สามารถสกัดข้อความจาก PDF ({path.name}) ได้ กรุณาติดตั้ง pypdf หรือแปลงเป็น .docx/.txt")
+
+
+def extract_book_text(book_path: Path) -> str:
+    ext = book_path.suffix.lower()
+    if ext == ".docx":
+        return _extract_docx(book_path)
+    if ext in (".txt", ".md"):
+        return _extract_txt_or_md(book_path)
+    if ext == ".pdf":
+        return _extract_pdf(book_path)
+    raise ValueError(f"ไม่รองรับนามสกุลไฟล์: {ext} (รองรับ .docx, .txt, .md, .pdf)")
+
+
+def _find_book_file(requested: str) -> Path:
+    BOOKS_DIR.mkdir(parents=True, exist_ok=True)
+    exts = (".docx", ".txt", ".md", ".pdf")
+    req = str(requested or "").strip()
+    if req:
+        cand = BOOKS_DIR / Path(req).name
+        if cand.exists() and cand.is_file():
+            return cand
+        matches = [p for p in BOOKS_DIR.iterdir() if p.is_file() and req.lower() in p.name.lower() and p.suffix.lower() in exts]
+        if matches:
+            return sorted(matches)[0]
+        avail = [p.name for p in sorted(BOOKS_DIR.iterdir()) if p.is_file() and not p.name.startswith(".")]
+        raise FileNotFoundError(f"ไม่พบไฟล์หนังสือ '{req}' ใน episodes/tripitaka_books/ (ไฟล์ที่มี: {avail})")
+
+    for ext in exts:
+        cands = sorted(p for p in BOOKS_DIR.iterdir() if p.is_file() and p.suffix.lower() == ext and p.stat().st_size > 20)
+        if cands:
+            return cands[0]
+    raise FileNotFoundError("ไม่พบไฟล์หนังสือ (.docx / .txt / .md / .pdf) ในโฟลเดอร์ episodes/tripitaka_books/ กรุณาอัปโหลดก่อนสั่งรันครับ")
+
+
+# -------------------- Thai-Safe Chunking & Cursor --------------------
+
+def _thai_word_split_long(text: str, max_chars: int) -> List[str]:
+    s = str(text or "").strip()
+    if len(s) <= max_chars:
+        return [s] if s else []
+    try:
+        from pythainlp.tokenize import word_tokenize
+        toks = [t for t in word_tokenize(s, engine="newmm") if t]
+    except Exception:
+        toks = re.split(r"(\s+)", s)
+    chunks: List[str] = []
+    buf = ""
+    for tk in toks:
+        if buf and len(buf) + len(tk) > max_chars:
+            chunks.append(buf.strip())
+            buf = tk.lstrip()
+        else:
+            buf += tk
+    if buf.strip():
+        chunks.append(buf.strip())
+    return chunks
+
+
+def split_text_into_episodes(text: str, max_chars: int) -> List[str]:
+    clean = _clean_text(text)
+    if not clean:
+        return []
+    if max_chars <= 0 or len(clean) <= max_chars:
+        return [clean]
+    raw_paras = [p.strip() for p in re.split(r"\n+", clean) if p.strip()]
+    paras: List[str] = []
+    for p in raw_paras:
+        if len(p) > max_chars:
+            paras.extend(_thai_word_split_long(p, max_chars))
+        else:
+            paras.append(p)
+    parts: List[str] = []
+    buf: List[str] = []
+    cur = 0
+    for p in paras:
+        if buf and cur + len(p) + 1 > max_chars:
+            parts.append("\n".join(buf))
+            buf = [p]
+            cur = len(p)
+        else:
+            buf.append(p)
+            cur += len(p) + 1
+    if buf:
+        parts.append("\n".join(buf))
+    if len(parts) >= 2 and len(parts[0]) < int(max_chars * 0.25):
+        parts[1] = parts[0] + "\n" + parts[1]
+        parts.pop(0)
+    if len(parts) >= 2 and len(parts[-1]) < int(max_chars * 0.25):
+        parts[-2] = parts[-2] + "\n" + parts[-1]
+        parts.pop()
+    return parts
+
+
+def split_text_for_tts(text: str, max_chars: int = 320) -> List[str]:
+    paras = [p.strip() for p in re.split(r"\n+", _clean_text(text)) if p.strip()]
+    segs: List[str] = []
+    for p in paras:
+        if len(p) <= max_chars:
+            if segs and len(segs[-1]) + 1 + len(p) <= max_chars:
+                segs[-1] = segs[-1] + " " + p
+            else:
+                segs.append(p)
+            continue
+        pieces = [x.strip() for x in re.split(r"(?<=[。！？.!?])\s+|\s{2,}", p) if x.strip()]
+        if len(pieces) == 1:
+            pieces = _thai_word_split_long(p, max_chars)
+        buf = ""
+        for pc in pieces:
+            if len(pc) > max_chars:
+                if buf.strip():
+                    segs.append(buf.strip())
+                    buf = ""
+                segs.extend(_thai_word_split_long(pc, max_chars))
+            elif buf and len(buf) + 1 + len(pc) > max_chars:
+                segs.append(buf.strip())
+                buf = pc
+            else:
+                buf = (buf + " " + pc).strip() if buf else pc
+        if buf.strip():
+            segs.append(buf.strip())
+    return [s for s in segs if re.search(r"[\u0E00-\u0E7FA-Za-z0-9]", s)]
+
+
+def _load_book_cursor() -> Dict[str, Any]:
+    if BOOK_CURSOR_PATH.exists():
+        try:
+            d = json.loads(BOOK_CURSOR_PATH.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                d.setdefault("books", {})
+                return d
+        except Exception:
+            pass
+    return {"active_book": "", "books": {}}
+
+
+def _save_book_cursor(data: Dict[str, Any]) -> None:
+    BOOK_CURSOR_PATH.parent.mkdir(parents=True, exist_ok=True)
+    BOOK_CURSOR_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# -------------------- Visual Prompts (Zero LLM) --------------------
+
+def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
+    n_images = max(2, int(n_images))
+    frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+    style_suffix = (
+        f"epic high-budget theatrical historical documentary film still, 35mm anamorphic lens, "
+        f"authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
+        f"warm clay oil lamp glow contrasting deep twilight teal-indigo shadows, subtle floating golden dust motes, "
+        f"shallow depth of field, peaceful contemplative mood, NOT 2D cartoon, NO text, NO watermark, {frame_tag}"
+    )
+    chosen = list(FALLBACK_VISUAL_PROMPTS)
+    random.shuffle(chosen)
+    return [f"{chosen[i % len(chosen)]}, {style_suffix}" for i in range(n_images)]
+
+
+# -------------------- Long-Clip Audio Generation (Tripitaka Voice) --------------------
+
+def _synthesize_audiobook_segments(
+    segments: List[str],
+    audio_dir: Path,
+    cfg: Dict[str, Any],
+    pure_engine: Any,
+) -> Tuple[List[Path], List[float], Path, str]:
+    global _TTS_FAIL_STREAK, _TTS_PAUSE_UNTIL
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    keys = pure_engine._get_gemini_keys()
+    voice_name = str(cfg.get("voice_name") or "Charon").strip()
+    speed = float(cfg.get("voice_speed") or 0.95)
+    tts_mode = str(cfg.get("tts_engine_mode") or "GEMINI_FIRST").upper()
+    is_female = voice_name.lower() in ("aoede", "kore", "leda", "zephyr")
+    edge_voice = "th-TH-AcharaNeural" if is_female else "th-TH-NiwatNeural"
+    pct = int(round((speed - 1.0) * 100))
+    edge_rate = f"{pct:+d}%"
+    style_hint = (
+        "Warm, serene Thai female audiobook narrator speaking calmly and clearly"
+        if is_female else
+        "Warm, calm, grounded Thai male Tripitaka documentary narrator speaking sincerely and steadily"
+    )
+
+    seg_wavs: List[Path] = []
+    seg_durs: List[float] = []
+    gemini_hits = 0
+    edge_hits = 0
+
+    for idx, raw_seg in enumerate(segments, start=1):
+        tts_txt = pure_engine._normalize_dharma_tts_text(raw_seg)
+        out_wav = audio_dir / f"s{idx:03d}.wav"
+        raw_wav = audio_dir / f"_raw_{idx:03d}.wav"
+        pad_tail = 1.25 if idx == len(segments) else 0.50
+
+        use_gemini = (tts_mode != "EDGE_FAST") and bool(keys) and (time.time() >= _TTS_PAUSE_UNTIL)
+        ok_gem = False
+        if use_gemini:
+            rot_keys = keys[(idx - 1) % len(keys):] + keys[:(idx - 1) % len(keys)]
+            ok_gem = pure_engine._try_gemini_tts_chunk(tts_txt, voice_name, rot_keys, raw_wav, style_hint)
+            with _TTS_COOLDOWN_LOCK:
+                if ok_gem:
+                    _TTS_FAIL_STREAK = 0
+                else:
+                    _TTS_FAIL_STREAK += 1
+                    if _TTS_FAIL_STREAK >= 2:
+                        _TTS_PAUSE_UNTIL = time.time() + 120.0
+                        print("⏳ [Audiobook TTS] Gemini TTS ชนโควต้าติดกัน -> พัก 120s ใช้ Edge-TTS ต่อทันทีไม่ให้คลิปช้า", flush=True)
+
+        if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
+            gemini_hits += 1
+            af = (
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
+                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
+                f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+            )
+            subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                check=True,
+            )
+            raw_wav.unlink(missing_ok=True)
+        else:
+            edge_hits += 1
+            edge_mp3 = audio_dir / f"_edge_{idx:03d}.mp3"
+            subprocess.run(
+                [sys.executable, "-m", "edge_tts", "--voice", edge_voice, f"--rate={edge_rate}", "--pitch=-2Hz", "--text", tts_txt, "--write-media", str(edge_mp3)],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
+            )
+            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+            subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+                check=True,
+            )
+            edge_mp3.unlink(missing_ok=True)
+
+        dur = pure_engine._probe_duration(out_wav)
+        seg_wavs.append(out_wav)
+        seg_durs.append(dur)
+        if idx % 5 == 0 or idx == len(segments):
+            print(f"🎙️ [TTS {idx}/{len(segments)}] สะสมความยาว {sum(seg_durs):.1f}s (Gemini={gemini_hits} | Edge={edge_hits})", flush=True)
+
+    master_wav = audio_dir / "episode_voice_master.wav"
+    concat_txt = audio_dir / "_concat_voice.txt"
+    concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_wav)],
+        check=True,
+    )
+    if gemini_hits > 0 and edge_hits == 0:
+        label = f"Gemini ({voice_name} {gemini_hits}/{len(segments)})"
+    elif gemini_hits > 0:
+        label = f"Gemini {gemini_hits} + Edge {edge_hits} ({voice_name}/{edge_voice})"
+    else:
+        label = f"Edge ({edge_voice} {edge_hits}/{len(segments)})"
+    return seg_wavs, seg_durs, master_wav, label
+
+
+# -------------------- Fast FFmpeg + Crisp Thai Subtitle Renderer --------------------
+
+def _make_vignette_png(out_png: Path, width: int, height: int) -> Path:
+    arr = np.zeros((height, width, 4), dtype=np.uint8)
+    y = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    top_a = np.clip((0.20 - y) / 0.20, 0.0, 1.0) * 85.0
+    bot_a = np.clip((y - 0.58) / 0.42, 0.0, 1.0) * 185.0
+    alpha = np.clip(np.maximum(top_a, bot_a), 0, 210).astype(np.uint8)
+    arr[:, :, 0] = 8
+    arr[:, :, 1] = 10
+    arr[:, :, 2] = 18
+    arr[:, :, 3] = np.repeat(alpha, width, axis=1)
+    Image.fromarray(arr, mode="RGBA").save(out_png, format="PNG")
+    return out_png
+
+
+def _make_gradient_fallback_jpg(out_jpg: Path, width: int, height: int, seed: int = 1) -> Path:
+    y = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    x = np.linspace(-1.0, 1.0, width, dtype=np.float32)[None, :]
+    glow = np.exp(-(x * x * 1.6 + (y - 0.36) ** 2 * 3.8))
+    shift = (seed % 4) * 6.0
+    r = np.clip(14 + 28 * (1 - y) + (115 + shift) * glow, 0, 255)
+    g = np.clip(24 + 34 * (1 - y) + (78 + shift * 0.5) * glow, 0, 255)
+    b = np.clip(44 + 42 * (1 - y) + 28 * glow, 0, 255)
+    rgb = np.stack([r, g, b], axis=-1).astype(np.uint8)
+    im = Image.fromarray(rgb, mode="RGB")
+    dr = ImageDraw.Draw(im)
+    rng = random.Random(seed + 77)
+    for _ in range(36):
+        cx = rng.randint(0, width)
+        cy = rng.randint(0, height)
+        rad = rng.randint(2, max(3, width // 180))
+        dr.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), fill=(252, 224, 150))
+    im.save(out_jpg, format="JPEG", quality=88)
+    return out_jpg
+
+
+def _prep_2x_cover_jpg(src_jpg: Path, dst_jpg: Path, target_w: int, target_h: int) -> Path:
+    im = Image.open(src_jpg).convert("RGB")
+    sc = max(target_w / float(im.width), target_h / float(im.height))
+    nw, nh = max(target_w, int(round(im.width * sc))), max(target_h, int(round(im.height * sc)))
+    rs = im.resize((nw, nh), Image.LANCZOS)
+    x0, y0 = (nw - target_w) // 2, (nh - target_h) // 2
+    rs.crop((x0, y0, x0 + target_w, y0 + target_h)).save(dst_jpg, format="JPEG", quality=90)
+    return dst_jpg
+
+
+def _split_sub_cues(text: str, max_cue_chars: int, pure_engine: Any) -> List[str]:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return []
+    if len(clean) <= max_cue_chars:
+        return [clean]
+    n_parts = max(2, int(np.ceil(len(clean) / float(max_cue_chars))))
+    parts = pure_engine._split_text_for_shots(clean, n_parts)
+    out: List[str] = []
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        if len(p) <= max_cue_chars + 12:
+            out.append(p)
+        else:
+            out.extend(_thai_word_split_long(p, max_cue_chars))
+    return out or [clean]
+
+
+def _format_sub_two_lines(text: str, is_landscape: bool, pure_engine: Any) -> str:
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    one_line_lim = 38 if is_landscape else 22
+    if len(s) <= one_line_lim:
+        return f'<span class="ln">{html_lib.escape(s)}</span>'
+    cut = pure_engine._best_split_point(s, len(s) // 2, max_left=max(one_line_lim + 6, int(len(s) * 0.58)))
+    l1 = s[:cut].strip()
+    l2 = s[cut:].strip()
+    if l1 and l2:
+        return f'<span class="ln">{html_lib.escape(l1)}</span><span class="ln">{html_lib.escape(l2)}</span>'
+    return f'<span class="ln">{html_lib.escape(s)}</span>'
+
+
+def _render_subtitle_pngs_chromium(
+    cue_html_list: List[str],
+    out_dir: Path,
+    width: int,
+    sub_h: int,
+    is_landscape: bool,
+) -> List[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    font_css = ""
+    local_font = REPO_ROOT / "_fonts" / "Kanit-Bold.ttf"
+    if local_font.exists() and local_font.stat().st_size > 20_000:
+        b64_f = base64.b64encode(local_font.read_bytes()).decode("ascii")
+        font_css = f"@font-face {{ font-family: 'KanitLocal'; src: url(data:font/ttf;base64,{b64_f}) format('truetype'); font-weight: 700; }}"
+
+    font_size = (40 if width >= 1800 else 30) if is_landscape else 44
+    stroke_px = 6 if (is_landscape and width < 1800) else 7
+    payload_path = out_dir / "_subs_payload.json"
+    items = [{"file": str((out_dir / f"sub_{i:04d}.png").resolve()), "html": h} for i, h in enumerate(cue_html_list, start=1)]
+    payload_path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+
+    node_script = out_dir / "_render_subs_node.mjs"
+    js_tpl = """import fs from "node:fs";
+import { chromium } from "playwright";
+
+const items = JSON.parse(fs.readFileSync("__PAYLOAD__", "utf-8"));
+const W = __W__;
+const H = __H__;
+const browser = await chromium.launch({
+  headless: true,
+  args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"]
+});
+try {
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const baseHtml = `<!doctype html><html lang="th"><head><meta charset="utf-8"/>
+<style>
+__FONT_CSS__
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: ${W}px; height: ${H}px; background: transparent; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; }
+.wrap { max-width: ${Math.floor(W * 0.88)}px; text-align: center; padding: 6px 18px 10px 18px; font-family: 'KanitLocal', 'Kanit', 'Noto Sans Thai', 'Garuda', sans-serif; font-size: __FS__px; font-weight: 700; line-height: 1.38; color: #fffdf7; paint-order: stroke fill; -webkit-text-stroke: __STROKE__px rgba(8,10,16,0.96); text-shadow: 0 3px 10px rgba(0,0,0,0.95), 0 6px 24px rgba(0,0,0,0.85); }
+.ln { display: block; white-space: nowrap; }
+</style></head><body><div class="wrap" id="box"></div></body></html>`;
+  await page.setContent(baseHtml, { waitUntil: "domcontentloaded" });
+  await page.evaluate(async () => { if (document.fonts && document.fonts.ready) await document.fonts.ready; });
+  for (const it of items) {
+    await page.evaluate((htmlStr) => {
+      const box = document.getElementById("box");
+      box.innerHTML = htmlStr;
+      let fs = __FS__;
+      box.style.fontSize = fs + "px";
+      const maxW = Math.floor(window.innerWidth * 0.86);
+      const lns = Array.from(box.querySelectorAll(".ln"));
+      while (fs > 20 && lns.some(el => el.scrollWidth > maxW)) {
+        fs -= 2;
+        box.style.fontSize = fs + "px";
+      }
+    }, it.html);
+    await page.screenshot({ path: it.file, omitBackground: true });
+  }
+} finally {
+  await browser.close();
+}
+"""
+    js_code = (
+        js_tpl
+        .replace("__PAYLOAD__", str(payload_path.resolve()).replace("\\", "\\\\"))
+        .replace("__W__", str(width))
+        .replace("__H__", str(sub_h))
+        .replace("__FONT_CSS__", font_css)
+        .replace("__FS__", str(font_size))
+        .replace("__STROKE__", str(stroke_px))
+    )
+    node_script.write_text(js_code, encoding="utf-8")
+
+    try:
+        pr = subprocess.run(["node", str(node_script)], capture_output=True, text=True, timeout=300)
+        if pr.returncode == 0:
+            pngs = [Path(it["file"]) for it in items]
+            if all(p.exists() and p.stat().st_size > 200 for p in pngs):
+                print(f"📝 [Sub PNG OK] เรนเดอร์ซับไทยคมกริบครบ {len(pngs)} คิว", flush=True)
+                return pngs
+        print(f"⚠️ [Sub PNG Skip] Node Playwright ไม่พร้อม ({(pr.stderr or pr.stdout)[:160]}) -> เรนเดอร์คลิปไร้ซับแทน", flush=True)
+    except Exception as ex:
+        print(f"⚠️ [Sub PNG Skip] {str(ex)[:120]} -> เรนเดอร์คลิปไร้ซับแทน", flush=True)
+    return []
+
+
+def _render_long_video_ffmpeg(
+    seg_texts: List[str],
+    seg_durs: List[float],
+    shot_jpgs: List[Path],
+    master_wav: Path,
+    final_mp4: Path,
+    cfg: Dict[str, Any],
+    pure_engine: Any,
+    work_dir: Path,
+) -> Path:
+    width, height = _parse_resolution(cfg)
+    fps = int(cfg.get("fps") or 15)
+    is_land = width >= height
+    dar = "16/9" if is_land else "9/16"
+    sub_h = (220 if height >= 1000 else 160) if is_land else 260
+    sub_y = height - sub_h - ((54 if height >= 1000 else 34) if is_land else 440)
+    max_cue_chars = int(cfg["sub_max_chars_16_9"] if is_land else cfg["sub_max_chars_9_16"])
+    total_dur = sum(seg_durs)
+
+    vignette_png = _make_vignette_png(work_dir / "_vignette.png", width, height)
+
+    cue_plan: List[List[Tuple[float, float, int]]] = []
+    cue_html_all: List[str] = []
+    if cfg.get("subtitles_enabled", True):
+        for txt, dur in zip(seg_texts, seg_durs):
+            cues = _split_sub_cues(txt, max_cue_chars, pure_engine)
+            weights = [pure_engine._thai_spoken_weight(c) for c in cues]
+            tot_w = sum(weights) or 1.0
+            cur_t = 0.0
+            seg_cues: List[Tuple[float, float, int]] = []
+            for ci, (c_txt, w) in enumerate(zip(cues, weights)):
+                c_dur = (dur - cur_t) if ci == len(cues) - 1 else dur * (w / tot_w)
+                cue_html_all.append(_format_sub_two_lines(c_txt, is_land, pure_engine))
+                seg_cues.append((cur_t, cur_t + c_dur, len(cue_html_all) - 1))
+                cur_t += c_dur
+            cue_plan.append(seg_cues)
+    sub_pngs = _render_subtitle_pngs_chromium(cue_html_all, work_dir / "_subs", width, sub_h, is_land) if cue_html_all else []
+
+    sec_per_img = max(10.0, float(cfg.get("seconds_per_image") or 28.0))
+    motions = ("zoom_in", "pan_left", "zoom_out", "pan_right")
+    prep_cache: Dict[Path, Path] = {}
+    seg_mp4s: List[Path] = []
+    cum_t = 0.0
+    for idx, (dur, s_cues) in enumerate(zip(seg_durs, cue_plan if cue_plan else [[] for _ in seg_durs])):
+        img_idx = min(len(shot_jpgs) - 1, int(cum_t // sec_per_img) % len(shot_jpgs)) if shot_jpgs else 0
+        src_img = shot_jpgs[img_idx]
+        if src_img not in prep_cache:
+            prep_cache[src_img] = _prep_2x_cover_jpg(src_img, work_dir / f"_prep_{len(prep_cache):03d}.jpg", width * 2, height * 2)
+        prep_img = prep_cache[src_img]
+
+        n_fr = max(2, int(round(dur * fps)))
+        mo = motions[idx % 4]
+        if mo == "zoom_in":
+            zp = f"zoompan=z='1.0+0.10*on/{n_fr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
+        elif mo == "zoom_out":
+            zp = f"zoompan=z='1.10-0.10*on/{n_fr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
+        elif mo == "pan_left":
+            zp = f"zoompan=z='1.08':x='(iw-iw/zoom)*(1-on/{n_fr})':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
+        else:
+            zp = f"zoompan=z='1.08':x='(iw-iw/zoom)*(on/{n_fr})':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
+
+        fade_tail = ""
+        if idx == 0:
+            fade_tail = ",fade=t=in:st=0:d=0.6"
+        if idx == len(seg_durs) - 1:
+            fo_st = max(0.2, dur - 1.0)
+            fade_tail += f",fade=t=out:st={fo_st:.2f}:d=1.0"
+
+        inputs = ["-i", str(prep_img), "-i", str(vignette_png)]
+        fc_parts = [f"[0:v]{zp}{fade_tail}[vb]", "[vb][1:v]overlay=0:0[vv]"]
+        last_lbl = "vv"
+        if sub_pngs and s_cues:
+            for ci, (st_r, en_r, g_i) in enumerate(s_cues):
+                inputs.extend(["-i", str(sub_pngs[g_i])])
+                in_idx = ci + 2
+                nxt_lbl = f"vs{ci}"
+                fc_parts.append(f"[{last_lbl}][{in_idx}:v]overlay=0:{sub_y}:enable='between(t,{st_r:.3f},{en_r:.3f})'[{nxt_lbl}]")
+                last_lbl = nxt_lbl
+        fc_parts.append(f"[{last_lbl}]format=yuv420p,setsar=1,setdar={dar}[vout]")
+
+        seg_mp4 = work_dir / f"_seg_{idx:03d}.mp4"
+        cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            *inputs,
+            "-filter_complex", ";".join(fc_parts),
+            "-map", "[vout]",
+            "-t", f"{dur:.3f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+            "-pix_fmt", "yuv420p", "-r", str(fps), "-an",
+            str(seg_mp4),
+        ]
+        subprocess.run(cmd, check=True)
+        if not seg_mp4.exists() or seg_mp4.stat().st_size < 1000:
+            raise RuntimeError(f"เรนเดอร์ท่อน {idx + 1} ไม่สำเร็จ: {seg_mp4}")
+        seg_mp4s.append(seg_mp4)
+        cum_t += dur
+        if (idx + 1) % 5 == 0 or idx == len(seg_durs) - 1:
+            print(f"🎞️ [FFmpeg Seg {idx + 1}/{len(seg_durs)}] เสร็จแล้ว ({cum_t:.1f}/{total_dur:.1f}s)", flush=True)
+
+    list_txt = work_dir / "_concat_segs.txt"
+    list_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_mp4s), encoding="utf-8")
+    raw_mp4 = work_dir / "video_raw.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_txt), "-c", "copy", str(raw_mp4)],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-i", str(raw_mp4), "-i", str(master_wav),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+            "-shortest", "-movflags", "+faststart",
+            str(final_mp4),
+        ],
+        check=True,
+    )
+    for sp in seg_mp4s:
+        sp.unlink(missing_ok=True)
+    raw_mp4.unlink(missing_ok=True)
+
+    assert final_mp4.exists() and final_mp4.stat().st_size > 100_000, f"ไฟล์ MP4 ผิดปกติ: {final_mp4}"
+    return final_mp4
+
+
+# -------------------- Main Orchestrator --------------------
+
+def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
+    import shared_media_core as smc
+
+    cfg = resolve_runtime_cfg()
+    width, height = _parse_resolution(cfg)
+    is_land = width >= height
+    max_chars = int(max(1200, int(cfg["target_minutes"]) * int(cfg["chars_per_minute_th"])))
+    if cfg["clip_length"] == "WHOLE_SUTTA":
+        max_chars = 0
+
+    print(
+        f"📚 [V12.4-v3 Audiobook/Verbatim] source={cfg['source_mode']} | length={cfg['clip_length']} "
+        f"(~{cfg['target_minutes']}m, cap={max_chars or 'WHOLE'} chars) | {width}x{height}@{cfg['fps']}fps | "
+        f"tts={cfg['tts_engine_mode']} ({cfg['voice_name']}) | tg={cfg['tg_target']}",
+        flush=True,
+    )
+
+    if cfg["source_mode"] == "BOOK_FILE":
+        book_path = _find_book_file(cfg["book_file"])
+        full_text = extract_book_text(book_path)
+        if len(full_text) < 40:
+            raise RuntimeError(f"เนื้อหาในไฟล์ {book_path.name} สั้นเกินไปหรือว่างเปล่า")
+        src_hash = hashlib.sha1(full_text.encode("utf-8")).hexdigest()[:12]
+
+        cur_data = _load_book_cursor()
+        b_state = dict(cur_data.get("books", {}).get(book_path.name, {}))
+        part_idx = int(b_state.get("part_idx", 1))
+        ep_no = int(b_state.get("episode_no", 1))
+        if b_state.get("source_hash") and b_state["source_hash"] != src_hash:
+            print("ℹ️ ตรวจพบเนื้อหาหนังสือมีการเปลี่ยนแปลง -> รีเซ็ตเริ่มตอนที่ 1", flush=True)
+            part_idx, ep_no = 1, 1
+        m_p = re.search(r"[:#pP](\d+)$", cfg["ep_query"])
+        if m_p:
+            part_idx = int(m_p.group(1))
+
+        parts = split_text_into_episodes(full_text, max_chars=max_chars)
+        total_parts = max(1, len(parts))
+        part_idx = max(1, min(part_idx, total_parts))
+        # อ่านตามต้นฉบับ 100% ไม่ผ่าน LLM ย่อ/แต่งเด็ดขาด!
+        narration_text = parts[part_idx - 1]
+
+        slug = re.sub(r"[^A-Za-z0-9]+", "_", book_path.stem).strip("_")[:20].upper() or "BOOK"
+        ep_code = f"BOOK-{slug}-P{part_idx}"
+        title = f"{book_path.stem} (ตอนที่ {part_idx}/{total_parts})"
+        sutta_ref = f"BOOK: {book_path.name} | Part {part_idx}/{total_parts}"
+        principle = f"หนังสือเสียงอ่านตรงฉบับ ตอนที่ {part_idx}/{total_parts} (VERBATIM 100%)"
+
+        nxt_part = part_idx + 1 if part_idx < total_parts else 1
+        cur_data["active_book"] = book_path.name
+        cur_data["books"][book_path.name] = {
+            "part_idx": nxt_part,
+            "total_parts": total_parts,
+            "episode_no": ep_no + 1,
+            "max_chars": max_chars,
+            "source_hash": src_hash,
+            "last_episode_id": ep_code,
+            "last_title": title,
+            "completed": (part_idx >= total_parts),
+        }
+        next_label = f"{book_path.name} (ตอนที่ {nxt_part}/{total_parts})"
+    else:
+        cursor = trip_mod.load_cursor()
+        nikaya, sutta_num, part_idx, edition, _ = trip_mod.parse_target_sutta(cfg["ep_query"], cfg["custom_prompt"], cursor)
+        uid = f"{nikaya}{sutta_num}"
+        sutta = trip_mod.fetch_sutta_cached(uid, pref_edition=edition)
+        parts = split_text_into_episodes(sutta["body_text"], max_chars=max_chars)
+        total_parts = max(1, len(parts))
+        part_idx = max(1, min(part_idx, total_parts))
+        # อ่านพระไตรปิฎก SuttaCentral ตรงฉบับ 100% ไม่ใช้ AI สรุป/แต่งเพิ่ม!
+        narration_text = parts[part_idx - 1]
+
+        part_sfx = f"-P{part_idx}" if total_parts > 1 else ""
+        ep_code = f"TIPITAKA-{uid.upper()}{part_sfx}"
+        ep_no = int(cursor.get("episode_no", 1))
+        part_th = f" (ตอนที่ {part_idx}/{total_parts})" if total_parts > 1 else ""
+        title = f"พระไตรปิฎก EP.{ep_no} ({uid.upper()}{part_th}) — {sutta['thai_title']}"
+        sutta_ref = f"{uid.upper()} {sutta['thai_title']}{part_th} | {sutta['url']}"
+        principle = f"อ่านพระไตรปิฎกตรงฉบับ SuttaCentral ({uid.upper()}) — {sutta.get('pali_title') or sutta['thai_title']}"
+
+        if part_idx < total_parts:
+            nxt_nk, nxt_num, nxt_part = nikaya, sutta_num, part_idx + 1
+        else:
+            nxt_nk, nxt_num = trip_mod._advance_next_sutta(nikaya, sutta_num)
+            nxt_part = 1
+        next_cursor = dict(cursor)
+        next_cursor.update({
+            "nikaya": nxt_nk,
+            "sutta_num": nxt_num,
+            "part_idx": nxt_part,
+            "episode_no": ep_no + 1,
+            "last_uid": uid,
+            "last_episode_id": ep_code,
+            "last_title": title,
+            "last_summary": trip_mod._sanitize_recap_summary(narration_text[:200]),
+            "last_url": sutta["url"],
+            "next_uid": f"{nxt_nk}{nxt_num}" + (f":part{nxt_part}" if nxt_part > 1 else ""),
+        })
+        next_label = next_cursor["next_uid"]
+        cur_data = next_cursor
+
+    script_obj = {
+        "episode_id": ep_code,
+        "story_mode": "TRIPITAKA_SERIES",
+        "source_mode": cfg["source_mode"],
+        "title": title,
+        "principle": principle,
+        "sutta_ref": sutta_ref,
+        "audit_status": "VERBATIM_ZERO_AI_ALTERATION",
+        "scenes": [{"id": 1, "narration": narration_text[:35000]}],
+    }
+
+    if cfg["exec_stage"] == "SCRIPT_ONLY_REVIEW":
+        pure_engine._log_to_dharma_sheet(script_obj, "Draft (SCRIPT_ONLY_REVIEW)")
+        meta_p = HF_PROJECT_DIR / "meta.json"
+        if meta_p.exists():
+            meta_p.unlink()
+        _write_gh_env("SKIP_HF_RENDER", "true")
+        print(f"⏸️ [SCRIPT_ONLY_REVIEW] ส่งร่าง {ep_code} ({len(narration_text):,} ตัวอักษร) ลงชีตแล้ว ไม่เรนเดอร์", flush=True)
+        return
+
+    # 1) เจนเสียงพากย์แยกท่อน (Gemini AI Studio Free API Key น้ำเสียงพระไตรปิฎก + Fallback Edge-TTS)
+    HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+    audio_dir = HF_PROJECT_DIR / "audio"
+    segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
+    print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง", flush=True)
+    seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
+    total_dur = round(sum(seg_durs), 3)
+
+    # 2) เจนภาพประกอบสไตล์สารคดีด้วย CF FLUX (Zero LLM — ไม่เปลืองโควต้า Gemini เขียนพรอมพ์)
+    n_needed = max(2, int(np.ceil(total_dur / max(10.0, float(cfg["seconds_per_image"])))))
+    n_images = min(int(cfg["max_images_cap"]), n_needed)
+    print(f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ ({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...", flush=True)
+    prompts = _plan_visual_prompts_zero_llm(n_images, is_landscape=is_land)
+    shots_dir = HF_PROJECT_DIR / "shots"
+    shots_dir.mkdir(parents=True, exist_ok=True)
+    safe_fallback_p = (
+        "tranquil ancient Indian forest clearing with sacred Bodhi tree, glowing earthen oil lamp, misty twilight sky, "
+        + ("wide 16:9 landscape" if is_land else "vertical 9:16 portrait")
+    )
+    ok_map: Dict[int, Path] = {}
+    with ThreadPoolExecutor(max_workers=min(6, max(1, n_images))) as pool:
+        futs = {
+            pool.submit(
+                smc.generate_flux_image_failfast,
+                pr,
+                shots_dir / f"shot_{i:02d}.jpg",
+                (width, height),
+                i,
+                35,
+                safe_fallback_p,
+            ): i
+            for i, pr in enumerate(prompts, start=1)
+        }
+        for fut in as_completed(futs):
+            idx_s = futs[fut]
+            try:
+                if fut.result() and (shots_dir / f"shot_{idx_s:02d}.jpg").exists():
+                    ok_map[idx_s] = shots_dir / f"shot_{idx_s:02d}.jpg"
+            except Exception as ex:
+                print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
+
+    shot_jpgs = [ok_map[k] for k in sorted(ok_map.keys())]
+    if not shot_jpgs:
+        shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
+    print(f"✅ เจนภาพสำเร็จ {len(ok_map)}/{n_images} ภาพ", flush=True)
+
+    # 3) มิกซ์เสียงพากย์ + เพลงคลอ
+    master_audio_wav = pure_engine._build_master_audio_wav(
+        HF_PROJECT_DIR, audio_dir, total_dur, bgm_vol=float(cfg["bgm_volume"])
+    )
+
+    # 4) เรนเดอร์ MP4 คลิปยาวด้วย Fast FFmpeg + ซับ Chromium
+    final_mp4 = REPO_ROOT / f"tripitaka_{ep_code.lower()}.mp4"
+    _render_long_video_ffmpeg(
+        segments, seg_durs, shot_jpgs, master_audio_wav, final_mp4, cfg, pure_engine, HF_PROJECT_DIR
+    )
+    mb = final_mp4.stat().st_size / (1024 * 1024)
+    print(f"🎉 [V12.4-v3 Done] {final_mp4.name} | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) | {mb:.1f} MB | {width}x{height}@{cfg['fps']}fps", flush=True)
+
+    # 5) เขียน meta.json + SKIP_HF_RENDER=true เพื่อให้ deliver_tripitaka_clip.py ส่ง Telegram/Drive ต่อทันที
+    meta_obj = {
+        "episode_id": ep_code,
+        "episode_code": ep_code,
+        "title": title,
+        "dharma_principle": principle,
+        "sutta_ref": sutta_ref,
+        "hashtags": "#หนังสือเสียงธรรมะ #พระไตรปิฎก #ธรรมะ" if cfg["source_mode"] == "BOOK_FILE" else "#พระไตรปิฎก #อ่านตรงฉบับ #SuttaCentral",
+        "story_mode": "TRIPITAKA_SERIES",
+        "source_mode": cfg["source_mode"],
+        "duration": total_dur,
+        "duration_sec": total_dur,
+        "total_duration": total_dur,
+        "fps": int(cfg["fps"]),
+        "width": width,
+        "height": height,
+        "audio_wav": str(master_audio_wav.resolve()),
+        "final_mp4": str(final_mp4.resolve()),
+        "already_rendered": True,
+    }
+    (HF_PROJECT_DIR / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_gh_env("SKIP_HF_RENDER", "true")
+
+    # 6) บันทึก Cursor แยกตามโหมด
+    if cfg["source_mode"] == "BOOK_FILE":
+        _save_book_cursor(cur_data)
+    else:
+        trip_mod.save_cursor(cur_data)
+
+    pure_engine._log_to_dharma_sheet(script_obj, voice_lbl)
+
+    gh_sum = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if gh_sum:
+        try:
+            lines = [
+                "## 🎧 สรุปการผลิตหนังสือเสียง / อ่านตรงฉบับ (Tripitaka V12.4-v3)",
+                "| รายการ | ข้อมูล |",
+                "| :--- | :--- |",
+                f"| **รหัสตอน / ชื่อเรื่อง** | `{ep_code}` — {title} |",
+                f"| **แหล่งข้อมูล** | `{cfg['source_mode']}` (VERBATIM 100%) |",
+                f"| **ความยาว / ขนาดไฟล์** | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) / {mb:.1f} MB |",
+                f"| **สัดส่วนภาพ / เฟรมเรต** | {width}x{height} @ {cfg['fps']} fps ({len(ok_map)}/{n_images} ภาพ CF FLUX) |",
+                f"| **เสียงพากย์** | {voice_lbl} |",
+                f"| **⏭️ รอบถัดไป** | `{next_label}` |",
+                "",
+            ]
+            with open(gh_sum, "a", encoding="utf-8") as sf:
+                sf.write("\n".join(lines) + "\n")
+        except Exception:
+            pass

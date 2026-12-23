@@ -58,9 +58,16 @@ def main() -> None:
         if drive_url:
             _update_sheet_mp4_link(ep_code, title, drive_url)
 
+    # === [V12.4_TG_TARGET_ROUTE START] ===
+    tg_target = (os.environ.get("TG_TARGET") or os.environ.get("INPUT_TG_TARGET") or "TRIPITAKA").strip().upper()
+    tg_yt_tok = os.environ.get("TG_YOUTUBE_BOT_TOKEN", "").strip()
+    tg_yt_chat = os.environ.get("TG_YOUTUBE_CHAT_ID", "").strip()
     tg_trip_tok = os.environ.get("TG_TRIPITAKA_BOT_TOKEN", "").strip()
     tg_trip_chat = os.environ.get("TG_TRIPITAKA_CHAT_ID", "").strip()
-    if tg_trip_tok and tg_trip_chat:
+    if tg_target == "YOUTUBE" and tg_yt_tok and tg_yt_chat:
+        bot_tok, chat_id = tg_yt_tok, tg_yt_chat
+        channel_lbl = "ช่องซีรีส์ยาวลงยูทูป (TG_YOUTUBE)"
+    elif tg_trip_tok and tg_trip_chat:
         bot_tok, chat_id = tg_trip_tok, tg_trip_chat
         channel_lbl = "ช่องพระไตรปิฎกแยก (TG_TRIPITAKA)"
     else:
@@ -68,17 +75,25 @@ def main() -> None:
         chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
         channel_lbl = "ช่องหลัก (Fallback)"
 
-    if not bool(cfg.get("send_telegram", True)) and not (tg_trip_tok and tg_trip_chat):
+    has_dedicated = (tg_target == "YOUTUBE" and bool(tg_yt_tok and tg_yt_chat)) or bool(tg_trip_tok and tg_trip_chat)
+    if not bool(cfg.get("send_telegram", True)) and not has_dedicated:
         print("⏸️ ข้ามการส่ง Telegram (ถูกตั้งค่าปิดไว้ในชีต)", flush=True)
         return
+    # === [V12.4_TG_TARGET_ROUTE END] ===
 
     lines = [f"📖 {title}", f"🪷 หลักธรรม: {principle[:220]}", f"📚 อ้างอิง: {sutta[:260]}"]
     if drive_url:
         lines.append(f"☁️ Drive ({sub_folder}): {drive_url}")
-    lines.append("#พระไตรปิฎก #สารคดีธรรมะ #SuttaCentral")
+    lines.append(str(meta.get("hashtags") or "#พระไตรปิฎก #สารคดีธรรมะ #SuttaCentral"))
     cap = "\n".join(lines)[:1000]
 
-    send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=f"{ep_code}.mp4", meta=meta, channel_label=channel_lbl)
+    ok_tg = send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=f"{ep_code}.mp4", meta=meta, channel_label=channel_lbl)
+    if not ok_tg and bot_tok and chat_id:
+        fallback_msg = cap + "\n\n⚠️ คลิปยาวอาจใหญ่เกินลิมิต Telegram (50 MB) — โหลดไฟล์เต็มได้จาก GitHub Actions Artifacts หรือ Google Drive ด้านบนครับ"
+        try:
+            requests.post(f"https://api.telegram.org/bot{bot_tok}/sendMessage", data={"chat_id": chat_id, "text": fallback_msg[:4000]}, timeout=30)
+        except Exception as _ex:
+            print(f"⚠️ แจ้งเตือนข้อความสำรองไม่สำเร็จ: {type(_ex).__name__}", flush=True)
 
 
 if __name__ == "__main__":

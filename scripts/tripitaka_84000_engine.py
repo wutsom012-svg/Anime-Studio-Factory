@@ -529,6 +529,16 @@ def main() -> None:
     ep_query = (os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()
     custom_prompt = (os.environ.get("CUSTOM_PROMPT") or os.environ.get("INPUT_CUSTOM_PROMPT") or "").strip()
     exec_stage = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "FULL_VIDEO").strip().upper()
+
+    # === [V12.4_TRIPITAKA_LONG_AUDIOBOOK START] ===
+    try:
+        import tripitaka_audiobook_engine as _v124_ab
+        if _v124_ab.should_handle_current_run():
+            _v124_ab.run_tripitaka_audiobook_mode(pure_engine, sys.modules[__name__])
+            return
+    except Exception:
+        raise
+    # === [V12.4_TRIPITAKA_LONG_AUDIOBOOK END] ===
     chunk_mode = (os.environ.get("TRIPITAKA_CHUNK_MODE") or "PARTS_2400").strip().upper()
 
     cursor = load_cursor()
