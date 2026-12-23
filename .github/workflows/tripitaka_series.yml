@@ -53,7 +53,7 @@ on:
         description: แหล่งข้อมูล (BOOK_FILE=หนังสือเสียง / SUTTACENTRAL_VERBATIM=อ่านตรงฉบับ / SUTTACENTRAL=สารคดีเดิม)
         type: choice
         required: false
-        default: BOOK_FILE
+        default: SUTTACENTRAL
         options:
           - BOOK_FILE
           - SUTTACENTRAL_VERBATIM
@@ -67,7 +67,7 @@ on:
         description: ความยาวคลิปเป้าหมาย (LONG_*=คลิปยาว FFmpeg / SHORT=90วิเดิม)
         type: choice
         required: false
-        default: LONG_10M
+        default: SHORT
         options:
           - LONG_10M
           - LONG_15M
@@ -189,9 +189,9 @@ jobs:
           python scripts/tripitaka_84000_engine.py
 
         env:
-          SOURCE_MODE: ${{ inputs.source_mode || 'BOOK_FILE' }}
+          SOURCE_MODE: ${{ inputs.source_mode || 'SUTTACENTRAL' }}
           BOOK_FILE: ${{ inputs.book_file || '' }}
-          CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
+          CLIP_LENGTH: ${{ inputs.clip_length || 'SHORT' }}
           TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           ASPECT_RATIO: 16:9
       - name: Save SuttaCentral Cursor & Cached Sutta to Repo

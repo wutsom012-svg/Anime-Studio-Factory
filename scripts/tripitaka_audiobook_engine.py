@@ -52,6 +52,7 @@ CLIP_LENGTH_MINUTES = {
     "LONG_10M": 10,
     "LONG_15M": 15,
     "WHOLE_SUTTA": 20,
+    "WHOLE_CHAPTER": 0,
 }
 
 FALLBACK_VISUAL_PROMPTS = [
@@ -115,6 +116,7 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
     cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"]).upper()
     cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"]).upper()
     cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"])
+    cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON").upper()
     cfg["ep_query"] = _read_input("ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
     cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="")
     cfg["exec_stage"] = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO").upper()
@@ -804,7 +806,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     width, height = _parse_resolution(cfg)
     is_land = width >= height
     max_chars = int(max(1200, int(cfg["target_minutes"]) * int(cfg["chars_per_minute_th"])))
-    if cfg["clip_length"] == "WHOLE_SUTTA":
+    if cfg["clip_length"] in ("WHOLE_SUTTA", "WHOLE_CHAPTER"):
         max_chars = 0
 
     print(
@@ -920,7 +922,12 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     # 1) เจนเสียงพากย์แยกท่อน (Gemini AI Studio Free API Key น้ำเสียงพระไตรปิฎก + Fallback Edge-TTS)
     HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
     audio_dir = HF_PROJECT_DIR / "audio"
-    segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
+    if cfg["source_mode"] == "BOOK_FILE":
+        _qa_pairs = _v125_split_qa_segments(narration_text, voice_mode=cfg.get("voice_mode", "DUAL_MOM_SON"), max_chars=int(cfg["max_tts_chunk_chars"]))
+        cfg["_qa_pairs"] = _qa_pairs
+        segments = [t for _, t in _qa_pairs]
+    else:
+        segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
     print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง", flush=True)
     seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
     total_dur = round(sum(seg_durs), 3)
@@ -1026,3 +1033,146 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 sf.write("\n".join(lines) + "\n")
         except Exception:
             pass
+
+# === [V12.5 DUAL_VOICE_AUDIOBOOK_ADDON] ===
+COZY_BOOK_VISUAL_PROMPTS = [
+    "warm sunlit botanical wildflower meadow swaying gently in golden morning breeze, soft bokeh, peaceful healing atmosphere, cinematic 35mm film still",
+    "cozy minimalist sunlit wooden table beside open window overlooking lush green garden, warm cup of herbal tea, soft morning light rays, tranquil mood",
+    "gentle warm sunrise over misty green valley with blooming pastel wildflowers in foreground, calm hopeful cinematic photography",
+    "quiet wooden porch overlooking a serene lotus pond and blooming garden flowers at golden hour, soft warm light, contemplative stillness",
+    "sunbeams filtering through soft green leaves of a grand sheltering tree in a peaceful park, floating golden dust motes, warm natural tones",
+    "close-up of delicate blooming cosmos and daisies bathed in warm amber sunset light, dreamy shallow depth of field, peaceful healing aesthetic",
+    "tranquil winding garden path lined with vibrant wild flowers leading toward warm morning horizon, soft cinematic film grain",
+    "calm mirror-like lake reflecting soft pastel pink and gold sunset clouds, gentle ripples, serene meditative atmosphere",
+    "warm cozy reading nook by a sunlit window with soft linen curtains and potted green plants, peaceful afternoon sunlight",
+    "gentle rain droplets glistening on fresh green leaves with warm golden sunlight breaking through clouds, renewal and acceptance mood",
+    "vast peaceful meadow of blooming flowers under a soft golden twilight sky, serene warm glow, cinematic documentary photography",
+    "quiet sunlit riverside with gentle flowing water and overhanging green willow branches, peaceful warm natural light",
+]
+
+
+def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_chars: int = 320) -> List[Tuple[str, str]]:
+    vm = str(voice_mode or "DUAL_MOM_SON").upper()
+    paras = [p.strip() for p in re.split(r"\n+", _clean_text(text)) if p.strip()]
+    cur_spk = "MALE" if vm.startswith("SINGLE_MALE") else "MOM"
+    tagged: List[Tuple[str, str]] = []
+    for p in paras:
+        if p in ("ลูกถาม – แม่ตอบ", "ลูกถาม - แม่ตอบ", "ลูกถาม-แม่ตอบ"):
+            continue
+        if vm.startswith("DUAL"):
+            if re.match(r"^(?:ลูกถาม|ลูกชาย|ผู้ถาม)\s*[:：]\s*", p):
+                cur_spk = "SON"
+                p = re.sub(r"^(?:ลูกถาม|ลูกชาย|ผู้ถาม)\s*[:：]\s*", "", p).strip()
+            elif re.match(r"^(?:แม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*", p):
+                cur_spk = "MOM"
+                p = re.sub(r"^(?:แม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*", "", p).strip()
+            elif any(p.startswith(h) for h in ("บทที่ ", "เรื่องใกล้ตัว", "ธรรมะที่อยู่ในเรื่องนี้", "ชวนลูก", "ก่อนจบบท", "คำที่แม่ฝากไว้")):
+                cur_spk = "MOM"
+        if p:
+            tagged.append((cur_spk, p))
+
+    out: List[Tuple[str, str]] = []
+    for spk, p in tagged:
+        pieces = split_text_for_tts(p, max_chars=max_chars)
+        for pc in pieces:
+            if out and out[-1][0] == spk and len(out[-1][1]) + 1 + len(pc) <= max_chars:
+                out[-1] = (spk, out[-1][1] + " " + pc)
+            else:
+                out.append((spk, pc))
+    return out
+
+
+_v124_orig_plan_visuals = _plan_visual_prompts_zero_llm
+def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
+    cfg = resolve_runtime_cfg()
+    if cfg.get("source_mode") == "BOOK_FILE":
+        n_images = max(2, int(n_images))
+        frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+        chosen = list(COZY_BOOK_VISUAL_PROMPTS)
+        random.shuffle(chosen)
+        return [f"{chosen[i % len(chosen)]}, NO text, NO watermark, NO cartoon, {frame_tag}" for i in range(n_images)]
+    return _v124_orig_plan_visuals(n_images, is_landscape)
+
+
+_v124_orig_synth = _synthesize_audiobook_segments
+def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Dict[str, Any], pure_engine: Any) -> Tuple[List[Path], List[float], Path, str]:
+    global _TTS_FAIL_STREAK, _TTS_PAUSE_UNTIL
+    vm = str(cfg.get("voice_mode") or "DUAL_MOM_SON").upper()
+    if cfg.get("source_mode") != "BOOK_FILE":
+        return _v124_orig_synth(segments, audio_dir, cfg, pure_engine)
+
+    # ใช้รายชื่อคู่ (speaker, text) ที่เก็บไว้ใน cfg["_qa_pairs"] ถ้ามี
+    pairs: List[Tuple[str, str]] = cfg.get("_qa_pairs") or [("MOM" if not vm.startswith("SINGLE_MALE") else "MALE", s) for s in segments]
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    keys = pure_engine._get_gemini_keys()
+    speed = float(cfg.get("voice_speed") or 0.95)
+    tts_mode = str(cfg.get("tts_engine_mode") or "GEMINI_FIRST").upper()
+    pct = int(round((speed - 1.0) * 100))
+    edge_rate = f"{pct:+d}%"
+
+    voice_map = {
+        "MOM": ("Vindemiatrix", "th-TH-PremwadeeNeural", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
+        "SON": ("Orus", "th-TH-NiwatNeural", "Polite, earnest young Thai man asking his mother a heartfelt question"),
+        "MALE": ("Charon", "th-TH-NiwatNeural", "Warm, calm, grounded Thai male narrator speaking steadily"),
+    }
+
+    seg_wavs: List[Path] = []
+    seg_durs: List[float] = []
+    gem_hits = edge_hits = 0
+
+    for idx, (spk, raw_seg) in enumerate(pairs, start=1):
+        g_voice, e_voice, hint = voice_map.get(spk, voice_map["MOM"])
+        tts_txt = pure_engine._normalize_dharma_tts_text(raw_seg)
+        out_wav = audio_dir / f"s{idx:03d}.wav"
+        raw_wav = audio_dir / f"_raw_{idx:03d}.wav"
+        pad_tail = 1.25 if idx == len(pairs) else (0.75 if (idx < len(pairs) and pairs[idx][0] != spk) else 0.45)
+
+        use_gem = (tts_mode != "EDGE_FAST") and bool(keys) and (time.time() >= _TTS_PAUSE_UNTIL)
+        ok_gem = False
+        if use_gem:
+            rot_keys = keys[(idx - 1) % len(keys):] + keys[:(idx - 1) % len(keys)]
+            ok_gem = pure_engine._try_gemini_tts_chunk(tts_txt, g_voice, rot_keys, raw_wav, hint)
+            with _TTS_COOLDOWN_LOCK:
+                if ok_gem:
+                    _TTS_FAIL_STREAK = 0
+                else:
+                    _TTS_FAIL_STREAK += 1
+                    if _TTS_FAIL_STREAK >= 2:
+                        _TTS_PAUSE_UNTIL = time.time() + 120.0
+                        print("⏳ [Audiobook TTS] พัก Gemini 120s สลับใช้ Edge-TTS ต่อทันที", flush=True)
+
+        if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
+            gem_hits += 1
+            af = (
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
+                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
+                f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+            )
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+            raw_wav.unlink(missing_ok=True)
+        else:
+            edge_hits += 1
+            edge_mp3 = audio_dir / f"_edge_{idx:03d}.mp3"
+            subprocess.run([sys.executable, "-m", "edge_tts", "--voice", e_voice, f"--rate={edge_rate}", "--text", tts_txt, "--write-media", str(edge_mp3)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+            edge_mp3.unlink(missing_ok=True)
+
+        dur = pure_engine._probe_duration(out_wav)
+        seg_wavs.append(out_wav)
+        seg_durs.append(dur)
+        if idx % 5 == 0 or idx == len(pairs) or spk == "SON":
+            print(f"🎙️ [TTS {idx}/{len(pairs)} | {spk}:{g_voice}] สะสม {sum(seg_durs):.1f}s (Gem={gem_hits} | Edge={edge_hits})", flush=True)
+
+    master_wav = audio_dir / "episode_voice_master.wav"
+    concat_txt = audio_dir / "_concat_voice.txt"
+    concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_wav)], check=True)
+    return seg_wavs, seg_durs, master_wav, f"Dual-Voice({vm}: Gem={gem_hits}, Edge={edge_hits})"
+
+
+if __name__ == "__main__":
+    import dharma_pure_60s_engine as _pure_eng
+    import tripitaka_84000_engine as _trip_eng
+    run_tripitaka_audiobook_mode(_pure_eng, _trip_eng)

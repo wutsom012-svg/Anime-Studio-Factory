@@ -1,0 +1,143 @@
+name: 🎧 Audiobook Studio (หนังสือเสียงจากไฟล์ตรงฉบับ + สลับเสียงแม่-ลูก)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'episodes/tripitaka_books/*.docx'
+      - 'episodes/tripitaka_books/*.txt'
+      - 'episodes/tripitaka_books/*.md'
+  workflow_dispatch:
+    inputs:
+      book_file:
+        description: '1. ชื่อไฟล์ใน episodes/tripitaka_books/ (เว้นว่าง = อ่านไฟล์ล่าสุดอัตโนมัติ)'
+        type: string
+        required: false
+        default: ''
+      aspect_ratio:
+        description: '2. สัดส่วนภาพวิดีโอ (16:9 แนวนอน YouTube / 9:16 แนวตั้ง)'
+        type: choice
+        required: false
+        default: '16:9'
+        options:
+          - '16:9'
+          - '9:16'
+      clip_length:
+        description: '3. ความยาวตอน (WHOLE_CHAPTER = อ่านจบทั้งบทในคลิปเดียว)'
+        type: choice
+        required: false
+        default: 'WHOLE_CHAPTER'
+        options:
+          - 'WHOLE_CHAPTER'
+          - 'LONG_10M'
+          - 'LONG_5M'
+      voice_mode:
+        description: '4. รูปแบบเสียงพากย์ (ไม่ใช้ Puck/Aoede)'
+        type: choice
+        required: false
+        default: 'DUAL_MOM_SON (แม่ Vindemiatrix + ลูกชาย Orus)'
+        options:
+          - 'DUAL_MOM_SON (แม่ Vindemiatrix + ลูกชาย Orus)'
+          - 'SINGLE_MOM (แม่ Vindemiatrix คนเดียว)'
+          - 'SINGLE_MALE (ชายสุขุม Charon คนเดียว)'
+      tg_target:
+        description: '5. กลุ่ม Telegram ปลายทาง'
+        type: choice
+        required: false
+        default: 'YOUTUBE'
+        options:
+          - 'YOUTUBE'
+          - 'TRIPITAKA'
+
+permissions:
+  contents: write
+
+jobs:
+  audiobook-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Python 3.11 & Node 20
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies (FFmpeg, Python, Playwright)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-thai-tlwg >/dev/null
+          pip install -q requests pillow numpy edge-tts pythainlp pypdf
+          if [ ! -d node_modules/playwright ]; then
+            npm install --no-save playwright >/dev/null
+          fi
+          npx playwright install chromium >/dev/null
+
+      - name: Detect Uploaded Book File (Auto-Trigger)
+        id: detect
+        run: |
+          BOOK_IN="${{ inputs.book_file || '' }}"
+          if [ -z "$BOOK_IN" ] && [ "${{ github.event_name }}" = "push" ]; then
+            BOOK_IN=$(git diff --name-only HEAD~1 HEAD -- 'episodes/tripitaka_books/*' | grep -E '\.(docx|txt|md)$' | head -n 1 || true)
+          fi
+          echo "book_file=${BOOK_IN}" >> "$GITHUB_OUTPUT"
+          echo "📚 Target Book: ${BOOK_IN:-<auto-first>}"
+
+      - name: Render Audiobook MP4 (Verbatim 100% + Dual Voice + CF FLUX)
+        env:
+          SOURCE_MODE: BOOK_FILE
+          BOOK_FILE: ${{ steps.detect.outputs.book_file }}
+          ASPECT_RATIO: ${{ inputs.aspect_ratio || '16:9' }}
+          CLIP_LENGTH: ${{ inputs.clip_length || 'WHOLE_CHAPTER' }}
+          VOICE_MODE: ${{ inputs.voice_mode || 'DUAL_MOM_SON' }}
+          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
+          DRIVE_SUBFOLDER: 08_หนังสือเสียง_Audiobook
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+        run: python scripts/tripitaka_audiobook_engine.py
+
+      - name: Upload to Google Drive & Send Telegram
+        env:
+          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
+          DRIVE_SUBFOLDER: 08_หนังสือเสียง_Audiobook
+          DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+          TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          TG_TRIPITAKA_BOT_TOKEN: ${{ secrets.TG_TRIPITAKA_BOT_TOKEN }}
+          TG_TRIPITAKA_CHAT_ID: ${{ secrets.TG_TRIPITAKA_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scripts/deliver_tripitaka_clip.py
+
+      - name: Save Book Cursor
+        run: |
+          if [ -n "$(git status --porcelain episodes/tripitaka_book_cursor.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add episodes/tripitaka_book_cursor.json
+            git commit -m "chore(audiobook): update book cursor [skip ci]"
+            git push
+          fi
+
+      - name: Backup Audiobook MP4 Artifact (7d)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-mp4-${{ github.run_number }}
+          path: |
+            tripitaka_*.mp4
+            !_hf_project/**
+          if-no-files-found: ignore
+          retention-days: 7
