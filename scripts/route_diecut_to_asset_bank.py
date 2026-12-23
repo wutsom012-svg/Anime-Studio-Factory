@@ -23,20 +23,7 @@ def route_all_assets() -> int:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(p, dst)
                 moved += 1
-            elif "__" in stem:
-                actor, pose = stem.split("__", 1)
-                dst = BANK_ROOT / "characters" / actor / f"{pose}.png"
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(p, dst)
-                moved += 1
-            else:
-                m = re.match(r"^([a-z0-9]+)_(idle|step|talk|blink|walk|run|angry|shock|smirk|back|front|closeup|grab|ko)$", stem)
-                if m:
-                    actor, pose = m.group(1), m.group(2)
-                    dst = BANK_ROOT / "characters" / actor / f"{pose}.png"
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(p, dst)
-                    moved += 1
+            # [V13.4 NO_DUP_CHAR_COPY] เก็บภาพตัวละครไว้ที่ assets/characters/ จุดเดียว (drive_asset_bank สแกนตรงอยู่แล้ว ไม่ก๊อปซ้ำลง asset_bank/characters/)
 
     try:
         from drive_asset_bank import build_asset_catalog
