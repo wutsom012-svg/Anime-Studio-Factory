@@ -68,6 +68,16 @@ on:
         options:
           - YOUTUBE
           - TRIPITAKA
+      seconds_per_image:
+        description: 'จำนวนวินาทีต่อ 1 ภาพ CF FLUX (ค่าเริ่มต้น 15, ขั้นต่ำ 10)'
+        type: string
+        required: false
+        default: '15'
+      max_images_cap:
+        description: 'เพดานจำนวนภาพ CF FLUX สูงสุดต่อคลิป (ค่าเริ่มต้น 50)'
+        type: string
+        required: false
+        default: '50'
 permissions:
   contents: write
 
@@ -177,6 +187,8 @@ jobs:
           CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
           TG_TARGET: ${{ inputs.tg_target || 'TRIPITAKA' }}
           ASPECT_RATIO: 16:9
+          SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
+          MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
       - name: Save SuttaCentral Cursor & Cached Sutta to Repo
         run: |
           if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ episodes/tripitaka_book_cursor.json | grep -q .; then
