@@ -3,7 +3,7 @@ import re
 import requests
 from pathlib import Path
 
-GAS_URL = os.getenv("GAS_URL", "https://script.google.com/macros/s/AKfycbyiZgPleUvFPwBuugYiH7sZNTAFbLjJUXKk2-QNxAOHv_iGkIfyy2u9URvuwkwcoqQv/exec").strip()
+GAS_URL = os.getenv("GAS_URL", "").strip()
 
 YAML_TEMPLATE = """name: 1. Rig Builder (asset_rigs)
 
@@ -103,6 +103,7 @@ def build_rig_workflow_yaml(char_options: list) -> str:
     )
 
 def main():
+    assert GAS_URL, "❌ Missing GAS_URL secret"
     print("📡 Fetching characters from GAS to update GitHub Actions dropdown...")
     resp = requests.get(f"{GAS_URL}?action=video_series", timeout=30)
     resp.raise_for_status()

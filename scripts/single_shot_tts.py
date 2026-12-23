@@ -354,7 +354,8 @@ def _call_single_shot_gemini_tts(full_script: str, master_mp3: Path, gender: str
 
     g_raw = str(gender or os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
     is_female = any(k in g_raw for k in ("FEMALE", "หญิง", "PREMWADEE", "ACHARA", "AOEDE", "KORE"))
-    voice_name = DEFAULT_FEMALE_VOICE if is_female else DEFAULT_MALE_VOICE
+    tone_env = str(os.environ.get("VOICE_TONE", "")).upper()
+    voice_name = "Charon" if ("DEEP" in tone_env or "DOC" in tone_env) else (DEFAULT_FEMALE_VOICE if is_female else DEFAULT_MALE_VOICE)
 
     af_master = (
         "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB,"

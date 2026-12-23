@@ -159,7 +159,7 @@ def parallel_race_text(
                         break
                     if helium_ready_at is None:
                         helium_ready_at = elapsed
-                    if (elapsed - helium_ready_at) >= 1.5 or elapsed >= wait_cap:
+                    if (elapsed - helium_ready_at) >= 6.0 or elapsed >= wait_cap:
                         chosen = results[2]
                         break
                 if last_p in results:

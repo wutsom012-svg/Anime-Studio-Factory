@@ -205,15 +205,29 @@ def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None, f
             ])
         if pool:
             break
-    if not pool:
-        return {}
-
-    chosen = random.choice(pool)
-    rel_bgm = str(chosen.relative_to(REPO_ROOT)) if str(chosen).startswith(str(REPO_ROOT)) else str(chosen)
-    (ep_p / "chosen_bgm.txt").write_text(rel_bgm + "\n", encoding="utf-8")
-    os.environ["CHOSEN_BGM_PATH"] = str(chosen)
-
-    beat_map = analyze_bgm_beats(chosen, out_json_path=ep_p / "beat_map.json")
+    if pool:
+        chosen = random.choice(pool)
+        rel_bgm = str(chosen.relative_to(REPO_ROOT)) if str(chosen).startswith(str(REPO_ROOT)) else str(chosen)
+        (ep_p / "chosen_bgm.txt").write_text(rel_bgm + "\n", encoding="utf-8")
+        os.environ["CHOSEN_BGM_PATH"] = str(chosen)
+        beat_map = analyze_bgm_beats(chosen, out_json_path=ep_p / "beat_map.json")
+        chosen_label = chosen.name
+    else:
+        syn_bpm = 92.0 if cat == "dharma" else 120.0
+        step_s = round(60.0 / syn_bpm, 3)
+        syn_beats = [round(i * step_s, 3) for i in range(1, int(120.0 / step_s))]
+        beat_map = {
+            "source": "synthetic_pulse",
+            "bgm_path": "",
+            "duration_sec": 120.0,
+            "engine": "synthetic_fallback",
+            "bpm": syn_bpm,
+            "beats": syn_beats,
+            "strong_beats": syn_beats[::4],
+            "energy_10hz": [0.65] * 600,
+        }
+        (ep_p / "beat_map.json").write_text(json.dumps(beat_map, ensure_ascii=False), encoding="utf-8")
+        chosen_label = f"synthetic({syn_bpm:.0f}BPM)"
     beat_map["category"] = cat
     beat_map["fx_mode"] = fx_mode
     beat_map["enabled"] = bool(fx_enabled)
@@ -270,7 +284,7 @@ def pick_and_lock_episode_bgm(ep_dir, category: str = "anime", html_path=None, f
                 except Exception as _ke:
                     print(f"⚠️ [V9.2 Karaoke] skip: {str(_ke)[:80]}", flush=True)
 
-            print(f"🎯⚡ [V9.2-H Beat + FX + Comic Kit] เพลง={chosen.name} | mode={fx_mode} (enabled={fx_enabled}) -> {hp.name}", flush=True)
+            print(f"🎯⚡ [V9.2-H Beat + FX + Comic Kit] เพลง={chosen_label} | mode={fx_mode} (enabled={fx_enabled}) -> {hp.name}", flush=True)
 
     return beat_map
 

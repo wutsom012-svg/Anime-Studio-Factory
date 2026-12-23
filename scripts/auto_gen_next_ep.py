@@ -345,7 +345,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
 
     chosen = None
     helium_ready_at = None
-    helium_grace = 2.5
+    helium_grace = 6.0
 
     try:
         while True:
@@ -400,7 +400,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
 # === [V8.9.6 PARALLEL_RACE END] ===
 
 
-def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -> dict:
+def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, target_duration: str = '') -> dict:
     if not isinstance(result_json, dict) or not (result_json.get("scenes") or []):
         return result_json
     try:
@@ -414,11 +414,13 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
         if not judge_rules:
             return result_json
         orig_scenes = result_json.get("scenes") or []
+        _dur_lbl = str(target_duration or TARGET_DURATION or "").strip()
+        _sc_rng, _ch_rng, _dur_rule = get_duration_rules(_dur_lbl)
         polish_prompt = (
             "คุณคือทีม FilmAgent Debate-Judge + Fast-Cut Anime Editor ตรวจและซอยจังหวะสตอรี่บอร์ด 'ซีรีส์เนื้อเรื่องต่อเนื่อง' JSON นี้ให้คมและไว:\n\n"
             + judge_rules
             + "\n\nเช็กลิสต์บังคับแก้ (ห้ามละเมิดเด็ดขาด):\n"
-            + "1. **ซอยซีนถี่ 14–16 ซีน (ห้ามปล่อยประโยคติดเป็นพรวน!):** ถ้าซีนไหน `narration` ยาวเกิน 62 ตัวอักษร หรือมีหลายเหตุการณ์ติดกัน -> **หั่นแตกออกเป็น 2 ซีนแยกกัน** พร้อมเปลี่ยนมุมกล้อง/ช็อตใหม่ทันที! ทุกซีนต้องสั้นกระชับ **42–60 ตัวอักษร (ซับ 1–2 บรรทัด, 3.5–4.5 วิ/ภาพ)** รวมทั้งตอน ~680–880 ตัวอักษร (ยาวรวม ~55–65 วิ ไม่ยืดเป็น 90 วิ)\n"
+            + f"1. **รักษาความยาวตามที่ผู้ใช้เลือก ({_dur_lbl} -> {_sc_rng}):** {_dur_rule} | แต่ละซีนต้องกระชับ {_ch_rng} ถ้าซีนไหนยาวติดเป็นพรวนให้หั่นแตกเป็น 2 ซีนพร้อมมุมกล้องใหม่ ห้ามลดจำนวนซีนลงต่ำกว่าเป้ารวมเด็ดขาด!\n"
             + "2. **Show, Don't Tell (ห้ามพูดบรรยายเสื้อผ้า/หน้าตาในบทพากย์!):** ตัดคำบรรยายชุด/ทรงผม/สีตาที่ยืดเยื้อออกจาก `narration` ให้หมด (เช่น ตัด 'ในชุดคลุมนักบ่มเพาะสีดำสนิท', 'ในชุดเดรสต่อสู้สีฟ้าถักเปียผมสีดำ') แล้วเก็บคำล็อกลักษณะตัวละครเหล่านั้นไว้เฉพาะใน `image_prompt` เท่านั้น!\n"
             + "3. **โหมดเนื้อเรื่องต่อเนื่อง (ห้ามคลิกเบต/ห้ามขอคอมเมนต์!):** ลบทิ้งทันทีถ้าเจอ 'หยุดดูด่วน', 'ห้ามพลาด', 'พิมพ์บอกกันหน่อย' — ซีน 1 เปิดต่อจากตอนก่อนหน้าทันที ซีนสุดท้ายจบแบบ Cliffhanger เนื้อเรื่องแท้ๆ ห้ามใส่ `?` หรือ `!` ซ้อนกัน\n"
             + "4. **ภาพ FLUX คม ตรงซีน เปลี่ยนมุมกล้องทุกช็อต:** `image_prompt` เป็นภาษาอังกฤษล้วน 100% (ห้ามมีอักษรไทย), ห้ามคำ AI slop (ultra detailed, 8k, masterpiece), ห้ามซ้ำมุมกล้อง 2 ซีนติด, ล็อกหน้าตา/ชุด/สัตว์อสูรให้คงที่ทุกซีนใน `image_prompt` และลงท้าย `, Solo Leveling manhwa anime film still, dramatic rim lighting, crisp cel shading, no text, no watermark, no letters, vertical 9:16`\n"
@@ -427,7 +429,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str) -
             + json.dumps(result_json, ensure_ascii=False)
             + "\n\nตอบกลับเป็น JSON ที่อัปเกรดเสร็จแล้วเท่านั้น:"
         )
-        print("🎬 [Anime Pass 2: Fast-Cut Micro-Beat + Serial Judge] กำลังซอยประโยคเป็น 14-16 ซีน + ตัดคำบรรยายชุดออกจากเสียงพากย์...", flush=True)
+        print(f"🎬 [Anime Pass 2 Judge] กำลังขัดเกลาจังหวะตามเป้า {_dur_lbl} ({_sc_rng}) + ตัดคำบรรยายชุดออกจากเสียงพากย์...", flush=True)
         _j_race, _j_rem = _v896_parallel_race_generate(polish_prompt, keys, api_base, for_judge=True, temperature=0.55)  # [V8.9.6 HOOK_PASS2]
         if isinstance(_j_race, dict) and len(_j_race.get('scenes') or []) >= 6:  # [V8.9.6 HOOK_PASS2]
             _j_race.setdefault('is_video_series', True)  # [V8.9.6 HOOK_PASS2]
@@ -660,7 +662,7 @@ def main():
     if result_json:  # [V8.9.6 HOOK_PASS1]
         models_to_try = []  # [V8.9.6 HOOK_PASS1]
     else:  # [V8.9.6 HOOK_PASS1]
-        models_to_try = ['gemini-2.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest']  # [V8.9.6 HOOK_PASS1]
+        models_to_try = ['gemini-4-helium', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.1-flash-lite']  # [V12.2 HOOK_PASS1]
     for mdl in models_to_try:
         overload_hits = 0
         timeout_hits = 0
@@ -707,7 +709,7 @@ def main():
     if not result_json:
         result_json = _v89_retry_503_rescue(prompt, keys, api_base)
     assert result_json, "❌ All Gemini API keys failed to generate storyboard"
-    result_json = _v85_polish_anime_storyboard(result_json, keys, api_base)
+    result_json = _v85_polish_anime_storyboard(result_json, keys, api_base, target_duration=TARGET_DURATION)
 
     result_json["is_video_series"] = True
     result_json["ep_number"] = ep_label

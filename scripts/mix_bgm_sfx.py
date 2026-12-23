@@ -85,12 +85,12 @@ def detect_theme(mode_str: str, sample_text: str) -> str:
     return "DHARMA_GOLD" if hits >= 2 else "ANIME_EPIC"
 
 
-def try_generate_lyria_bgm(theme: str, out_wav: Path, tmp_dir: Path) -> bool:
+def try_generate_lyria_bgm(theme: str, out_wav: Path, tmp_dir: Path, total_dur: float = 60.0) -> bool:
     # [V8.9 LOCAL_BGM_POOL] เช็กเพลงฟรีใน assets/bgm/ ก่อนยิง Lyria (0 API Call!)
     try:
         import random as _rnd, subprocess as _sp
         _bgm_root = Path(__file__).resolve().parent.parent / 'assets' / 'bgm'
-        _tone_u = ('').upper()
+        _tone_u = str(theme or '').upper()
         _sub = _bgm_root / ('dharma' if ('DHARMA' in _tone_u or 'CALM' in _tone_u) else 'anime')
         _pool = []
         for _d in (_sub, _bgm_root):
@@ -98,7 +98,7 @@ def try_generate_lyria_bgm(theme: str, out_wav: Path, tmp_dir: Path) -> bool:
                 _pool.extend([p for p in _d.iterdir() if p.is_file() and p.suffix.lower() in ('.mp3', '.wav', '.m4a', '.ogg') and p.stat().st_size > 10000])
         if _pool:
             _pick = _rnd.choice(_pool)
-            _target_dur = max(10.0, 60.0)
+            _target_dur = max(10.0, float(total_dur or 60.0))
             _p_out = Path(out_wav)
             _codec = 'pcm_s16le' if _p_out.suffix.lower() == '.wav' else 'libmp3lame'
             _ff = _sp.run(['ffmpeg', '-y', '-v', 'error', '-stream_loop', '-1', '-i', str(_pick), '-t', f'{_target_dur:.2f}', '-af', f'afade=t=in:st=0:d=1.2,afade=t=out:st={max(1.0, _target_dur - 2.0):.2f}:d=2.0', '-c:a', _codec, str(_p_out)], capture_output=True, text=True)
@@ -402,7 +402,7 @@ def main():
     out_mp4 = mp4_path.with_name(mp4_path.stem + "_v292mix.mp4")
 
     # 1. สร้าง BGM (ลอง Lyria ก่อน -> สำรองด้วย Ambient Pad นุ่มๆ)
-    used_lyria = try_generate_lyria_bgm(theme, bgm_wav, tmp_dir)
+    used_lyria = try_generate_lyria_bgm(theme, bgm_wav, tmp_dir, total_dur=total_dur)
     if not used_lyria:
         print("🎹 สลับไปสังเคราะห์เพลง Ambient Pad + Reverb แบบนุ่ม (Zero-Quota Fallback)...", flush=True)
         assert synthesize_procedural_bgm(theme, bgm_wav, tmp_dir), "❌ สร้างเพลง Ambient Fallback ไม่สำเร็จ"
@@ -491,7 +491,13 @@ def main():
 # === [V9.0.2 SFX_OPT_IN START] ===
 import os as _v902_os
 def _v902_sfx_enabled() -> bool:
-    return _v902_os.environ.get("ENABLE_TRANSITION_SFX", "false").strip().lower() in ("true", "1", "yes", "on")
+    raw = _v902_os.environ.get("ENABLE_TRANSITION_SFX", "").strip().lower()
+    if raw in ("false", "0", "no", "off"):
+        return False
+    if raw in ("true", "1", "yes", "on"):
+        return True
+    cm = _v902_os.environ.get("CINEMA_FX_BGM", "AUTO_FULL").strip().upper()
+    return any(k in cm for k in ("AUTO_FULL", "ANIME_EPIC", "DHARMA_ZEN", "BGM_ONLY"))
 
 
 _v902_orig_build_sfx_track = build_sfx_track
@@ -523,7 +529,7 @@ def try_generate_lyria_bgm(*args, **kwargs):
         _am = _ba.arguments
         _ap = next((_am[k] for k in _am if any(w in k.lower() for w in ("out", "path", "wav", "mp3", "file", "dest"))), None)
         _dur = next((_am[k] for k in _am if any(w in k.lower() for w in ("dur", "sec", "len"))), 60.0)
-        _tone = next((_am[k] for k in _am if any(w in k.lower() for w in ("tone", "mood", "cat", "style", "prompt"))), "anime")
+        _tone = next((_am[k] for k in _am if any(w in k.lower() for w in ("theme", "tone", "mood", "cat", "style", "prompt"))), "anime")
         if _ap and _v904_pick_local_bgm(_ap, float(_dur or 60.0), category=str(_tone or "anime")):
             return True
     except Exception as _be:

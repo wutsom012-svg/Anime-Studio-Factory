@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+# Anime-Studio-Factory V12.2 — Prefix/Keyword-Safe Default Resolver
 import json
 import os
 from pathlib import Path
@@ -7,30 +9,39 @@ USE_DEF_PREFIX = "USE_SAVED_DEFAULT"
 PROFILE = os.getenv("DEFAULT_PROFILE", "anime").strip().lower()
 
 FALLBACK = {
-  "target_duration": "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)",
-  "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
-  "voice_tone": "GEMINI_ANIME_AUTO",
-  "voice_gender": "MALE",
-  "aspect_ratio": "9:16",
-  "telegram_target": "AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)",
-  "physics_game_style": "RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)",
-  "physics_duration_sec": "30",
-  "physics_aspect_ratio": "9:16",
-  "physics_telegram_target": "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)"
+    "target_duration": "ภายใน 1 นาที (14-16 ซีน ~55-65 วิ)",
+    "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
+    "voice_tone": "GEMINI_ANIME_AUTO",
+    "voice_gender": "MALE",
+    "aspect_ratio": "9:16",
+    "telegram_target": "AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)",
+    "physics_game_style": "RANDOM_VIRAL (ให้ AI สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)",
+    "physics_duration_sec": "30",
+    "physics_aspect_ratio": "9:16",
+    "physics_telegram_target": "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)",
 }
 
-ALLOWED = {
-    "target_duration": ["ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)", "2 - 3 นาที (15-18 ซีน เล่าละเอียด)", "3 - 5 นาที (22-28 ซีน จัดเต็มคลิปยาว)", "ภายใน 30 วินาที (5-6 ซีน ยิงฮุกสั้น)"],
-    "cinema_fx_bgm": ["AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)", "DHARMA_ZEN (2.5D แสงทอง + ดนตรีธรรมะสงบ + เสียงระฆัง/ลม)", "ANIME_EPIC (2.5D สะเก็ดไฟ + ดนตรีอนิเมะ + ซาวด์เปลี่ยนฉาก)", "FX_25D_ONLY (เปิดแค่ภาพขยับ 2.5D ไม่มีเพลง BGM)", "BGM_ONLY (เปิดแค่เพลง BGM + ซาวด์ ไม่มีเอฟเฟกต์ 2.5D)", "OFF (ปิดทั้ง 2.5D และ BGM)"],
-    "voice_tone": ["GEMINI_ANIME_AUTO", "ANIME_ACTION", "GEMINI_TTS_FEMALE", "GEMINI_TTS_DEEP", "STORY_BRIGHT", "NORMAL"],
-    "voice_gender": ["FEMALE", "MALE"],
-    "aspect_ratio": ["9:16", "16:9"],
-    "telegram_target": ["AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)", "ANIME (ส่งเข้ากลุ่ม Animerender)", "YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)", "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)"],
-    "physics_game_style": ["RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)", "BOUNCING_RING (แนวลูกบอลเด้งหนีวงแหวนหมุน/แตกกระจาย)", "BATTLE_ARENA (แนวลูกบอลสู้กัน/ลดเลือด/อัปเกรดอาวุธ)", "MULTIPLY_DROP (แนวด่านคูณจำนวน x2 / ตกทะลุด่านพิน)", "SCALE_SIMULATION (แนวจำลองสเกล/พับกระดาษ/คณิตศาสตร์อวกาศ)"],
-    "physics_duration_sec": ["20", "30", "45", "60"],
-    "physics_aspect_ratio": ["9:16", "16:9"],
-    "physics_telegram_target": ["AUTO (พระพุทธเจ้า/คลิปเดี่ยว -> ซีรีย์ยาวลงยูทูป | นิยาย -> Animerender)", "ANIME (ส่งเข้ากลุ่ม Animerender)", "YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)", "PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)"],
+VALID_KEYS = {
+    "target_duration": ("30 วินาที", "1 นาที", "2 - 3", "2-3", "3 - 5", "3-5"),
+    "cinema_fx_bgm": ("AUTO_FULL", "DHARMA_ZEN", "ANIME_EPIC", "FX_25D_ONLY", "BGM_ONLY", "OFF"),
+    "voice_tone": ("GEMINI_ANIME_AUTO", "ANIME_ACTION", "GEMINI_TTS_FEMALE", "GEMINI_TTS_DEEP", "STORY_BRIGHT", "NORMAL"),
+    "voice_gender": ("FEMALE", "MALE"),
+    "aspect_ratio": ("9:16", "16:9"),
+    "telegram_target": ("AUTO", "ANIME", "YOUTUBE_DHARMA", "PHYSICS"),
+    "physics_game_style": ("RANDOM_VIRAL", "BOUNCING_RING", "BATTLE_ARENA", "MULTIPLY_DROP", "SCALE_SIMULATION"),
+    "physics_duration_sec": ("20", "30", "45", "60"),
+    "physics_aspect_ratio": ("9:16", "16:9"),
+    "physics_telegram_target": ("AUTO", "ANIME", "YOUTUBE_DHARMA", "PHYSICS"),
 }
+
+
+def is_valid_choice(key: str, val: str) -> bool:
+    s = str(val or "").strip()
+    if not s or s.startswith(USE_DEF_PREFIX):
+        return False
+    tokens = VALID_KEYS.get(key, ())
+    s_up = s.upper()
+    return any(tok.upper() in s_up for tok in tokens)
 
 
 def write_gh_env(k: str, v: str):
@@ -51,8 +62,8 @@ def main():
         except Exception as ex:
             print(f"⚠️ อ่าน factory_defaults.json ไม่ได้ ใช้ค่าสำรองแทน: {ex}", flush=True)
 
-    for k, allowed_vals in ALLOWED.items():
-        if saved.get(k) not in allowed_vals:
+    for k in VALID_KEYS:
+        if not is_valid_choice(k, saved.get(k, "")):
             saved[k] = FALLBACK[k]
 
     default_action = os.getenv("IN_DEFAULT_ACTION", "RUN_ONLY").strip().upper()
@@ -79,11 +90,10 @@ def main():
     eff = {}
     for k, (in_env, out_env) in key_map.items():
         val = os.getenv(in_env, "").strip()
-        allowed_vals = ALLOWED[k]
         if event_name == "schedule" or not val or val.startswith(USE_DEF_PREFIX):
             chosen = saved[k]
         else:
-            chosen = val if val in allowed_vals else saved[k]
+            chosen = val if is_valid_choice(k, val) else saved[k]
         eff[k] = chosen
         write_gh_env(out_env, chosen)
 
@@ -93,9 +103,9 @@ def main():
         print(f"💾 บันทึก Default ({PROFILE}) ลง factory_defaults.json เรียบร้อย!", flush=True)
 
     print("==================================================", flush=True)
-    print(f"⚙️ Profile: {PROFILE} | Event: {event_name} | Action: {default_action}", flush=True)
+    print(f"⚙️ [V12.2 Prefix-Safe] Profile: {PROFILE} | Event: {event_name} | Action: {default_action}", flush=True)
     for k, v in eff.items():
-        print(f"   • {k}: {v}", flush=True)
+        print(f"  • {k}: {v}", flush=True)
     print("==================================================", flush=True)
 
     write_gh_env("SHOULD_SAVE_DEFAULTS", "true" if should_save else "false")

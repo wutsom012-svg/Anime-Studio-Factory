@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Anime-Studio-Factory V10.5 — TON_FREESTYLE_TALK (Anti-AI-Slop + Direct Script Mode + Grounded Bust-Up Dialogue)
+# Anime-Studio-Factory V12.2 — TON_FREESTYLE_TALK (Anti-AI-Slop + Direct Script Mode + Grounded Bust-Up Dialogue)
 from __future__ import annotations
 
 import base64
@@ -39,9 +39,8 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 HF_W, HF_H, HF_FPS = 720, 1280, 24
 
 COZY_CLEAN_BG_STYLE = (
-    "clean minimalist 2D lo-fi anime background illustration, soft pastel sunlight, gentle shallow depth of field blur, "
-    "modern clean architecture, warm cozy aesthetic, uncluttered wide composition, "
-    "STRICTLY NO people, NO characters, NO faces, NO signs, NO text, NO letters, NO numbers, NO logos, NO temple, NO dome, NO pagoda, vertical 9:16"
+    "clean minimalist 2D lo-fi anime scenery illustration, soft warm pastel morning sunlight, gentle shallow depth of field bokeh, "
+    "peaceful modern minimalist university walkway or cozy sunlit wooden desk interior, uncluttered wide composition, vertical 9:16"
 )
 
 PRONUNCIATION_MAP = {
@@ -274,7 +273,7 @@ def generate_freestyle_script(topic: str) -> Dict[str, Any]:
     for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
         for k_i, key in enumerate(keys[:6], start=1):
             try:
-                print(f"💬 [TON_FREESTYLE V10.5] กำลังเขียนบทสไตล์คนจริงด้วย {mdl} (Key#{k_i})...", flush=True)
+                print(f"💬 [TON_FREESTYLE V12.2] กำลังเขียนบทสไตล์คนจริงด้วย {mdl} (Key#{k_i})...", flush=True)
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
                     json={
@@ -349,39 +348,8 @@ def _write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
 
 
 def _try_gemini_tts(text_th: str, voice_name: str, keys: List[str], out_wav: Path) -> bool:
-    for mdl in ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"):
-        for key in keys[:5]:
-            try:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": text_th}]}],
-                        "generationConfig": {
-                            "temperature": 0.25,
-                            "responseModalities": ["AUDIO"],
-                            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
-                        },
-                    },
-                    timeout=35,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code != 200:
-                    continue
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                for pt in parts:
-                    inl = pt.get("inlineData") or pt.get("inline_data") or {}
-                    if inl.get("data"):
-                        b = base64.b64decode(inl["data"])
-                        if len(b) > 5000:
-                            mime = str(inl.get("mimeType") or inl.get("mime_type") or "audio/L16;rate=24000")
-                            _write_raw_audio_to_wav(b, mime, out_wav)
-                            if _wav_rms(out_wav) > 120.0:
-                                return True
-            except Exception:
-                continue
-    return False
-
+    from shared_media_core import gemini_tts_with_cooldown
+    return gemini_tts_with_cooldown(text_th, voice_name, out_wav, keys=keys) and (_wav_rms(out_wav) > 120.0)
 
 def _tts_edge_to_wav(text_th: str, speaker: str, out_wav: Path) -> bool:
     pitch = "+0Hz" if speaker == "ton" else "+14Hz"
@@ -507,65 +475,16 @@ def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image
 
 
 def _generate_clean_bg_shot(prompt_en: str, out_jpg: Path, shot_idx: int) -> bool:
+    from shared_media_core import generate_flux_image_failfast
     cleaned = re.sub(
-        r"\b(people|person|man|woman|student|students|boy|girl|crowd|face|sign|signage|text|logo|temple|dome|mosque|pagoda|thai|thailand)\b",
-        "",
-        str(prompt_en or ""),
-        flags=re.IGNORECASE,
+        r"\b(?:no\s+)?(people|person|man|woman|student|students|boy|girl|crowd|face|sign|signage|text|logo|temple|dome|mosque|pagoda|thai|thailand)\b",
+        "", str(prompt_en or ""), flags=re.IGNORECASE,
     ).strip(" ,.")
     if len(cleaned) < 12:
         cleaned = "Sunlit modern campus walkway lined with green trees and soft golden morning sky"
-    full_prompt = f"{cleaned}, {COZY_CLEAN_BG_STYLE}"
-
-    cf_pool = list(getattr(core, "CF_POOL", []) or [])
-    if cf_pool:
-        n_acc = len(cf_pool)
-        start_idx = (shot_idx - 1) % n_acc
-        cur_p = full_prompt[:920]
-        for step in range(n_acc):
-            acc_idx = (start_idx + step) % n_acc
-            with _CF_DEAD_LOCK:
-                if acc_idx in _CF_DEAD_INDICES:
-                    continue
-            aid, tok = cf_pool[acc_idx]
-            try:
-                r = requests.post(
-                    f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
-                    headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-                    json={"prompt": cur_p, "steps": 4},
-                    timeout=55,
-                )
-                if r.status_code == 200:
-                    ct = r.headers.get("content-type", "").lower()
-                    img_bytes = base64.b64decode((r.json().get("result") or {}).get("image") or "") if "application/json" in ct else r.content
-                    if img_bytes and len(img_bytes) > 8000:
-                        _fit_cover_rgb(Image.open(io.BytesIO(img_bytes)).convert("RGB"), HF_W, HF_H).save(out_jpg, format="JPEG", quality=90)
-                        print(f"🎨 [CF Pool Acc#{acc_idx+1}] ฉากหลัง #{shot_idx:02d} สำเร็จ ({out_jpg.stat().st_size // 1024} KB)", flush=True)
-                        return True
-                elif r.status_code in (401, 403, 429):
-                    with _CF_DEAD_LOCK:
-                        _CF_DEAD_INDICES.add(acc_idx)
-                elif r.status_code == 400:
-                    cur_p = f"Cozy minimalist coffee shop wooden desk with warm sunlight window, {COZY_CLEAN_BG_STYLE}"
-            except Exception as ex:
-                print(f"⚠️ [CF Acc#{acc_idx+1}] #{shot_idx:02d}: {str(ex)[:65]}", flush=True)
-
-    hf_tok = str(os.environ.get("HF_TOKEN") or getattr(core, "HF_TOKEN", "") or "").strip()
-    if hf_tok:
-        try:
-            r_hf = requests.post(
-                "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-                headers={"Authorization": f"Bearer {hf_tok}", "Content-Type": "application/json"},
-                json={"inputs": full_prompt[:880], "parameters": {"num_inference_steps": 4}},
-                timeout=65,
-            )
-            if r_hf.status_code == 200 and len(r_hf.content) > 10000 and r_hf.headers.get("content-type", "").startswith("image"):
-                _fit_cover_rgb(Image.open(io.BytesIO(r_hf.content)).convert("RGB"), HF_W, HF_H).save(out_jpg, format="JPEG", quality=90)
-                return True
-        except Exception:
-            pass
-    return False
-
+    full_p = f"{cleaned}, {COZY_CLEAN_BG_STYLE}"
+    safe_p = f"Cozy minimalist wooden cafe desk beside warm sunlit window, {COZY_CLEAN_BG_STYLE}"
+    return generate_flux_image_failfast(full_p, out_jpg, target_size=(HF_W, HF_H), shot_idx=shot_idx, fallback_safe_prompt=safe_p)
 
 def _split_sub_cues(text: str, start_s: float, dur_s: float) -> List[Dict[str, Any]]:
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
@@ -688,7 +607,7 @@ def build_freestyle_walk_html(
     }
     .gc-txt { font-size: 20px; line-height: 1.3; font-weight: 600; color: #1e293b; }
     #walk-stage {
-      position: absolute; left: 0; right: 0; bottom: 242px; height: 420px;
+      position: absolute; left: 0; right: 0; bottom: 430px; height: 400px;
       z-index: 20; pointer-events: none;
       display: flex; align-items: flex-end; justify-content: space-between;
       padding: 0 18px;
@@ -706,7 +625,7 @@ def build_freestyle_walk_html(
       opacity: 0; transform: scale(0.4); filter: drop-shadow(0 4px 10px rgba(0,0,0,0.45));
     }
     #sub-layer {
-      position: absolute; left: 22px; right: 22px; bottom: 86px; min-height: 145px;
+      position: absolute; left: 40px; right: 108px; bottom: 265px; min-height: 130px;
       display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
       text-align: center; z-index: 40; pointer-events: none;
     }
@@ -727,9 +646,9 @@ def build_freestyle_walk_html(
       paint-order: stroke fill;
       -webkit-text-stroke: 5px rgba(10, 14, 24, 0.95);
       text-shadow: 0 4px 14px rgba(0, 0, 0, 0.85);
-      background: rgba(10, 14, 24, 0.64); backdrop-filter: blur(8px);
-      padding: 10px 22px; border-radius: 18px;
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: transparent; backdrop-filter: none;
+      padding: 4px 10px; border-radius: 0;
+      border: none;
       display: inline-block; max-width: 95%;
     }
   </style>
@@ -919,8 +838,8 @@ def build_freestyle_walk_html(
         const sd = Math.max(0.22, et - st);
         const fi = Math.min(0.14, sd * 0.24);
         const fo = Math.min(0.14, sd * 0.22);
-        tl.fromTo(block, { y: 10, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: fi, ease: "power2.out" }, st);
-        tl.to(block, { y: -4, autoAlpha: 0, duration: fo, ease: "power2.in" }, Math.max(st + fi, et - fo));
+        tl.fromTo(block, { y: 0, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: Math.min(0.08, fi), ease: "none" }, st);
+        tl.to(block, { y: 0, autoAlpha: 0, duration: Math.min(0.08, fo), ease: "none" }, Math.max(st + 0.08, et - Math.min(0.08, fo)));
       });
     });
 
@@ -980,7 +899,7 @@ def build_freestyle_bundle(script: Dict[str, Any], out_dir: Path, bg_mode: str =
 
     shot_files: Dict[int, Path] = {}
     if bg_mode != "GREEN_SCREEN":
-        print(f"🎨 [TON_FREESTYLE V10.5] กำลังเจนฉากหลัง Clean Lo-Fi {len(shot_jobs)} ภาพ...", flush=True)
+        print(f"🎨 [TON_FREESTYLE V12.2] กำลังเจนฉากหลัง Clean Lo-Fi {len(shot_jobs)} ภาพ...", flush=True)
         with ThreadPoolExecutor(max_workers=min(6, max(1, len(shot_jobs)))) as pool:
             futs = {pool.submit(_generate_clean_bg_shot, pr, assets_dir / f"bg_{gi:02d}.jpg", gi): gi for (gi, _, pr) in shot_jobs}
             for fut in as_completed(futs):
@@ -1016,7 +935,7 @@ def build_freestyle_bundle(script: Dict[str, Any], out_dir: Path, bg_mode: str =
     final_mp4_path = REPO_ROOT / f"{ep_code}.mp4"
     caption = (
         f"💬 [{ep_code}] {script.get('title', 'พี่ต้น & เพื่อน')}\n"
-        f"✨ โหมด: พี่ต้น & เพื่อน ฟรีสไตล์ V10.5\n\n"
+        f"✨ โหมด: พี่ต้น & เพื่อน ฟรีสไตล์ V12.2\n\n"
         f"{script.get('hashtags', '#พี่ต้นและเพื่อน')}"
     )
 
@@ -1043,7 +962,7 @@ def build_freestyle_bundle(script: Dict[str, Any], out_dir: Path, bg_mode: str =
         core.write_gh_env_multiline("DHARMA_CAPTION", caption)
     except Exception:
         pass
-    print(f"✅ [TON_FREESTYLE V10.5] พร้อมเรนเดอร์: {ep_code} | {total_dur:.2f}s | ฉากหลัง {len(shot_files)}/{len(shot_jobs)} ภาพ", flush=True)
+    print(f"✅ [TON_FREESTYLE V12.2] พร้อมเรนเดอร์: {ep_code} | {total_dur:.2f}s | ฉากหลัง {len(shot_files)}/{len(shot_jobs)} ภาพ", flush=True)
     return meta
 
 

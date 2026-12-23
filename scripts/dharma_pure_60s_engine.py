@@ -859,7 +859,16 @@ def build_pure_dharma_bundle(script: Dict[str, Any], out_dir: Path) -> Path:
 
     scenes = script.get("scenes") or []
     texts = [_strip_production_tags(sc.get("narration", "")) for sc in scenes]
-    voice_name = str(os.environ.get("DHARMA_VOICE_NAME") or script.get("voice_preset") or "Charon").strip()
+    voice_name = str(os.environ.get("DHARMA_VOICE_NAME") or script.get("voice_preset") or "").strip()
+    if not voice_name:
+        try:
+            from dharma_drive_sync import fetch_sheet_control_settings as _get_scfg
+            _v_ov = str(_get_scfg().get("voice_override") or "").strip()
+            if _v_ov and _v_ov.upper() not in ("AUTO", "DEFAULT", "NONE"):
+                voice_name = _v_ov
+        except Exception:
+            pass
+    voice_name = voice_name or "Charon"
 
     seg_mp3s, master_mp3, voice_lbl = _generate_per_scene_synced_voices(texts, audio_dir, voice_name=voice_name, speed=0.97)
 

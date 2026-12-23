@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "vimax": {
-      "command": "vimax",
-      "args": ["mcp"]
-    }
-  }
-}

@@ -271,48 +271,7 @@ def _generate_image_cf_pool(*args, **kwargs):
 # === [END V28.0 CF MULTI-ACCOUNT POOL] ===
 
 def generate_cf_flux_image(prompt: str, out_path: Path, scene_no: int) -> bool:
-    # [V28.0 HOOK] วนหลายบัญชี Cloudflare (steps=4) + Optional HF
     return _generate_image_cf_pool(prompt, out_path)
-
-
-    if not CF_ACCOUNT_ID or not CF_API_TOKEN:
-        print(f"⚠️ ซีน {scene_no}: ไม่พบ CF_ACCOUNT_ID หรือ CF_API_TOKEN ใน GitHub Secrets", flush=True)
-        return False
-
-    is_portrait = (ASPECT_RATIO != "16:9")
-    img_w, img_h = (768, 1344) if is_portrait else (1344, 768)
-    style_suffix = ", modern high-budget anime manhwa art style, Solo Leveling aesthetic, clean crisp lineart, symmetrical eyes, anatomically correct hands and proportions, dramatic cinematic lighting, cel shading, ultra detailed, no text, no watermark"
-    full_prompt = (prompt if prompt else "dramatic dark fantasy anime scene, glowing magical aura, high detail") + style_suffix
-
-    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    headers = {
-        "Authorization": f"Bearer {CF_API_TOKEN}",
-        "Content-Type": "application/json"
-    }
-    payload = {"prompt": full_prompt[:950], "steps": 8}
-
-    for attempt in range(1, 4):
-        try:
-            print(f"🎨 ซีน {scene_no}: กำลังเจนภาพ Cloudflare FLUX 1 Schnell (รอบ {attempt})...", flush=True)
-            r = requests.post(url, headers=headers, json=payload, timeout=60)
-            if r.status_code == 200:
-                ctype = (r.headers.get("content-type") or "").lower()
-                if "application/json" in ctype:
-                    data = r.json()
-                    b64 = (data.get("result") or {}).get("image")
-                    if b64:
-                        out_path.write_bytes(base64.b64decode(b64))
-                        print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({out_path.stat().st_size // 1024} KB)", flush=True)
-                        return True
-                elif len(r.content) > 5000:
-                    out_path.write_bytes(r.content)
-                    print(f"   ✅ ซีน {scene_no}: เจนภาพสำเร็จ ({len(r.content) // 1024} KB)", flush=True)
-                    return True
-            print(f"   ⚠️ Cloudflare ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
-        except Exception as e:
-            print(f"   ⚠️ Cloudflare Error รอบ {attempt}: {str(e)[:100]}", flush=True)
-        time.sleep(2.0 * attempt)
-    return False
 
 def format_subtitle_html(narration: str, highlight: str, bp: dict) -> str:
     raw = str(narration or "").strip()
@@ -974,14 +933,13 @@ def _v295_estimate_median_f0_hz(pcm_bytes, sr=24000):
     f0s.sort()
     return f0s[len(f0s) // 2]
 
-# === [V9.1 CLEAN_GOOGLE_TTS START] ===
+# === [V12.2 CLEAN_GOOGLE_TTS START] ===
 def _v294_try_gemini_tts(*args, **kwargs):
-    """V9.1 Clean Google TTS: โค้ดชั้นเดียวสะอาด 100% (ไม่มี Wrapper ซ้อน, ไม่มี F0 Loop, ไม่มี recursion)"""
-    import base64 as _b64, os as _os, random as _rnd, re as _re, subprocess as _sp, sys as _sys
+    """V12.2 Clean TTS: เคารพ VOICE_TONE (Puck/Charon/Aoede) + 429 Cooldown via shared_media_core + Fallback Edge-TTS -> gTTS"""
+    import os as _os, re as _re, subprocess as _sp, sys as _sys
     from pathlib import Path as _Path
-    import requests as _req
 
-    arg_names = ['text', 'out_path', 'style_mode']
+    arg_names = ["text", "out_path", "style_mode"]
     am = {}
     for _i, _v in enumerate(args):
         if _i < len(arg_names):
@@ -990,6 +948,7 @@ def _v294_try_gemini_tts(*args, **kwargs):
 
     text_val = next((am[k] for k in am if any(w in k.lower() for w in ("text", "narr", "script", "line"))), "")
     out_val = next((am[k] for k in am if any(w in k.lower() for w in ("out", "path", "mp3", "file", "dest"))), None)
+    style_val = str(am.get("style_mode") or _os.environ.get("VOICE_TONE", "GEMINI_ANIME_AUTO")).strip().upper()
     gender_val = next((am[k] for k in am if any(w in k.lower() for w in ("gender", "voice"))), "")
 
     if not text_val and len(args) >= 1 and isinstance(args[0], str):
@@ -999,17 +958,17 @@ def _v294_try_gemini_tts(*args, **kwargs):
     if not text_val or not out_val:
         return False
 
-    # V9.2 Step C: ถ้า Single-Shot Full-Episode TTS สร้างไฟล์ซีนนี้ไว้แล้ว ใช้ทันที (เสียงเดียวทั้งตอน 0 API Call!)
+    sc_dir = str(_Path(__file__).resolve().parent)
+    if sc_dir not in _sys.path:
+        _sys.path.insert(0, sc_dir)
+
     try:
-        if str(_Path(__file__).resolve().parent) not in _sys.path:
-            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
         from single_shot_tts import check_single_shot_cache as _v92_chk_cache
         if _v92_chk_cache(out_val, str(text_val)):
             return True
     except Exception:
         pass
 
-    # 1) ปรับคำอ่านไทย (เช่น ทว่า -> ทะว่า, อิ่นหง -> อิ่น หง) และล้างคำสั่งอังกฤษออกให้เหลือไทยล้วน
     spoken = str(text_val).strip()
     if ":" in spoken:
         _hd, _tl = spoken.split(":", 1)
@@ -1017,8 +976,6 @@ def _v294_try_gemini_tts(*args, **kwargs):
             spoken = _tl.strip()
     spoken = _re.sub(r"[A-Za-z]{2,}", " ", spoken)
     try:
-        if str(_Path(__file__).resolve().parent) not in _sys.path:
-            _sys.path.insert(0, str(_Path(__file__).resolve().parent))
         from thai_tts_normalizer import normalize_for_tts as _norm_th
         spoken = _norm_th(spoken, mode="ANIME")
     except Exception:
@@ -1029,128 +986,76 @@ def _v294_try_gemini_tts(*args, **kwargs):
 
     p_out = _Path(str(out_val))
     p_out.parent.mkdir(parents=True, exist_ok=True)
-    speed = 1.22
-    mode = "GEMINI_GOOGLE_TTS"
 
     g_raw = str(gender_val or _os.environ.get("VOICE_GENDER", "MALE")).strip().upper()
-    is_female = any(k in g_raw for k in ("FEMALE", "หญิง", "PREMWADEE", "ACHARA", "AOEDE", "KORE"))
-    voice_name = "Aoede" if is_female else "Puck"
+    is_female = ("FEMALE" in style_val) or any(k in g_raw for k in ("FEMALE", "หญิง", "PREMWADEE", "ACHARA", "AOEDE", "KORE"))
+    if "DEEP" in style_val or "CHARON" in style_val or "DOC" in style_val:
+        voice_name = "Charon"
+        speed = 1.00
+    elif is_female:
+        voice_name = "Aoede"
+        speed = 1.12 if "ANIME" in style_val else 1.04
+    else:
+        voice_name = "Puck"
+        speed = 1.18 if "ANIME" in style_val else 1.06
 
     af_chain = (
-        "silenceremove=start_periods=1:start_silence=0.02:start_threshold=-44dB,"
-        "areverse,"
-        "silenceremove=start_periods=1:start_silence=0.06:start_threshold=-44dB,"
-        "areverse,"
-        f"atempo={speed:.2f},"
-        "apad=pad_dur=0.07"
+        "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.02,"
+        "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-42dB,areverse,"
+        f"atempo={speed:.2f},apad=pad_dur=0.08"
     )
 
-    def _run_gtts_google(dest_mp3: _Path) -> bool:
-        tmp_g = dest_mp3.with_name(dest_mp3.stem + "_v91_gtts.mp3")
-        try:
-            try:
-                from gtts import gTTS as _gTTS
-            except ImportError:
-                _sp.run([_sys.executable, "-m", "pip", "install", "-q", "gTTS"], capture_output=True, timeout=45)
-                from gtts import gTTS as _gTTS
-            _gTTS(text=spoken, lang="th", slow=False).save(str(tmp_g))
-            if not tmp_g.exists() or tmp_g.stat().st_size < 1000:
-                return False
+    tmp_wav = p_out.with_name(p_out.stem + "_v122_gem.wav")
+    try:
+        from shared_media_core import gemini_tts_with_cooldown
+        if gemini_tts_with_cooldown(spoken, voice_name, tmp_wav):
             ff = _sp.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_g), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(dest_mp3)],
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_wav), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
+                capture_output=True, text=True, timeout=30,
+            )
+            if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
+                print(f"🎙️ [V12.2 Gemini TTS] {p_out.name} ({voice_name} | {speed:.2f}x) สำเร็จ!", flush=True)
+                return True
+    except Exception as _ge:
+        print(f"⚠️ [V12.2 Gemini TTS] {str(_ge)[:80]}", flush=True)
+    finally:
+        tmp_wav.unlink(missing_ok=True)
+
+    tmp_edge = p_out.with_name(p_out.stem + "_v122_edge.mp3")
+    try:
+        edge_v = "th-TH-PremwadeeNeural" if is_female else "th-TH-NiwatNeural"
+        edge_rate = "+8%" if speed >= 1.12 else "+0%"
+        _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
+        _orig_run(
+            [_sys.executable, "-m", "edge_tts", "--voice", edge_v, f"--rate={edge_rate}", "--text", spoken, "--write-media", str(tmp_edge)],
+            capture_output=True, text=True, timeout=35,
+        )
+        if tmp_edge.exists() and tmp_edge.stat().st_size > 1200:
+            ff_e = _orig_run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_edge), "-af", "apad=pad_dur=0.08", "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
                 capture_output=True, text=True, timeout=25,
             )
-            if ff.returncode == 0 and dest_mp3.exists() and dest_mp3.stat().st_size > 1000:
-                print(f"🎙️ [V9.1 Google Translate TTS] {dest_mp3.name} (th, {speed:.2f}x) เรียบร้อย!", flush=True)
+            if ff_e.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
+                print(f"↪️ [V12.2 Fallback Edge-TTS] {p_out.name} ({edge_v} {edge_rate}) สำเร็จ!", flush=True)
                 return True
-            tmp_g.replace(dest_mp3)
-            return True
-        except Exception as _ge:
-            print(f"⚠️ [V9.1 gTTS] err: {str(_ge)[:90]}", flush=True)
-            return False
-        finally:
-            if tmp_g.exists():
-                try:
-                    tmp_g.unlink()
-                except Exception:
-                    pass
+    except Exception as _ee:
+        print(f"⚠️ [V12.2 Edge-TTS fallback] {str(_ee)[:70]}", flush=True)
+    finally:
+        tmp_edge.unlink(missing_ok=True)
 
-    # โหมด 1: ใช้ Google Translate TTS (gTTS) ตรง 100% (ฟรี 0 คีย์ เร็วมาก)
-    if mode == "GTTS_GOOGLE_TRANSLATE":
-        return _run_gtts_google(p_out)
-
-    # โหมด 2: ใช้ Google Gemini TTS (8 คีย์ฟรีสุ่มสลับ, gemini-2.5-flash-preview-tts, ล็อกเสียงชาย/หญิงตรง)
-    raw_keys = _os.environ.get("GEMINI_API_KEYS", "") or _os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in _re.split(r"[\s,;]+", raw_keys) if k.strip() and not k.strip().endswith("NOXA")]
-    keys = list(dict.fromkeys(keys))
-    _rnd.shuffle(keys)
-
-    tts_models = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]
-    api_base = "https://generativelanguage.googleapis.com/v1beta/models"
-
-    for mdl in tts_models:
-        for k_idx, api_key in enumerate(keys[:4], start=1):
-            tmp_raw = p_out.with_name(p_out.stem + "_v91_gem.raw")
-            try:
-                resp = _req.post(
-                    f"{api_base}/{mdl}:generateContent?key={api_key}",
-                    json={
-                        "contents": [{"parts": [{"text": spoken}]}],
-                        "generationConfig": {
-                            "temperature": 0.15, "responseModalities": ["AUDIO"],
-                            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}},
-                        },
-                    },
-                    timeout=24,
-                )
-                if resp.status_code == 404:
-                    break
-                if resp.status_code != 200:
-                    continue
-                cands = resp.json().get("candidates") or []
-                b64_data, mime = "", ""
-                for c in cands:
-                    for prt in (c.get("content") or {}).get("parts") or []:
-                        idata = prt.get("inlineData") or prt.get("inline_data") or {}
-                        if idata.get("data"):
-                            b64_data = idata["data"]
-                            mime = str(idata.get("mimeType") or idata.get("mime_type") or "").lower()
-                            break
-                    if b64_data:
-                        break
-                if not b64_data:
-                    continue
-
-                raw_bytes = _b64.b64decode(b64_data)
-                if len(raw_bytes) < 2000:
-                    continue
-                tmp_raw.write_bytes(raw_bytes)
-
-                if "l16" in mime or "pcm" in mime or not mime:
-                    sr_m = _re.search(r"rate=(\d+)", mime)
-                    sr_val = sr_m.group(1) if sr_m else "24000"
-                    cmd = ["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", sr_val, "-ac", "1", "-i", str(tmp_raw), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)]
-                else:
-                    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_raw), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)]
-
-                ff = _sp.run(cmd, capture_output=True, text=True, timeout=25)
-                if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
-                    print(f"🎙️ [V9.1 Google Gemini TTS] {p_out.name} -> {mdl} ({voice_name} | {speed:.2f}x | K#{k_idx}) เรียบร้อย!", flush=True)
-                    return True
-            except Exception as _ex:
-                safe_e = _re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(_ex))[:65]
-                print(f"⚠️ [V9.1 Google Gemini TTS] {mdl} K#{k_idx}: {safe_e}", flush=True)
-            finally:
-                if tmp_raw.exists():
-                    try:
-                        tmp_raw.unlink()
-                    except Exception:
-                        pass
-
-    # ถ้าคีย์ Gemini ล่มหมด -> ตกไป Google Translate TTS (gTTS) ทันที ไม่ค้าง ไม่ลูป!
-    print(f"↪️ [V9.1 Fallback] Gemini TTS ไม่ว่าง -> สลับ Google Translate TTS (gTTS) ให้ {p_out.name}", flush=True)
-    return _run_gtts_google(p_out)
-# === [V9.1 CLEAN_GOOGLE_TTS END] ===
+    tmp_g = p_out.with_name(p_out.stem + "_v122_gtts.mp3")
+    try:
+        from gtts import gTTS as _gTTS
+        _gTTS(text=spoken, lang="th", slow=False).save(str(tmp_g))
+        if tmp_g.exists() and tmp_g.stat().st_size > 1000:
+            _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp_g), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)], capture_output=True, timeout=25)
+            return p_out.exists() and p_out.stat().st_size > 1000
+    except Exception:
+        pass
+    finally:
+        tmp_g.unlink(missing_ok=True)
+    return False
+# === [V12.2 CLEAN_GOOGLE_TTS END] ===
 
 
 
