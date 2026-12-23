@@ -42,7 +42,7 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
 
-DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 15, 'max_images_cap': 50, 'max_tts_chunk_chars': 320, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
+DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 15, 'max_images_cap': 50, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
 
 CLIP_LENGTH_MINUTES = {
     "SHORT": 0,
@@ -292,10 +292,16 @@ def _find_book_file(requested: str) -> Path:
         avail = [p.name for p in sorted(BOOKS_DIR.iterdir()) if p.is_file() and not p.name.startswith(".")]
         raise FileNotFoundError(f"ไม่พบไฟล์หนังสือ '{req}' ใน episodes/tripitaka_books/ (ไฟล์ที่มี: {avail})")
 
-    for ext in exts:
-        cands = sorted(p for p in BOOKS_DIR.iterdir() if p.is_file() and p.suffix.lower() == ext and p.stat().st_size > 20)
-        if cands:
-            return cands[0]
+    all_cands = sorted(
+        (p for p in BOOKS_DIR.iterdir() if p.is_file() and p.suffix.lower() in exts and p.stat().st_size > 20),
+        key=lambda p: (exts.index(p.suffix.lower()), p.name),
+    )
+    if all_cands:
+        cur_books = (_load_book_cursor().get("books") or {})
+        for cand_p in all_cands:
+            if not bool((cur_books.get(cand_p.name) or {}).get("completed", False)):
+                return cand_p
+        return all_cands[-1]
     raise FileNotFoundError("ไม่พบไฟล์หนังสือ (.docx / .txt / .md / .pdf) ในโฟลเดอร์ episodes/tripitaka_books/ กรุณาอัปโหลดก่อนสั่งรันครับ")
 
 
@@ -466,9 +472,9 @@ def _synthesize_audiobook_segments(
                     _TTS_FAIL_STREAK = 0
                 else:
                     _TTS_FAIL_STREAK += 1
-                    if _TTS_FAIL_STREAK >= 2:
-                        _TTS_PAUSE_UNTIL = time.time() + 120.0
-                        print("⏳ [Audiobook TTS] Gemini TTS ชนโควต้าติดกัน -> พัก 120s ใช้ Edge-TTS ต่อทันทีไม่ให้คลิปช้า", flush=True)
+                    if _TTS_FAIL_STREAK >= 3:
+                        _TTS_PAUSE_UNTIL = time.time() + 86400.0
+                        print("🔒 [Audiobook TTS] Gemini TTS ชนโควต้า 3 ท่อนติด -> ล็อกใช้ Edge-TTS ยาวจนจบตอน (ไม่สลับเสียงเด้งไปมา)", flush=True)
 
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gemini_hits += 1
@@ -1289,9 +1295,9 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
                     _TTS_FAIL_STREAK = 0
                 else:
                     _TTS_FAIL_STREAK += 1
-                    if _TTS_FAIL_STREAK >= 2:
-                        _TTS_PAUSE_UNTIL = time.time() + 120.0
-                        print("⏳ [Audiobook TTS] พัก Gemini 120s สลับใช้ Edge-TTS ต่อทันที", flush=True)
+                    if _TTS_FAIL_STREAK >= 3:
+                        _TTS_PAUSE_UNTIL = time.time() + 86400.0
+                        print("🔒 [Audiobook TTS] Gemini TTS ชนโควต้า 3 ท่อนติด -> ล็อกใช้ Edge-TTS ยาวจนจบตอน (ไม่สลับเสียงเด้งไปมา)", flush=True)
 
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gem_hits += 1
@@ -1421,7 +1427,7 @@ def _v126_plan_scene_matched_prompts(
             f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
             f"gentle smudged waxy pastel strokes and soft grainy edges, ancient Indian forest monastery and Bodhi tree atmosphere, "
             f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, peaceful contemplative healing mood, "
-            f"NO text, NO watermark, {frame_tag}"
+            f"modest full-coverage traditional robes if people appear, NO real photograph, NO photorealism, NO 3D CGI, NO bare skin, NO revealing clothes, NO close-up hands, NO text, NO watermark, {frame_tag}"
         )
         fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
         theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in soft warm wax crayon and oil pastel art)"

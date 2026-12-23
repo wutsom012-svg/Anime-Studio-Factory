@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import requests
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 API_BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -130,8 +130,20 @@ def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bo
             canvas.paste(im, (x0, y0))
         except Exception:
             dr.rectangle((x0, y0, x0 + tw, y0 + th), fill=(60, 20, 20))
-        dr.rectangle((x0 + 4, y0 + 4, x0 + 68, y0 + 30), fill=(18, 18, 22))
-        dr.text((x0 + 12, y0 + 10), f"#{shot_no}", fill=(255, 240, 120))
+        _lbl_font = None
+        for _fp in (
+            Path(__file__).resolve().parent.parent / "_fonts" / "Kanit-Bold.ttf",
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        ):
+            if _fp.exists():
+                try:
+                    _lbl_font = ImageFont.truetype(str(_fp), 24)
+                    break
+                except Exception:
+                    pass
+        dr.rectangle((x0 + 4, y0 + 4, x0 + 82, y0 + 38), fill=(16, 16, 20), outline=(255, 232, 110), width=2)
+        dr.text((x0 + 12, y0 + 7), f"#{shot_no}", fill=(255, 240, 120), font=_lbl_font)
 
     buf = io.BytesIO()
     canvas.save(buf, format="JPEG", quality=82, optimize=True)
@@ -193,7 +205,7 @@ def _vision_inspect_grid(
         f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English wax-crayon storybook scene prompt that fixes the issue completely, modest full-coverage attire, no revealing clothes, no close-up hands>"}}'
     )
 
-    models = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium", "gemini-3.1-flash-lite")
+    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
     rot_keys = keys[batch_idx % len(keys):] + keys[:batch_idx % len(keys)] if keys else []
 
     for mdl in models:

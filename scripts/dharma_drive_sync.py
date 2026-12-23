@@ -43,6 +43,8 @@ def resolve_drive_subfolder(story_mode: str = "", episode_code: str = "") -> str
         ec = str(episode_code or "").upper()
         if ec.startswith("TIPITAKA"):
             m = "TRIPITAKA_SERIES"
+        elif ec.startswith("BOOK"):
+            m = "AUDIOBOOK"
         elif ec.startswith(("PURE-", "EP01_YEAR")):
             m = "DHARMA_60S_PURE"
         elif ec.startswith("SHADIAN"):

@@ -526,7 +526,7 @@ def _generate_tripitaka_script(
     raise RuntimeError(f"ไม่สามารถเรียบเรียงบทจากพระสูตร {uid} ได้ทุกโมเดล (ลองเช็ก GEMINI_API_KEYS)")
 
 def main() -> None:
-    ep_query = (os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()
+    ep_query = (os.environ.get("TARGET_REF") or os.environ.get("INPUT_TARGET_REF") or os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()
     custom_prompt = (os.environ.get("CUSTOM_PROMPT") or os.environ.get("INPUT_CUSTOM_PROMPT") or "").strip()
     exec_stage = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "FULL_VIDEO").strip().upper()
 
