@@ -1,15 +1,15 @@
 {
   "nikaya": "mn",
   "sutta_num": 1,
-  "part_idx": 3,
+  "part_idx": 4,
   "edition": "siam_rath",
-  "episode_no": 3,
+  "episode_no": 4,
   "scenes_per_ep": 10,
   "shots_per_scene": 2,
   "last_uid": "mn1",
-  "last_episode_id": "TIPITAKA-MN1-P2",
-  "last_title": "พระไตรปิฎก EP.2 (MN1 (ตอนที่ 2/8)) — แม้ในภพพรหมอันสูงส่ง จิตก็ยังหลงยึดติดได้",
-  "last_summary": "เล่าถึงการที่คนทั่วไปผู้ยังไม่เข้าใจความจริงยังคงปรุงแต่งยึดติดและยินดีแม้ในภพพรหมชั้นสูง อสัญญีสัตว์ และอรูปพรหมสามชั้นแรก",
+  "last_episode_id": "TIPITAKA-MN1-P3",
+  "last_title": "พระไตรปิฎก EP.3 (MN1 (ตอนที่ 3/8)) — เมื่อจิตเผลอยึดติดในรูป เสียง และอารมณ์",
+  "last_summary": "เล่าจบเรื่องคนทั่วไปที่ยังคงเผลอยึดมั่นและยินดีในอรูปพรหมชั้นสูงสุด รูป เสียง กลิ่น รส สัมผัส ธรรมารมณ์ และความเป็นหนึ่งเดียว เพราะยังไม่เข้าใจความจริงอย่างถ่องแท้",
   "last_url": "https://suttacentral.net/mn1/th/siam_rath",
-  "next_uid": "mn1:part3"
+  "next_uid": "mn1:part4"
 }
