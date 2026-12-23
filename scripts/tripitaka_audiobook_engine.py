@@ -42,7 +42,7 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
 
-DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 28, 'max_images_cap': 20, 'max_tts_chunk_chars': 320, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
+DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 15, 'max_images_cap': 50, 'max_tts_chunk_chars': 320, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
 
 CLIP_LENGTH_MINUTES = {
     "SHORT": 0,
@@ -135,6 +135,18 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
     if env_min:
         try:
             cfg["target_minutes"] = max(1, min(30, int(float(env_min))))
+        except Exception:
+            pass
+    env_spi = _read_input("seconds_per_image", "SECONDS_PER_IMAGE", "INPUT_SECONDS_PER_IMAGE", default="")
+    if env_spi:
+        try:
+            cfg["seconds_per_image"] = max(5, min(120, int(float(env_spi))))
+        except Exception:
+            pass
+    env_mic = _read_input("max_images_cap", "MAX_IMAGES_CAP", "INPUT_MAX_IMAGES_CAP", "image_count", "IMAGE_COUNT", default="")
+    if env_mic:
+        try:
+            cfg["max_images_cap"] = max(2, min(120, int(float(env_mic))))
         except Exception:
             pass
     env_fps = os.environ.get("TRIPITAKA_FPS", "").strip()
@@ -710,20 +722,60 @@ def _render_long_video_ffmpeg(
             cue_plan.append(seg_cues)
     sub_pngs = _render_subtitle_pngs_chromium(cue_html_all, work_dir / "_subs", width, sub_h, is_land) if cue_html_all else []
 
-    sec_per_img = max(10.0, float(cfg.get("seconds_per_image") or 28.0))
+    n_shots = max(1, len(shot_jpgs))
+    slot_dur = total_dur / float(n_shots)
+    render_items: List[Tuple[float, int, List[Tuple[float, float, int]]]] = []
+    cum_seg = 0.0
+    for idx, dur in enumerate(seg_durs):
+        s_cues = cue_plan[idx] if idx < len(cue_plan) else []
+        seg_end = cum_seg + dur
+        # ตัดแบ่งช่วงภาพย่อยตามวินาทีจริง (total_dur / len(shot_jpgs)) เพื่อไม่ให้ภาพที่เจนมาโดนข้ามเมื่อคลิปยาวเกินช่วง TTS
+        cuts = [cum_seg]
+        first_slot = int(cum_seg / slot_dur) if slot_dur > 0 else 0
+        last_slot = int(max(0.0, seg_end - 1e-6) / slot_dur) if slot_dur > 0 else 0
+        for sl in range(first_slot + 1, min(n_shots, last_slot + 1)):
+            bt = sl * slot_dur
+            if bt > cum_seg + 0.01 and bt < seg_end - 0.01:
+                cuts.append(bt)
+        cuts.append(seg_end)
+
+        if len(cuts) > 2:
+            merged_cuts = [cuts[0]]
+            for c in cuts[1:-1]:
+                if (c - merged_cuts[-1]) >= 1.2:
+                    merged_cuts.append(c)
+            if (cuts[-1] - merged_cuts[-1]) < 1.2 and len(merged_cuts) > 1:
+                merged_cuts.pop()
+            merged_cuts.append(cuts[-1])
+            cuts = merged_cuts
+
+        for a_abs, b_abs in zip(cuts[:-1], cuts[1:]):
+            sub_dur = b_abs - a_abs
+            a_rel = a_abs - cum_seg
+            b_rel = b_abs - cum_seg
+            mid_t = (a_abs + b_abs) * 0.5
+            img_idx = min(n_shots - 1, int(mid_t / max(1e-6, slot_dur))) if shot_jpgs else 0
+            sub_cues: List[Tuple[float, float, int]] = []
+            for st_r, en_r, g_i in s_cues:
+                if en_r > a_rel + 0.005 and st_r < b_rel - 0.005:
+                    sub_cues.append((max(0.0, st_r - a_rel), min(sub_dur, en_r - a_rel), g_i))
+            render_items.append((sub_dur, img_idx, sub_cues))
+        cum_seg = seg_end
+
     motions = ("zoom_in", "pan_left", "zoom_out", "pan_right")
     prep_cache: Dict[Path, Path] = {}
     seg_mp4s: List[Path] = []
+    shown_imgs = set()
     cum_t = 0.0
-    for idx, (dur, s_cues) in enumerate(zip(seg_durs, cue_plan if cue_plan else [[] for _ in seg_durs])):
-        img_idx = min(len(shot_jpgs) - 1, int((cum_t / max(1.0, total_dur)) * len(shot_jpgs))) if shot_jpgs else 0
+    for r_idx, (dur, img_idx, s_cues) in enumerate(render_items):
         src_img = shot_jpgs[img_idx]
+        shown_imgs.add(img_idx)
         if src_img not in prep_cache:
             prep_cache[src_img] = _prep_2x_cover_jpg(src_img, work_dir / f"_prep_{len(prep_cache):03d}.jpg", width * 2, height * 2)
         prep_img = prep_cache[src_img]
 
         n_fr = max(2, int(round(dur * fps)))
-        mo = motions[idx % 4]
+        mo = motions[img_idx % 4]
         if mo == "zoom_in":
             zp = f"zoompan=z='1.0+0.10*on/{n_fr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
         elif mo == "zoom_out":
@@ -734,9 +786,9 @@ def _render_long_video_ffmpeg(
             zp = f"zoompan=z='1.08':x='(iw-iw/zoom)*(on/{n_fr})':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
 
         fade_tail = ""
-        if idx == 0:
+        if r_idx == 0:
             fade_tail = ",fade=t=in:st=0:d=0.6"
-        if idx == len(seg_durs) - 1:
+        if r_idx == len(render_items) - 1:
             fo_st = max(0.2, dur - 1.0)
             fade_tail += f",fade=t=out:st={fo_st:.2f}:d=1.0"
 
@@ -752,7 +804,7 @@ def _render_long_video_ffmpeg(
                 last_lbl = nxt_lbl
         fc_parts.append(f"[{last_lbl}]format=yuv420p,setsar=1,setdar={dar}[vout]")
 
-        seg_mp4 = work_dir / f"_seg_{idx:03d}.mp4"
+        seg_mp4 = work_dir / f"_seg_{r_idx:03d}.mp4"
         cmd = [
             "ffmpeg", "-y", "-v", "error",
             *inputs,
@@ -765,11 +817,11 @@ def _render_long_video_ffmpeg(
         ]
         subprocess.run(cmd, check=True)
         if not seg_mp4.exists() or seg_mp4.stat().st_size < 1000:
-            raise RuntimeError(f"เรนเดอร์ท่อน {idx + 1} ไม่สำเร็จ: {seg_mp4}")
+            raise RuntimeError(f"เรนเดอร์ท่อน {r_idx + 1} ไม่สำเร็จ: {seg_mp4}")
         seg_mp4s.append(seg_mp4)
         cum_t += dur
-        if (idx + 1) % 5 == 0 or idx == len(seg_durs) - 1:
-            print(f"🎞️ [FFmpeg Seg {idx + 1}/{len(seg_durs)}] เสร็จแล้ว ({cum_t:.1f}/{total_dur:.1f}s)", flush=True)
+        if (r_idx + 1) % 5 == 0 or r_idx == len(render_items) - 1:
+            print(f"🎞️ [FFmpeg Clip {r_idx + 1}/{len(render_items)}] ใช้ภาพ {len(shown_imgs)}/{n_shots} ({cum_t:.1f}/{total_dur:.1f}s)", flush=True)
 
     list_txt = work_dir / "_concat_segs.txt"
     list_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_mp4s), encoding="utf-8")
@@ -934,10 +986,15 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
     total_dur = round(sum(seg_durs), 3)
 
-    # 2) เจนภาพประกอบสไตล์สารคดีด้วย CF FLUX (Zero LLM — ไม่เปลืองโควต้า Gemini เขียนพรอมพ์)
-    n_needed = max(2, int(np.ceil(total_dur / max(10.0, float(cfg["seconds_per_image"])))))
+    # 2) คำนวณจำนวนภาพผูกกับความยาวเสียงจริง -> สั่ง Gemini API คิดพรอมพ์ทีละ batch -> เจนภาพด้วย CF FLUX (+ Retry 1 รอบ)
+    sec_per_img = max(5.0, float(cfg["seconds_per_image"]))
+    n_needed = max(2, int(np.ceil(total_dur / sec_per_img)))
     n_images = min(int(cfg["max_images_cap"]), n_needed)
-    print(f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ ({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...", flush=True)
+    print(
+        f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ (ทุก ~{total_dur / max(1, n_images):.1f}s | ตั้งเป้า {sec_per_img:.0f}s/ภาพ, cap={cfg['max_images_cap']}) "
+        f"({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...",
+        flush=True,
+    )
     prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
     shots_dir = HF_PROJECT_DIR / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
@@ -946,26 +1003,35 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         + ("wide 16:9 landscape" if is_land else "vertical 9:16 portrait")
     )
     ok_map: Dict[int, Path] = {}
-    with ThreadPoolExecutor(max_workers=min(6, max(1, n_images))) as pool:
-        futs = {
-            pool.submit(
-                smc.generate_flux_image_failfast,
-                pr,
-                shots_dir / f"shot_{i:02d}.jpg",
-                (width, height),
-                i,
-                35,
-                safe_fallback_p,
-            ): i
-            for i, pr in enumerate(prompts, start=1)
-        }
-        for fut in as_completed(futs):
-            idx_s = futs[fut]
-            try:
-                if fut.result() and (shots_dir / f"shot_{idx_s:02d}.jpg").exists():
-                    ok_map[idx_s] = shots_dir / f"shot_{idx_s:02d}.jpg"
-            except Exception as ex:
-                print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
+
+    def _run_flux_batch(indices: List[int], workers: int, req_timeout: int) -> None:
+        with ThreadPoolExecutor(max_workers=min(workers, max(1, len(indices)))) as pool:
+            futs = {
+                pool.submit(
+                    smc.generate_flux_image_failfast,
+                    prompts[i - 1],
+                    shots_dir / f"shot_{i:02d}.jpg",
+                    (width, height),
+                    i,
+                    req_timeout,
+                    safe_fallback_p,
+                ): i
+                for i in indices
+            }
+            for fut in as_completed(futs):
+                idx_s = futs[fut]
+                try:
+                    if fut.result() and (shots_dir / f"shot_{idx_s:02d}.jpg").exists():
+                        ok_map[idx_s] = shots_dir / f"shot_{idx_s:02d}.jpg"
+                except Exception as ex:
+                    print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
+
+    _run_flux_batch(list(range(1, n_images + 1)), workers=4, req_timeout=35)
+    missing_shots = [i for i in range(1, n_images + 1) if i not in ok_map]
+    if missing_shots:
+        print(f"🔁 [CF FLUX Retry] เหลือ {len(missing_shots)} ภาพที่ยังไม่สำเร็จ -> รอ 2s แล้วลองใหม่ (2 workers)", flush=True)
+        time.sleep(2.0)
+        _run_flux_batch(missing_shots, workers=2, req_timeout=45)
 
     shot_jpgs = [ok_map[k] for k in sorted(ok_map.keys())]
     if not shot_jpgs:
@@ -1174,8 +1240,79 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
     return seg_wavs, seg_durs, master_wav, f"Dual-Voice({vm}: Gem={gem_hits}, Edge={edge_hits})"
 
 
-
 # === [V12.6 SCENE_MATCHED_VISUAL_PROMPTS] ===
+def _v126_build_time_window_buckets(
+    segments: List[str],
+    seg_durs: List[float],
+    n_images: int,
+    max_excerpt: int = 260,
+) -> List[str]:
+    total_dur = sum(seg_durs) or 1.0
+    slot_dur = total_dur / float(n_images)
+    spans: List[Tuple[float, float, str]] = []
+    cur = 0.0
+    for txt, d in zip(segments, seg_durs):
+        d_eff = max(0.0, float(d))
+        spans.append((cur, cur + d_eff, str(txt or "").strip()))
+        cur += d_eff
+
+    buckets: List[str] = []
+    for bi in range(n_images):
+        t0 = bi * slot_dur
+        t1 = (bi + 1) * slot_dur
+        pieces: List[str] = []
+        for s0, s1, txt in spans:
+            if not txt or s1 <= t0 + 1e-6 or s0 >= t1 - 1e-6:
+                continue
+            ov0 = max(t0, s0)
+            ov1 = min(t1, s1)
+            seg_len = max(1e-6, s1 - s0)
+            r0 = max(0.0, (ov0 - s0) / seg_len)
+            r1 = min(1.0, (ov1 - s0) / seg_len)
+            if r0 <= 0.05 and r1 >= 0.95:
+                sub = txt
+            else:
+                i0 = int(round(r0 * len(txt)))
+                i1 = max(i0 + 1, int(round(r1 * len(txt))))
+                # ขยับจุดตัดเข้าหาช่องว่างใกล้ที่สุด (ไม่เกิน ±15 ตัวอักษร) กันตัดกลางคำ
+                if 0 < i0 < len(txt):
+                    sp_l = txt.rfind(" ", max(0, i0 - 15), i0 + 1)
+                    sp_r = txt.find(" ", i0, min(len(txt), i0 + 15))
+                    if sp_l != -1 and (sp_r == -1 or (i0 - sp_l) <= (sp_r - i0)):
+                        i0 = sp_l + 1
+                    elif sp_r != -1:
+                        i0 = sp_r + 1
+                if i0 < i1 < len(txt):
+                    sp_l = txt.rfind(" ", max(i0 + 1, i1 - 15), i1 + 1)
+                    sp_r = txt.find(" ", i1, min(len(txt), i1 + 15))
+                    if sp_r != -1 and (sp_l == -1 or (sp_r - i1) <= (i1 - sp_l)):
+                        i1 = sp_r
+                    elif sp_l != -1:
+                        i1 = sp_l
+                sub = txt[i0:i1].strip() or txt
+            pieces.append(sub)
+        if not pieces and spans:
+            mid = (t0 + t1) * 0.5
+            nearest = min(spans, key=lambda sp: abs(((sp[0] + sp[1]) * 0.5) - mid))
+            pieces.append(nearest[2])
+        buckets.append(re.sub(r"\s+", " ", " ".join(pieces)).strip()[:max_excerpt])
+    return buckets
+
+
+def _v126_extract_json_array(raw_t: str) -> List[Any]:
+    txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw_t or "").strip(), flags=re.IGNORECASE).strip()
+    try:
+        obj = json.loads(txt)
+    except Exception:
+        m = re.search(r"\[.*\]", txt, flags=re.DOTALL)
+        if not m:
+            return []
+        obj = json.loads(m.group(0))
+    if isinstance(obj, dict):
+        obj = obj.get("prompts") or obj.get("scenes") or []
+    return obj if isinstance(obj, list) else []
+
+
 def _v126_plan_scene_matched_prompts(
     segments: List[str],
     seg_durs: List[float],
@@ -1184,7 +1321,7 @@ def _v126_plan_scene_matched_prompts(
     is_landscape: bool,
     is_book: bool,
 ) -> List[str]:
-    # ใช้ Gemini API Key อ่านเนื้อหาจริงแต่ละช่วงเวลา แล้วสร้างพรอมพ์ภาพอังกฤษส่ง CF FLUX (ไม่แก้บทพูดเลย!)
+    # ใช้ Gemini API Key คิดพรอมพ์ภาพอังกฤษทีละ batch (10 ฉาก/รอบ) ตามช่วงวินาทีจริง ส่งต่อ CF FLUX (ไม่แก้บทพูดเลย!)
     n_images = max(2, int(n_images))
     frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
     if is_book:
@@ -1202,63 +1339,98 @@ def _v126_plan_scene_matched_prompts(
         fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
         theme_hint = "authentic ancient Buddhist Tripitaka documentary (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, oil lamps, serene nature)"
 
-    total_dur = sum(seg_durs) or 1.0
-    buckets: List[str] = ["" for _ in range(n_images)]
-    cum = 0.0
-    for txt, d in zip(segments, seg_durs):
-        bi = min(n_images - 1, int((cum / total_dur) * n_images))
-        if len(buckets[bi]) < 260:
-            buckets[bi] = (buckets[bi] + " " + txt).strip()[:260]
-        cum += d
+    buckets = _v126_build_time_window_buckets(segments, seg_durs, n_images, max_excerpt=260)
+    keys = list(pure_engine._get_gemini_keys() or [])
+    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    batch_size = 10
+    dead_pairs = set()
+    chosen_slots: List[str] = [""] * n_images
+    api_ok = 0
 
-    keys = pure_engine._get_gemini_keys()
-    chosen: List[str] = []
     if keys:
-        scene_lines = "\n".join(f"{i+1}. {buckets[i] or '(continuous calm transition)'}" for i in range(n_images))
-        prompt = (
-            f"You are a cinematographer creating {n_images} English photography prompts for Cloudflare FLUX.\n"
-            f"Theme: {theme_hint}\n"
-            f"Read each numbered Thai narration excerpt below and create 1 matching English visual scene prompt per number.\n"
-            f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
-            f"NO text, NO letters, NO watermarks, NO 2D cartoon, NO modern messy crowds.\n"
-            f'Return ONLY a JSON array of exactly {n_images} English strings: ["prompt 1", "prompt 2", ...]\n\n'
-            f"Narration excerpts:\n{scene_lines}"
-        )
-        for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
-            for key in keys[:3]:
-                try:
-                    r = requests.post(
-                        f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                        json={
-                            "contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"temperature": 0.55, "responseMimeType": "application/json"},
-                        },
-                        timeout=45,
-                    )
-                    if r.status_code == 404:
-                        break
-                    if r.status_code != 200:
+        total_batches = (n_images + batch_size - 1) // batch_size
+        for b_idx in range(total_batches):
+            st = b_idx * batch_size
+            en = min(n_images, st + batch_size)
+            need = en - st
+            scene_lines = "\n".join(
+                f"{j + 1}. {buckets[st + j] or '(continuous calm transition)'}"
+                for j in range(need)
+            )
+            prompt = (
+                f"You are a cinematographer creating {need} English photography prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
+                f"Theme: {theme_hint}\n"
+                f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English visual scene prompt per number.\n"
+                f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
+                f"Vary camera framing (wide shot, medium shot, close-up, over-the-shoulder, nature detail) so consecutive scenes never look identical. "
+                f"NO text, NO letters, NO watermarks, NO 2D cartoon, NO modern messy crowds.\n"
+                f'Return ONLY a JSON array of exactly {need} English strings: ["prompt 1", "prompt 2", ...]\n\n'
+                f"Narration excerpts:\n{scene_lines}"
+            )
+            rot_keys = keys[b_idx % len(keys):] + keys[:b_idx % len(keys)]
+            batch_arr: List[str] = []
+            used_mdl = ""
+            for mdl in models:
+                for key in rot_keys:
+                    if (mdl, key) in dead_pairs:
                         continue
-                    raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
-                    raw_t = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_t, flags=re.IGNORECASE).strip()
-                    arr = json.loads(raw_t)
-                    if isinstance(arr, dict):
-                        arr = arr.get("prompts") or arr.get("scenes") or []
-                    if isinstance(arr, list) and len(arr) >= 2:
-                        chosen = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
-                        print(f"🎬 [V12.6 Scene-Matched Prompts] ใช้ {mdl} คิดพรอมพ์ภาพตรงตามบทครบ {len(chosen)} ฉาก ✅", flush=True)
-                        break
-                except Exception:
-                    continue
-            if chosen:
-                break
+                    try:
+                        r = requests.post(
+                            f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
+                            json={
+                                "contents": [{"parts": [{"text": prompt}]}],
+                                "generationConfig": {
+                                    "temperature": 0.6,
+                                    "maxOutputTokens": 4096,
+                                    "responseMimeType": "application/json",
+                                },
+                            },
+                            timeout=45,
+                        )
+                        if r.status_code == 404:
+                            for k_all in keys:
+                                dead_pairs.add((mdl, k_all))
+                            break
+                        if r.status_code == 429:
+                            dead_pairs.add((mdl, key))
+                            time.sleep(0.8)
+                            continue
+                        if r.status_code == 503:
+                            time.sleep(0.8)
+                            continue
+                        if r.status_code != 200:
+                            continue
+                        raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
+                        arr = _v126_extract_json_array(raw_t)
+                        cleaned = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
+                        if len(cleaned) >= max(2, need - 1):
+                            batch_arr = cleaned
+                            used_mdl = mdl
+                            break
+                    except Exception:
+                        continue
+                if batch_arr:
+                    break
 
-    if not chosen:
-        random.shuffle(fallback_pool)
-        chosen = fallback_pool
-        print("⚠️ [V12.6 Scene-Matched Prompts] Gemini ไม่ว่าง -> ใช้คลังภาพสำรองแทน", flush=True)
+            if batch_arr:
+                filled = min(need, len(batch_arr))
+                for j in range(filled):
+                    chosen_slots[st + j] = batch_arr[j]
+                api_ok += filled
+                print(f"🎬 [V12.6 Batch {b_idx + 1}/{total_batches}] {used_mdl} สร้างได้ {filled}/{need} ฉาก (ช่วง {st + 1}-{en})", flush=True)
+            else:
+                print(f"⚠️ [V12.6 Batch {b_idx + 1}/{total_batches}] Gemini ไม่ว่าง (ช่วง {st + 1}-{en}) -> ใช้คลังภาพสำรองเฉพาะช่วงนี้", flush=True)
+    else:
+        print("⚠️ [V12.6 Scene-Matched Prompts] ไม่พบ Gemini API Key -> ใช้คลังภาพสำรองแทน", flush=True)
 
-    return [f"{chosen[i % len(chosen)]}, {style_suffix}" for i in range(n_images)]
+    random.shuffle(fallback_pool)
+    fb_i = 0
+    for i in range(n_images):
+        if not chosen_slots[i]:
+            chosen_slots[i] = fallback_pool[fb_i % len(fallback_pool)]
+            fb_i += 1
+    print(f"📊 [V12.6 Scene-Matched Summary] Gemini={api_ok}/{n_images} ฉาก | Fallback={n_images - api_ok}/{n_images} ฉาก", flush=True)
+    return [f"{chosen_slots[i]}, {style_suffix}" for i in range(n_images)]
 
 
 if __name__ == "__main__":
