@@ -23,7 +23,7 @@ CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 EP_NUMBER = os.getenv("EP_NUMBER", "LATEST").strip()
 ASPECT_RATIO = os.getenv("ASPECT_RATIO", "9:16").strip()
-VOICE_GENDER = os.getenv("VOICE_GENDER", "FEMALE").upper().strip()
+VOICE_GENDER = os.getenv("VOICE_GENDER", "MALE").upper().strip()
 VOICE_RATE = os.getenv("VOICE_RATE", "+6%").strip()
 SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() == "true"
 STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
@@ -411,24 +411,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
 
 
 
-/* [V28.2 CLEAN WHITE SUBTITLE - NO YELLOW KARAOKE PILL] */
-[class*="sub"] span, [id*="sub"] span,
-[class*="cap"] span, [id*="cap"] span,
-[class*="narr"] span, [id*="narr"] span,
-[class*="karaoke"] span, [id*="karaoke"] span,
-[class*="word"], [class*="chunk"], [class*="highlight"], [class*="hl-"],
-mark {{
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  border: none !important;
-  border-radius: 0 !important;
-  padding: 0 !important;
-  color: #FFFFFF !important;
-  -webkit-text-fill-color: #FFFFFF !important;
-}}
-/* [END V28.2 CLEAN WHITE SUBTITLE] */
+
 
 
 
@@ -517,7 +500,7 @@ def main():
         if str(_ss_Path(__file__).resolve().parent) not in _ss_sys.path:
             _ss_sys.path.insert(0, str(_ss_Path(__file__).resolve().parent))
         from single_shot_tts import generate_single_shot_episode_audio as _v92_ss_gen
-        if _ss_os.environ.get('DISABLE_SINGLE_SHOT_TTS', '').lower() not in ('1', 'true'):
+        if _ss_os.environ.get('ENABLE_SINGLE_SHOT_TTS', '').lower() in ('1', 'true'):
             _ss_texts = [
                 (sc.get('narration') or sc.get('voice_text') or sc.get('text') or sc.get('subtitle') or sc.get('thai_text') or sc.get('script') or sc.get('line') or '')
                 if isinstance(sc, dict) else str(sc)
@@ -933,10 +916,13 @@ def _v295_estimate_median_f0_hz(pcm_bytes, sr=24000):
     f0s.sort()
     return f0s[len(f0s) // 2]
 
-# === [V12.2 CLEAN_GOOGLE_TTS START] ===
+# === [V12.3 CLEAN_GOOGLE_TTS START] ===
+_V123_TTS_STATE = {"gemini_ok_count": 0, "gemini_locked_out": False}
+
+
 def _v294_try_gemini_tts(*args, **kwargs):
-    """V12.2 Clean TTS: เคารพ VOICE_TONE (Puck/Charon/Aoede) + 429 Cooldown via shared_media_core + Fallback Edge-TTS -> gTTS"""
-    import os as _os, re as _re, subprocess as _sp, sys as _sys
+    # V12.3 Anime Novel Clean Voice: แปลงศัพท์อังกฤษก่อนตัดทิ้ง + Single-Pass WAV->MP3 + EQ รอบเดียว + ล็อกคนพากย์สม่ำเสมอ
+    import os as _os, re as _re, subprocess as _sp, sys as _sys, time as _time
     from pathlib import Path as _Path
 
     arg_names = ["text", "out_path", "style_mode"]
@@ -962,24 +948,26 @@ def _v294_try_gemini_tts(*args, **kwargs):
     if sc_dir not in _sys.path:
         _sys.path.insert(0, sc_dir)
 
-    try:
-        from single_shot_tts import check_single_shot_cache as _v92_chk_cache
-        if _v92_chk_cache(out_val, str(text_val)):
-            return True
-    except Exception:
-        pass
+    if _os.environ.get("ENABLE_SINGLE_SHOT_TTS", "").strip().lower() in ("1", "true", "yes"):
+        try:
+            from single_shot_tts import check_single_shot_cache as _v92_chk_cache
+            if _v92_chk_cache(out_val, str(text_val)):
+                return True
+        except Exception:
+            pass
 
     spoken = str(text_val).strip()
     if ":" in spoken:
         _hd, _tl = spoken.split(":", 1)
         if len(_re.findall(r"[A-Za-z]", _hd)) >= 8 and len(_re.findall(r"[\u0E00-\u0E7F]", _tl)) >= 4:
             spoken = _tl.strip()
-    spoken = _re.sub(r"[A-Za-z]{2,}", " ", spoken)
+
     try:
         from thai_tts_normalizer import normalize_for_tts as _norm_th
         spoken = _norm_th(spoken, mode="ANIME")
     except Exception:
         pass
+    spoken = _re.sub(r"[A-Za-z]{2,}", " ", spoken)
     spoken = _re.sub(r"\s{2,}", " ", spoken).strip()
     if not spoken:
         return False
@@ -994,68 +982,85 @@ def _v294_try_gemini_tts(*args, **kwargs):
         speed = 1.00
     elif is_female:
         voice_name = "Aoede"
-        speed = 1.12 if "ANIME" in style_val else 1.04
+        speed = 1.10 if "ANIME" in style_val else 1.04
     else:
         voice_name = "Puck"
-        speed = 1.18 if "ANIME" in style_val else 1.06
+        speed = 1.14 if "ANIME" in style_val else 1.05
 
+    eq_on = str(_os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
+    eq_part = ",highpass=f=80,acompressor=threshold=-20dB:ratio=2:attack=20:release=200:makeup=1.5,alimiter=limit=0.95" if eq_on else ""
     af_chain = (
         "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.02,"
         "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-42dB,areverse,"
-        f"atempo={speed:.2f},apad=pad_dur=0.08"
+        f"atempo={speed:.2f}{eq_part},apad=pad_dur=0.10"
     )
 
-    tmp_wav = p_out.with_name(p_out.stem + "_v122_gem.wav")
-    try:
-        from shared_media_core import gemini_tts_with_cooldown
-        if gemini_tts_with_cooldown(spoken, voice_name, tmp_wav):
-            ff = _sp.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_wav), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
-                capture_output=True, text=True, timeout=30,
-            )
-            if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
-                print(f"🎙️ [V12.2 Gemini TTS] {p_out.name} ({voice_name} | {speed:.2f}x) สำเร็จ!", flush=True)
-                return True
-    except Exception as _ge:
-        print(f"⚠️ [V12.2 Gemini TTS] {str(_ge)[:80]}", flush=True)
-    finally:
-        tmp_wav.unlink(missing_ok=True)
+    _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
 
-    tmp_edge = p_out.with_name(p_out.stem + "_v122_edge.mp3")
+    if not _V123_TTS_STATE["gemini_locked_out"]:
+        tmp_wav = p_out.with_name(p_out.stem + "_v123_gem.wav")
+        try:
+            from shared_media_core import gemini_tts_with_cooldown
+            got_gem = False
+            for _attempt in range(2):
+                if gemini_tts_with_cooldown(spoken, voice_name, tmp_wav):
+                    got_gem = True
+                    break
+                if _attempt == 0:
+                    _time.sleep(1.5)
+            if got_gem:
+                ff = _orig_run(
+                    ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_wav), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
+                    capture_output=True, text=True, timeout=30,
+                )
+                if ff.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
+                    _V123_TTS_STATE["gemini_ok_count"] += 1
+                    print(f"🎙️ [V12.3 Clean Gemini TTS] {p_out.name} ({voice_name} | {speed:.2f}x | 1-pass EQ) สำเร็จ!", flush=True)
+                    _time.sleep(0.45)
+                    return True
+            elif _V123_TTS_STATE["gemini_ok_count"] == 0:
+                _V123_TTS_STATE["gemini_locked_out"] = True
+                print("↪️ [V12.3 Voice Lock] คีย์ Gemini TTS ไม่พร้อมตั้งแต่ซีนแรก -> ล็อกใช้ Edge-TTS คนเดียวทั้งตอน!", flush=True)
+        except Exception as _ge:
+            print(f"⚠️ [V12.3 Gemini TTS] {str(_ge)[:80]}", flush=True)
+        finally:
+            tmp_wav.unlink(missing_ok=True)
+
+    tmp_edge = p_out.with_name(p_out.stem + "_v123_edge.mp3")
     try:
         edge_v = "th-TH-PremwadeeNeural" if is_female else "th-TH-NiwatNeural"
-        edge_rate = "+8%" if speed >= 1.12 else "+0%"
-        _orig_run = getattr(_sp, "_v294_orig_run", _sp.run)
+        edge_rate = "+8%" if speed >= 1.10 else "+0%"
         _orig_run(
             [_sys.executable, "-m", "edge_tts", "--voice", edge_v, f"--rate={edge_rate}", "--text", spoken, "--write-media", str(tmp_edge)],
             capture_output=True, text=True, timeout=35,
         )
         if tmp_edge.exists() and tmp_edge.stat().st_size > 1200:
+            edge_af = f"apad=pad_dur=0.10{eq_part}"
             ff_e = _orig_run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_edge), "-af", "apad=pad_dur=0.08", "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_edge), "-af", edge_af, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)],
                 capture_output=True, text=True, timeout=25,
             )
             if ff_e.returncode == 0 and p_out.exists() and p_out.stat().st_size > 1200:
-                print(f"↪️ [V12.2 Fallback Edge-TTS] {p_out.name} ({edge_v} {edge_rate}) สำเร็จ!", flush=True)
+                print(f"↪️ [V12.3 Clean Edge-TTS] {p_out.name} ({edge_v} {edge_rate} | 1-pass EQ) สำเร็จ!", flush=True)
                 return True
     except Exception as _ee:
-        print(f"⚠️ [V12.2 Edge-TTS fallback] {str(_ee)[:70]}", flush=True)
+        print(f"⚠️ [V12.3 Edge-TTS fallback] {str(_ee)[:70]}", flush=True)
     finally:
         tmp_edge.unlink(missing_ok=True)
 
-    tmp_g = p_out.with_name(p_out.stem + "_v122_gtts.mp3")
+    tmp_g = p_out.with_name(p_out.stem + "_v123_gtts.mp3")
     try:
         from gtts import gTTS as _gTTS
         _gTTS(text=spoken, lang="th", slow=False).save(str(tmp_g))
         if tmp_g.exists() and tmp_g.stat().st_size > 1000:
-            _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp_g), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)], capture_output=True, timeout=25)
+            _orig_run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp_g), "-af", af_chain, "-c:a", "libmp3lame", "-b:a", "192k", str(p_out)], capture_output=True, timeout=25)
             return p_out.exists() and p_out.stat().st_size > 1000
     except Exception:
         pass
     finally:
         tmp_g.unlink(missing_ok=True)
     return False
-# === [V12.2 CLEAN_GOOGLE_TTS END] ===
+# === [V12.3 CLEAN_GOOGLE_TTS END] ===
 
 
 
@@ -1104,7 +1109,6 @@ def _v294_install_tts_hooks():
                 async def save(self, audio_fname, *args, **kwargs):
                     if self._v294_engine.startswith("GEMINI_"):
                         if _v294_try_gemini_tts(self._v294_text, audio_fname, self._v294_engine):
-                            _v294_apply_clean_eq(audio_fname)
                             return
                     res = await super().save(audio_fname, *args, **kwargs)
                     _v294_apply_clean_eq(audio_fname)
@@ -1154,7 +1158,6 @@ def _v294_install_tts_hooks():
                     _sp._v294_cli_logged = True
                 if engine.startswith("GEMINI_") and txt_arg and out_media:
                     if _v294_try_gemini_tts(txt_arg, out_media, engine):
-                        _v294_apply_clean_eq(out_media)
                         return _sp.CompletedProcess(cmd, 0, "", "")
                 new_cmd.extend(["--voice", v, f"--rate={rate}", f"--pitch={pitch}"])
                 res = _sp._v294_orig_run(new_cmd, *args, **kwargs)

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-# Thai TTS Pronunciation & Naturalness Normalizer (V8.9.7)
-# ใช้ปรับข้อความก่อนส่งเข้า Gemini TTS / Edge TTS เท่านั้น (ไม่แก้ซับไตเติลบนจอ!)
-# สามารถเปิดแก้/เพิ่มคำอ่านเองในไฟล์นี้บน GitHub จาก iPad ได้ตลอดเวลา
+# Thai TTS Pronunciation & Naturalness Normalizer (V12.3)
 import re
 
 COMMON_TTS_MAP = {
@@ -10,6 +8,57 @@ COMMON_TTS_MAP = {
     "พ.ศ.": "พุทธศักราช ",
     "ค.ศ.": "คริสต์ศักราช ",
     "ทีมใหญ่": "ฝูงใหญ่",
+}
+
+ANIME_EN_LOANWORD_MAP = {
+    "solo leveling": "โซโล่ เลเวลลิ่ง",
+    "sss-rank": "แรงก์ทริปเปิลเอส",
+    "ss-rank": "แรงก์ดับเบิลเอส",
+    "s-rank": "แรงก์เอส",
+    "a-rank": "แรงก์เอ",
+    "b-rank": "แรงก์บี",
+    "c-rank": "แรงก์ซี",
+    "d-rank": "แรงก์ดี",
+    "e-rank": "แรงก์อี",
+    "f-rank": "แรงก์เอฟ",
+    "level up": "เลเวลอัป",
+    "rank": "แรงก์",
+    "skills": "สกิล",
+    "skill": "สกิล",
+    "boss": "บอส",
+    "level": "เลเวล",
+    "lv": "เลเวล",
+    "system": "ระบบ",
+    "quest": "เควสต์",
+    "guild": "กิลด์",
+    "dungeon": "ดันเจี้ยน",
+    "gate": "เกต",
+    "hunter": "ฮันเตอร์",
+    "mana": "มานา",
+    "hp": "เอชพี",
+    "mp": "เอ็มพี",
+    "exp": "ค่าประสบการณ์",
+    "buff": "บัฟ",
+    "debuff": "ดีบัฟ",
+    "npc": "เอ็นพีซี",
+    "ssr": "ระดับเอสเอสอาร์",
+    "sss": "ระดับเอสเอสเอส",
+    "vip": "วีไอพี",
+    "ai": "เอไอ",
+    "combo": "คอมโบ",
+    "critical": "คริติคอล",
+    "shadow": "ชาโดว์",
+    "monarch": "โมนาร์ช",
+    "awakening": "อเวคเคนนิ่ง",
+    "status": "สเตตัส",
+    "inventory": "คลังเก็บของ",
+    "items": "ไอเทม",
+    "item": "ไอเทม",
+    "drop": "ดรอป",
+    "party": "ปาร์ตี้",
+    "raid": "เรด",
+    "tower": "ทาวเวอร์",
+    "solo": "โซโล่",
 }
 
 ANIME_TTS_MAP = {
@@ -24,6 +73,9 @@ ANIME_TTS_MAP = {
     "ช่างกวนชิง": "ช่างกวน ชิง",
     "อิ่นเหว่ยห่าว": "อิ่น เหว่ยห่าว",
     "หลงฮั่นเหวิน": "หลง ฮั่นเหวิน",
+    "เฟอร์ดา": "เฟอร์ ดา",
+    "รอสโนวา": "รอส โนวา",
+    "วัลโดรวา": "วัล โดรวา",
     "ปลากระโดดมังกร": "ปลา กระโดดมังกร",
     "เต่าคลื่นเสียง": "เต่า คลื่นเสียง",
 }
@@ -54,10 +106,20 @@ def normalize_for_tts(text: str, mode: str = "ANIME") -> str:
     s = re.sub(r"\.{3,}", " , ", s)
     s = s.replace("…", " , ")
 
-    s = re.sub(r"\bEP\.?\s*(\d+)\b", r"ตอนที่ \1", s, flags=re.IGNORECASE)
-    s = re.sub(r"(^|\s)ณ\s+", r"\1นะ ", s)
+    s = re.sub(r"\bEP\.?\s*(\d+)\b", lambda m: f"ตอนที่ {m.group(1)}", s, flags=re.IGNORECASE)
+    s = re.sub(r"(^|\s)ณ\s+", lambda m: f"{m.group(1)}นะ ", s)
 
     mode_u = str(mode or "ANIME").upper()
+    if "DHARMA" not in mode_u:
+        for en_w in sorted(ANIME_EN_LOANWORD_MAP.keys(), key=len, reverse=True):
+            th_w = ANIME_EN_LOANWORD_MAP[en_w]
+            s = re.sub(
+                rf"(?<![A-Za-z]){re.escape(en_w)}(?![A-Za-z])",
+                lambda _m, _tw=th_w: f" {_tw} ",
+                s,
+                flags=re.IGNORECASE,
+            )
+
     mapping = dict(COMMON_TTS_MAP)
     if "DHARMA" in mode_u:
         mapping.update(DHARMA_TTS_MAP)

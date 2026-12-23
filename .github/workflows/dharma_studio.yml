@@ -2,87 +2,87 @@ name: 🎬 Dharma Studio (แผงภาษาไทย + Drive MP4 + Telegram)
 env:
   PREFER_GEMINI_TTS: '1'
   CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
-on:
+'on':
   workflow_dispatch:
     inputs:
       ep_query:
-        description: '1. รหัสตอน (ใส่ EP01 ทำคลิปแรก หรือเว้นว่าง)'
+        description: 1. รหัสตอน (ใส่ EP01 ทำคลิปแรก หรือเว้นว่าง)
         required: false
         type: string
         default: ''
       custom_prompt:
-        description: '2. พิมพ์พรอมพ์ หรือหัวข้อหลักธรรมเอง'
+        description: 2. พิมพ์พรอมพ์ หรือหัวข้อหลักธรรมเอง
         required: false
         type: string
         default: ''
       story_mode:
-        description: '3. แนวคลิป'
+        description: 3. แนวคลิป
         required: true
         type: choice
-        default: '🪷 ธรรมะ 60 วิ ฟอร์มยักษ์ (ไร้ต้น)'
+        default: 🪷 ธรรมะ 60 วิ ฟอร์มยักษ์ (ไร้ต้น)
         options:
-          - '🪷 ธรรมะ 60 วิ ฟอร์มยักษ์ (ไร้ต้น)'
-          - '💬 พี่ต้น & เพื่อน ฟรีสไตล์ (คุยได้ทุกเรื่อง)'
-          - '🚶 ต้น & เพื่อน เดินคุย 2D (นุ่มนวล)'
-          - '💥 ต้น & เพื่อน คอมิก 2D (ตึกสั่น/ฮา)'
-          - '🙏 เณรน้อย & พี่ธรรม เดินคุย 2D'
-          - '🎬 ละครธรรมะซีนีมาติก 35mm (ไร้ต้น)'
-          - '📖 สารคดีพระไตรปิฎกจริงจัง'
-          - '⚡ ฮุคชีวิตยุคใหม่ ตบเข้าพระไตรปิฎก'
-          - '🎭 ผู้กำกับ Shadian (เย่เสี่ยวเสวี่ย)'
-          - '🌌 ศิลปะธรรมะเหนือจริง (กรอบดำ)'
-          - '🎲 สุ่มแนวคลิปอัตโนมัติ'
+        - 🪷 ธรรมะ 60 วิ ฟอร์มยักษ์ (ไร้ต้น)
+        - 💬 พี่ต้น & เพื่อน ฟรีสไตล์ (คุยได้ทุกเรื่อง)
+        - 🚶 ต้น & เพื่อน เดินคุย 2D (นุ่มนวล)
+        - 💥 ต้น & เพื่อน คอมิก 2D (ตึกสั่น/ฮา)
+        - 🙏 เณรน้อย & พี่ธรรม เดินคุย 2D
+        - 🎬 ละครธรรมะซีนีมาติก 35mm (ไร้ต้น)
+        - 📖 สารคดีพระไตรปิฎกจริงจัง
+        - ⚡ ฮุคชีวิตยุคใหม่ ตบเข้าพระไตรปิฎก
+        - 🎭 ผู้กำกับ Shadian (เย่เสี่ยวเสวี่ย)
+        - 🌌 ศิลปะธรรมะเหนือจริง (กรอบดำ)
+        - 🎲 สุ่มแนวคลิปอัตโนมัติ
       execution_stage:
-        description: '4. ขั้นตอนการทำงาน'
+        description: 4. ขั้นตอนการทำงาน
         required: true
         type: choice
-        default: '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)'
+        default: 🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)
         options:
-          - '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)'
-          - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
+        - 🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)
+        - 📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)
       script_source:
-        description: '5. แหล่งที่มาของบท'
+        description: 5. แหล่งที่มาของบท
         required: true
         type: choice
-        default: '📊 ดึงจากชีต / รหัสตอน'
+        default: 📊 ดึงจากชีต / รหัสตอน
         options:
-          - '📊 ดึงจากชีต / รหัสตอน'
-          - '🎲 สุ่มคิดเรื่องใหม่เอง'
+        - 📊 ดึงจากชีต / รหัสตอน
+        - 🎲 สุ่มคิดเรื่องใหม่เอง
       casting_mode:
-        description: '6. โหมดตัวละคร (เฉพาะ Shadian)'
+        description: 6. โหมดตัวละคร (เฉพาะ Shadian)
         required: false
         type: choice
-        default: '📝 คิดบทก่อน เช็กตัวละครขาด'
+        default: 📝 คิดบทก่อน เช็กตัวละครขาด
         options:
-          - '📝 คิดบทก่อน เช็กตัวละครขาด'
-          - '🎭 ใช้เฉพาะตัวละครที่มีอยู่แล้ว'
+        - 📝 คิดบทก่อน เช็กตัวละครขาด
+        - 🎭 ใช้เฉพาะตัวละครที่มีอยู่แล้ว
       use_single_shot_tts:
-        description: '🎙️ เสียงพากย์เดียวทั้งตอน (แนะนำ)'
+        description: 🎙️ เสียงพากย์เดียวทั้งตอน (แนะนำ)
         required: false
         default: true
         type: boolean
       enable_v92_motion_fx:
-        description: '⚡ เอฟเฟกต์จังหวะ + ซับคาราโอเกะ'
+        description: ⚡ เอฟเฟกต์จังหวะ + ซับคาราโอเกะ
         required: false
         default: true
         type: boolean
       comic_action_fx:
-        description: '💥 เอฟเฟกต์คอมิก (ตึกสั่น/สายฟ้า)'
+        description: 💥 เอฟเฟกต์คอมิก (ตึกสั่น/สายฟ้า)
         required: false
         default: false
         type: boolean
       use_github_characters:
-        description: '🐙 ใช้ตัวละคร GitHub (เฉพาะเดินคุย)'
+        description: 🐙 ใช้ตัวละคร GitHub (เฉพาะเดินคุย)
         required: false
         default: false
         type: boolean
       enable_transition_sfx:
-        description: '🔊 เสียงเปลี่ยนฉาก SFX'
+        description: 🔊 เสียงเปลี่ยนฉาก SFX
         required: false
         default: false
         type: boolean
       use_paid_nano_banana:
-        description: '🍌 ล็อกหน้า Nano Banana (เสียเงิน)'
+        description: 🍌 ล็อกหน้า Nano Banana (เสียเงิน)
         required: false
         default: false
         type: boolean
@@ -106,7 +106,7 @@ jobs:
       USE_GITHUB_CHARACTERS: ${{ github.event.inputs.use_github_characters || 'false' }}
       CASTING_MODE: ${{ github.event.inputs.casting_mode || 'SCRIPT_FIRST_CASTING' }}
       MAX_PAID_IMAGES_PER_RUN: '8'
-      NANO_BANANA_MODEL: 'gemini-3.1-flash-lite-image'
+      NANO_BANANA_MODEL: gemini-3.1-flash-lite-image
       GEMINI_FREE_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
@@ -132,137 +132,128 @@ jobs:
       EP_CODE: ${{ inputs.ep_query }}
       DURATION_MODE: SHORT_90S
     steps:
-      - name: Resolve Thai Inputs (แปลเมนูภาษาไทย -> รหัสระบบ)
-        run: |
-          RAW_MODE="${{ inputs.story_mode }}"
-          case "$RAW_MODE" in
-            *"ธรรมะ 60 วิ"*|*DHARMA_60S_PURE*) CODE_MODE="DHARMA_60S_PURE" ;;
-            *"ฟรีสไตล์"*|*TON_FREESTYLE_TALK*) CODE_MODE="TON_FREESTYLE_TALK" ;;
-            *"ต้น & เพื่อน เดินคุย"*|*WALK_TON_FRIEND*) CODE_MODE="WALK_TON_FRIEND" ;;
-            *"ต้น & เพื่อน คอมิก"*|*COMIC_TON_FRIEND*) CODE_MODE="COMIC_TON_FRIEND" ;;
-            *"เณรน้อย"*|*WALK_NEN_DHARMA*) CODE_MODE="WALK_NEN_DHARMA" ;;
-            *"ละครธรรมะซีนีมาติก"*|*CLASSIC_STORY_PREMIUM*) CODE_MODE="CLASSIC_STORY_PREMIUM" ;;
-            *"สารคดีพระไตรปิฎก"*|*TRIPITAKA_SERIES*) CODE_MODE="TRIPITAKA_SERIES" ;;
-            *"ฮุคชีวิตยุคใหม่"*|*HOOK_TRIPITAKA*) CODE_MODE="HOOK_TRIPITAKA" ;;
-            *"Shadian"*|*"เย่เสี่ยวเสวี่ย"*|*SHADIAN_ASSET_DIRECTOR*) CODE_MODE="SHADIAN_ASSET_DIRECTOR" ;;
-            *"ศิลปะธรรมะเหนือจริง"*|*SURREAL_DHARMA_ART*) CODE_MODE="SURREAL_DHARMA_ART" ;;
-            *"สุ่มแนวคลิป"*|*AUTO_RANDOM*) CODE_MODE="AUTO_RANDOM" ;;
-            *) CODE_MODE="DHARMA_60S_PURE" ;;
-          esac
+    - name: Resolve Thai Inputs (แปลเมนูภาษาไทย -> รหัสระบบ)
+      run: |
+        RAW_MODE="${{ inputs.story_mode }}"
+        case "$RAW_MODE" in
+          *"ธรรมะ 60 วิ"*|*DHARMA_60S_PURE*) CODE_MODE="DHARMA_60S_PURE" ;;
+          *"ฟรีสไตล์"*|*TON_FREESTYLE_TALK*) CODE_MODE="TON_FREESTYLE_TALK" ;;
+          *"ต้น & เพื่อน เดินคุย"*|*WALK_TON_FRIEND*) CODE_MODE="WALK_TON_FRIEND" ;;
+          *"ต้น & เพื่อน คอมิก"*|*COMIC_TON_FRIEND*) CODE_MODE="COMIC_TON_FRIEND" ;;
+          *"เณรน้อย"*|*WALK_NEN_DHARMA*) CODE_MODE="WALK_NEN_DHARMA" ;;
+          *"ละครธรรมะซีนีมาติก"*|*CLASSIC_STORY_PREMIUM*) CODE_MODE="CLASSIC_STORY_PREMIUM" ;;
+          *"สารคดีพระไตรปิฎก"*|*TRIPITAKA_SERIES*) CODE_MODE="TRIPITAKA_SERIES" ;;
+          *"ฮุคชีวิตยุคใหม่"*|*HOOK_TRIPITAKA*) CODE_MODE="HOOK_TRIPITAKA" ;;
+          *"Shadian"*|*"เย่เสี่ยวเสวี่ย"*|*SHADIAN_ASSET_DIRECTOR*) CODE_MODE="SHADIAN_ASSET_DIRECTOR" ;;
+          *"ศิลปะธรรมะเหนือจริง"*|*SURREAL_DHARMA_ART*) CODE_MODE="SURREAL_DHARMA_ART" ;;
+          *"สุ่มแนวคลิป"*|*AUTO_RANDOM*) CODE_MODE="AUTO_RANDOM" ;;
+          *) CODE_MODE="DHARMA_60S_PURE" ;;
+        esac
 
-          RAW_STAGE="${{ inputs.execution_stage }}"
-          case "$RAW_STAGE" in
-            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY_REVIEW*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
-            *) CODE_STAGE="FULL_VIDEO" ;;
-          esac
+        RAW_STAGE="${{ inputs.execution_stage }}"
+        case "$RAW_STAGE" in
+          *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY_REVIEW*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+          *) CODE_STAGE="FULL_VIDEO" ;;
+        esac
 
-          RAW_SRC="${{ inputs.script_source }}"
-          case "$RAW_SRC" in
-            *"สุ่ม"*|*RANDOM*) CODE_SRC="RANDOM" ;;
-            *) CODE_SRC="SHEET" ;;
-          esac
+        RAW_SRC="${{ inputs.script_source }}"
+        case "$RAW_SRC" in
+          *"สุ่ม"*|*RANDOM*) CODE_SRC="RANDOM" ;;
+          *) CODE_SRC="SHEET" ;;
+        esac
 
-          RAW_CAST="${{ inputs.casting_mode }}"
-          case "$RAW_CAST" in
-            *"ที่มีอยู่แล้ว"*|*USE_EXISTING_ONLY*) CODE_CAST="USE_EXISTING_ONLY" ;;
-            *) CODE_CAST="SCRIPT_FIRST_CASTING" ;;
-          esac
+        RAW_CAST="${{ inputs.casting_mode }}"
+        case "$RAW_CAST" in
+          *"ที่มีอยู่แล้ว"*|*USE_EXISTING_ONLY*) CODE_CAST="USE_EXISTING_ONLY" ;;
+          *) CODE_CAST="SCRIPT_FIRST_CASTING" ;;
+        esac
 
-          echo "STORY_MODE=${CODE_MODE}" >> "$GITHUB_ENV"
-          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
-          echo "SCRIPT_SOURCE=${CODE_SRC}" >> "$GITHUB_ENV"
-          echo "CASTING_MODE=${CODE_CAST}" >> "$GITHUB_ENV"
-          echo "🇹🇭 [Thai Panel Resolved] MODE=${CODE_MODE} | STAGE=${CODE_STAGE} | SOURCE=${CODE_SRC} | CAST=${CODE_CAST}"
-
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Setup Node.js 22 (HyperFrames Only)
-        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Cache Pip & Playwright
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/ms-playwright
-          key: asf-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
-      - name: Install FFmpeg, Kanit Fonts & Python Deps
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
-          pip install pyyaml -q requests pillow numpy edge-tts google-genai pythainlp
-          mkdir -p _fonts
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
-          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
-
-      - name: Install HyperFrames & Playwright Chromium
-        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
-        run: |
-          npm install --no-save playwright
-          npx playwright install chromium --with-deps
-
-      - name: Build Dharma Script, Audio & HyperFrames Bundle
-        run: |
-          if [ "$STORY_MODE" = "DHARMA_60S_PURE" ]; then
-            python scripts/dharma_pure_60s_engine.py
-          elif [ "$STORY_MODE" = "TRIPITAKA_SERIES" ]; then
-            python scripts/tripitaka_84000_engine.py
-          elif [ "$STORY_MODE" = "TON_FREESTYLE_TALK" ]; then
-            python scripts/ton_freestyle_talk_engine.py
-          elif [ "$STORY_MODE" = "SHADIAN_ASSET_DIRECTOR" ]; then
-            python scripts/asset_scene_director.py
-            if [ ! -f "_hf_project/meta.json" ] && [ -f "episodes/SHADIAN_LATEST/director_script.json" ]; then
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git add episodes/SHADIAN_LATEST/director_script.json assets/asset_catalog.json
-              git diff --cached --quiet || (git commit -m "chore(v9.3): save script-first draft waiting for character casting" && git push)
-            fi
-          else
-            python scripts/dharma_hyperframes_engine.py
-          fi
-      - name: Save 84000.org Tripitaka Cursor (จำหน้าถัดไปเฉพาะโหมดพระไตรปิฎก)
-        if: env.STORY_MODE == 'TRIPITAKA_SERIES'
-        run: |
-          if git status --porcelain episodes/tipitaka_84000_cursor.json | grep -q .; then
+        echo "STORY_MODE=${CODE_MODE}" >> "$GITHUB_ENV"
+        echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+        echo "SCRIPT_SOURCE=${CODE_SRC}" >> "$GITHUB_ENV"
+        echo "CASTING_MODE=${CODE_CAST}" >> "$GITHUB_ENV"
+        echo "🇹🇭 [Thai Panel Resolved] MODE=${CODE_MODE} | STAGE=${CODE_STAGE} | SOURCE=${CODE_SRC} | CAST=${CODE_CAST}"
+    - name: Checkout Repo
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Setup Node.js 22 (HyperFrames Only)
+      if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Cache Pip & Playwright
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/pip
+          ~/.cache/ms-playwright
+        key: asf-py-pw-${{ runner.os }}-${{ hashFiles('requirements_upstream.txt') }}
+    - name: Install FFmpeg, Kanit Fonts & Python Deps
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
+        pip install pyyaml -q requests pillow numpy edge-tts google-genai pythainlp
+        mkdir -p _fonts
+        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
+        curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
+    - name: Install HyperFrames & Playwright Chromium
+      if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+      run: |
+        npm install --no-save playwright
+        npx playwright install chromium --with-deps
+    - name: Build Dharma Script, Audio & HyperFrames Bundle
+      run: |
+        if [ "$STORY_MODE" = "DHARMA_60S_PURE" ]; then
+          python scripts/dharma_pure_60s_engine.py
+        elif [ "$STORY_MODE" = "TRIPITAKA_SERIES" ]; then
+          python scripts/tripitaka_84000_engine.py
+        elif [ "$STORY_MODE" = "TON_FREESTYLE_TALK" ]; then
+          python scripts/ton_freestyle_talk_engine.py
+        elif [ "$STORY_MODE" = "SHADIAN_ASSET_DIRECTOR" ]; then
+          python scripts/asset_scene_director.py
+          if [ ! -f "_hf_project/meta.json" ] && [ -f "episodes/SHADIAN_LATEST/director_script.json" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add episodes/tipitaka_84000_cursor.json
-            git commit -m "chore(tripitaka): advance 84000.org cursor to next page [skip ci]"
-            git pull --rebase origin main || true
-            git push origin main || true
+            git add episodes/SHADIAN_LATEST/director_script.json assets/asset_catalog.json
+            git diff --cached --quiet || (git commit -m "chore(v9.3): save script-first draft waiting for character casting" && git push)
           fi
-
-      - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
-        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
-        run: |
-          if [ -f "_hf_project/meta.json" ]; then
-            node scripts/hf_render_runner.mjs
-          else
-            echo "ℹ️ ข้ามการเรนเดอร์ (หยุดรอตัวละครใหม่หรือไม่มีโปรเจกต์ _hf_project)"
-          fi
-
-      - name: Deliver MP4 to Google Drive & Telegram (V10.4 Exact 9:16 + Audio Check)
-        if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
-        run: |
-          python scripts/deliver_dharma_clip.py
-
-      - name: Upload MP4 & Preview Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dharma-studio-${{ github.run_number }}
-          path: |
-            dharma_*.mp4
-            _hf_project/index.html
-            _hf_project/meta.json
-          retention-days: 7
+        else
+          python scripts/dharma_hyperframes_engine.py
+        fi
+    - name: Save 84000.org Tripitaka Cursor (จำหน้าถัดไปเฉพาะโหมดพระไตรปิฎก)
+      if: env.STORY_MODE == 'TRIPITAKA_SERIES'
+      run: |
+        if git status --porcelain episodes/tipitaka_84000_cursor.json | grep -q .; then
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add episodes/tipitaka_84000_cursor.json
+          git commit -m "chore(tripitaka): advance 84000.org cursor to next page [skip ci]"
+          git pull --rebase origin main || true
+          git push origin main || true
+        fi
+    - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
+      if: (env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.CAST_WAITING != 'true'
+      run: |
+        if [ -f "_hf_project/meta.json" ]; then
+          node scripts/hf_render_runner.mjs
+        else
+          echo "ℹ️ ข้ามการเรนเดอร์ (หยุดรอตัวละครใหม่หรือไม่มีโปรเจกต์ _hf_project)"
+        fi
+    - name: Deliver MP4 to Google Drive & Telegram (V10.4 Exact 9:16 + Audio Check)
+      if: (success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.CAST_WAITING != 'true'
+      run: |
+        python scripts/deliver_dharma_clip.py
+    - name: Upload MP4 & Preview Artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: dharma-studio-${{ github.run_number }}
+        path: |
+          dharma_*.mp4
+          _hf_project/index.html
+          _hf_project/meta.json
+        retention-days: 7

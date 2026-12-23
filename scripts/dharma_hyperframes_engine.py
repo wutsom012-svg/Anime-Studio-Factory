@@ -50,34 +50,40 @@ def _load_character_png_map_json() -> str:
 
 
 def _gatekeep_cast_before_render(script_data: dict, mode_key: str) -> None:
-    """ถ้าเป็นตัวละครเดิมที่มีครบ -> รันต่อปกติ | ถ้ามีตัวละครใหม่ -> ส่งลงชีต + แจ้ง Telegram แล้วหยุดรอ"""
+    # V12.3: ขาดตัวละคร -> เก็บบทลงชีตเป็น 'รอสร้างตัวละคร' (ไม่ตัดเป็นผลิตแล้ว) + แจ้ง Telegram + ตั้ง CAST_WAITING=true
     import os, re, sys
     mode_u = str(mode_key or "").upper()
-    if not (mode_u.startswith("WALK_") or "JONG" in mode_u):
+    if not (mode_u.startswith("WALK_") or "JONG" in mode_u or "COMIC" in mode_u):
         return
     req = set()
-    if mode_u.startswith("WALK_"):
+    if mode_u.startswith("WALK_") or "COMIC" in mode_u:
         req.update(["nen", "dharma"] if "NEN" in mode_u else ["ton", "friend"])
     elif "JONG" in mode_u:
         req.add("jong")
     for sc in (script_data.get("scenes") or []):
-        cid = str(sc.get("char_id") or "").strip().lower()
-        if cid and cid not in ("narrator", "none"):
-            req.add(cid)
+        for k_id in ("char_id", "speaker"):
+            cid = str(sc.get(k_id) or "").strip().lower()
+            if cid and cid not in ("narrator", "none", "auto", "system"):
+                req.add(cid)
     if not req:
         return
     try:
         from cast_gatekeeper import check_and_enqueue_missing_cast
-        ep_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(script_data.get("episode_id") or script_data.get("title") or mode_u))[:28] or mode_u
+        ep_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(script_data.get("episode_code") or script_data.get("episode_id") or script_data.get("title") or mode_u))[:28] or mode_u
         missing = check_and_enqueue_missing_cast(ep_id, sorted(req))
         if missing and str(os.environ.get("ALLOW_SVG_FALLBACK", "")).lower() not in ("1", "true"):
-            print(f"⏸️ หยุดเรนเดอร์ชั่วคราวเพื่อรอตัวละครใหม่: {missing} (ส่งคิวลงชีตและแจ้ง Telegram แล้ว)", flush=True)
+            _v7_sync_drive_and_sheet(script_data, mode_key, [], status_label="รอสร้างตัวละคร")
+            gh_env = os.environ.get("GITHUB_ENV", "")
+            if gh_env:
+                with open(gh_env, "a", encoding="utf-8") as _ef:
+                    _ef.write("CAST_WAITING=true\n")
+                    _ef.write("DHARMA_CAST_WAITING=true\n")
+            print(f"⏸️ [V12.3 Cast Gatekeeper] หยุดก่อนเรนเดอร์เพื่อรอสร้างตัวละครบน Tampermonkey: {missing} (แจ้ง Telegram + เก็บสถานะ 'รอสร้างตัวละคร' แล้ว)", flush=True)
             sys.exit(0)
     except SystemExit:
         raise
     except Exception as e:
         print(f"⚠️ Cast Gatekeeper check skipped: {e}", flush=True)
-
 
 def _v7_sync_drive_and_sheet(script_data: dict, mode_key: str, img_files: list, status_label: str = "ผลิตแล้ว"):
     try:

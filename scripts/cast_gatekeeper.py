@@ -4,6 +4,19 @@ from pathlib import Path
 import requests
 
 CHAR_DIR = Path("assets/characters")
+GH_RIG_DIR = Path("assets/characters_github/active_rig")
+
+
+def _has_char_png(clean_cid: str) -> bool:
+    dirs = [CHAR_DIR]
+    if os.environ.get("USE_GITHUB_CHARACTERS", "false").strip().lower() in ("true", "1", "yes", "on"):
+        dirs.insert(0, GH_RIG_DIR)
+    for d in dirs:
+        p = d / f"{clean_cid}.png"
+        if p.exists() and p.stat().st_size > 2000:
+            return True
+    return False
+
 
 def _default_prompts_for_char(char_id: str, persona: str = "") -> list[dict]:
     desc = persona.strip() or (
@@ -25,19 +38,16 @@ def _default_prompts_for_char(char_id: str, persona: str = "") -> list[dict]:
         },
     ]
 
+
 def check_and_enqueue_missing_cast(episode_id: str, required_chars: list[str], personas: dict | None = None) -> list[str]:
-    """
-    ถ้าตัวละครครบแล้ว -> คืนค่า [] (รันเรนเดอร์ต่อทันทีตามปกติ!)
-    ถ้ามีตัวละครใหม่ที่ยังไม่มีไฟล์ใน assets/characters/ -> ส่งคิวลง GAS + แจ้งเตือน Telegram
-    """
+    # ถ้าตัวละครครบแล้ว -> คืนค่า [] | ถ้าขาด -> ส่งคิวลง GAS + แจ้งเตือน Telegram แล้วคืนรายชื่อที่ขาด
     personas = personas or {}
     missing = []
     for cid in required_chars:
         clean = str(cid or "").strip().lower()
         if not clean or clean in ("narrator", "none"):
             continue
-        p = CHAR_DIR / f"{clean}.png"
-        if not (p.exists() and p.stat().st_size > 2000):
+        if not _has_char_png(clean):
             if clean not in missing:
                 missing.append(clean)
 
@@ -82,8 +92,8 @@ def check_and_enqueue_missing_cast(episode_id: str, required_chars: list[str], p
             f"🎬 ตอน: {episode_id}\n"
             f"👤 ตัวละครที่ขาด: {', '.join(missing)}\n"
             f"📋 สถานะคิวในชีต: {'ส่งลงชีตแล้ว ✅' if gas_ok else 'ยังไม่ได้เชื่อม GAS ⚠️'} ({len(queue_items)} รูป)\n\n"
-            f"👉 เปิดเว็บ gemini.google.com เลือกตอน '{episode_id}' ใน Userscript แล้วกด ▶ รันคิวอัตโนมัติได้เลย!\n"
-            f"✂️ พอไดคัทครบแล้ว ค่อยกดรันเรนเดอร์ตอนนี้อีกครั้งครับ"
+            f"👉 เปิดเว็บ gemini.google.com เลือกตอน '{episode_id}' ใน Userscript (Tampermonkey) แล้วกด ▶ รันคิวสร้างตัวละครได้เลย!\n"
+            f"✂️ พอรันไดคัทครบแล้ว ค่อยกดรันเรนเดอร์ตอนนี้อีกครั้งครับ (ระบบเก็บสถานะบทไว้เป็น 'รอสร้างตัวละคร' ยังไม่ตัดเป็นผลิตแล้ว)"
         )
         try:
             requests.post(
@@ -93,5 +103,4 @@ def check_and_enqueue_missing_cast(episode_id: str, required_chars: list[str], p
             )
         except Exception as e:
             print(f"⚠️ แจ้งเตือน Telegram ไม่สำเร็จ: {e}", flush=True)
-
     return missing
