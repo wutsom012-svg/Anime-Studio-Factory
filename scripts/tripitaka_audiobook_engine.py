@@ -56,18 +56,18 @@ CLIP_LENGTH_MINUTES = {
 }
 
 FALLBACK_VISUAL_PROMPTS = [
-    "wide serene ancient Indian forest monastery grove at twilight, sacred Bodhi tree, glowing clay oil lamp on stone step, calm misty teal and amber atmosphere",
+    "wide serene ancient Indian forest monastery grove at twilight, sacred Bodhi tree, glowing clay oil lamp on stone step, calm misty soft teal-indigo and warm amber atmosphere",
     "peaceful sandstone stupa nestled inside tranquil bamboo and banyan forest at dawn, warm golden sunlight filtering through soft fog",
-    "still dark mirror lotus pond inside an ancient Buddhist sanctuary courtyard reflecting warm flickering clay lamps at blue hour",
+    "still lotus pond inside an ancient Buddhist sanctuary courtyard reflecting warm flickering clay lamps at soft dusty-indigo blue hour",
     "ancient carved stone temple walkway lined with quiet earthen oil lamps, soft golden dust motes floating through deep twilight mist",
     "calm mountain valley viewed from an ancient teakwood sanctuary balcony at golden sunrise, drifting white clouds, serene meditative mood",
-    "close-up of a single antique brass water bowl resting on weathered sandstone beside a fallen Bodhi leaf, warm candlelight bokeh",
+    "close-up of a single antique brass water bowl resting on weathered sandstone beside a fallen Bodhi leaf, soft warm glowing candlelight",
     "tranquil ancient river bending gently past misty sandstone banks and ancient fig trees at dusk, soft amber horizon reflection",
-    "blooming white sacred lotus rising calmly above dark tranquil pond water under soft diagonal morning sunbeams",
+    "blooming white sacred lotus rising calmly above tranquil pond water under soft diagonal morning sunbeams",
     "quiet meditation clearing beneath colossal ancient roots illuminated by soft dappled amber light, peaceful forest stillness",
-    "warm glowing earthen lamps arranged gracefully along ancient stone monastery steps at twilight, deep indigo shadows",
+    "warm glowing earthen lamps arranged gracefully along ancient stone monastery steps at twilight, soft muted indigo shadows",
     "vast tranquil sky at sunset over ancient forest canopy and distant sandstone sanctuary spire, contemplative silence",
-    "gentle mist rolling across a peaceful sacred lotus lake framed by ancient gnarled Bodhi branches at blue hour",
+    "gentle mist rolling across a peaceful sacred lotus lake framed by ancient gnarled Bodhi branches at twilight",
 ]
 
 _TTS_COOLDOWN_LOCK = threading.Lock()
@@ -407,12 +407,12 @@ def _save_book_cursor(data: Dict[str, Any]) -> None:
 
 def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
     n_images = max(2, int(n_images))
-    frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+    frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
     style_suffix = (
-        f"epic high-budget theatrical historical documentary film still, 35mm anamorphic lens, "
-        f"authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
-        f"warm clay oil lamp glow contrasting deep twilight teal-indigo shadows, subtle floating golden dust motes, "
-        f"shallow depth of field, peaceful contemplative mood, NOT 2D cartoon, NO text, NO watermark, {frame_tag}"
+        f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
+        f"gentle smudged waxy pastel strokes and soft grainy edges, authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
+        f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, gentle floating warm golden dust motes, "
+        f"peaceful contemplative healing mood, delicate hand-colored charm, NO text, NO watermark, {frame_tag}"
     )
     chosen = list(FALLBACK_VISUAL_PROMPTS)
     random.shuffle(chosen)
@@ -999,8 +999,10 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     shots_dir = HF_PROJECT_DIR / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
     safe_fallback_p = (
-        "tranquil ancient Indian forest clearing with sacred Bodhi tree, glowing earthen oil lamp, misty twilight sky, "
-        + ("wide 16:9 landscape" if is_land else "vertical 9:16 portrait")
+        "hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
+        "gentle smudged waxy pastel strokes and soft grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
+        "glowing honey-amber earthen oil lamp, soft warm twilight sky, NO text, NO watermark, "
+        + ("wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration")
     )
     ok_map: Dict[int, Path] = {}
 
@@ -1104,17 +1106,17 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
 
 # === [V12.5 DUAL_VOICE_AUDIOBOOK_ADDON] ===
 COZY_BOOK_VISUAL_PROMPTS = [
-    "warm sunlit botanical wildflower meadow swaying gently in golden morning breeze, soft bokeh, peaceful healing atmosphere, cinematic 35mm film still",
+    "warm sunlit botanical wildflower meadow swaying gently in golden morning breeze, soft pastel glow, peaceful healing atmosphere",
     "cozy minimalist sunlit wooden table beside open window overlooking lush green garden, warm cup of herbal tea, soft morning light rays, tranquil mood",
-    "gentle warm sunrise over misty green valley with blooming pastel wildflowers in foreground, calm hopeful cinematic photography",
+    "gentle warm sunrise over misty green valley with blooming pastel wildflowers in foreground, calm hopeful healing mood",
     "quiet wooden porch overlooking a serene lotus pond and blooming garden flowers at golden hour, soft warm light, contemplative stillness",
     "sunbeams filtering through soft green leaves of a grand sheltering tree in a peaceful park, floating golden dust motes, warm natural tones",
-    "close-up of delicate blooming cosmos and daisies bathed in warm amber sunset light, dreamy shallow depth of field, peaceful healing aesthetic",
-    "tranquil winding garden path lined with vibrant wild flowers leading toward warm morning horizon, soft cinematic film grain",
+    "close-up of delicate blooming cosmos and daisies bathed in warm amber sunset light, soft dreamy cream background, peaceful healing aesthetic",
+    "tranquil winding garden path lined with soft wildflowers leading toward warm morning horizon, gentle warm pastel sky",
     "calm mirror-like lake reflecting soft pastel pink and gold sunset clouds, gentle ripples, serene meditative atmosphere",
     "warm cozy reading nook by a sunlit window with soft linen curtains and potted green plants, peaceful afternoon sunlight",
     "gentle rain droplets glistening on fresh green leaves with warm golden sunlight breaking through clouds, renewal and acceptance mood",
-    "vast peaceful meadow of blooming flowers under a soft golden twilight sky, serene warm glow, cinematic documentary photography",
+    "vast peaceful meadow of blooming flowers under a soft golden twilight sky, serene warm glow, gentle pastel palette",
     "quiet sunlit riverside with gentle flowing water and overhanging green willow branches, peaceful warm natural light",
 ]
 
@@ -1155,10 +1157,13 @@ def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str
     cfg = resolve_runtime_cfg()
     if cfg.get("source_mode") == "BOOK_FILE":
         n_images = max(2, int(n_images))
-        frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+        frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
         chosen = list(COZY_BOOK_VISUAL_PROMPTS)
         random.shuffle(chosen)
-        return [f"{chosen[i % len(chosen)]}, NO text, NO watermark, NO cartoon, {frame_tag}" for i in range(n_images)]
+        return [
+            f"{chosen[i % len(chosen)]}, hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, cozy warm honey-amber, soft peach, cream, and sage green palette, NO text, NO watermark, {frame_tag}"
+            for i in range(n_images)
+        ]
     return _v124_orig_plan_visuals(n_images, is_landscape)
 
 
@@ -1323,21 +1328,24 @@ def _v126_plan_scene_matched_prompts(
 ) -> List[str]:
     # ใช้ Gemini API Key คิดพรอมพ์ภาพอังกฤษทีละ batch (10 ฉาก/รอบ) ตามช่วงวินาทีจริง ส่งต่อ CF FLUX (ไม่แก้บทพูดเลย!)
     n_images = max(2, int(n_images))
-    frame_tag = "wide 16:9 horizontal cinema landscape composition" if is_landscape else "vertical 9:16 portrait composition"
+    frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
     if is_book:
         style_suffix = (
-            f"warm healing cinematic 35mm film still, soft golden sunlight, natural botanical garden and cozy peaceful daily life atmosphere, "
-            f"shallow depth of field, NO text, NO watermark, NO cartoon, {frame_tag}"
+            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
+            f"gentle smudged waxy pastel strokes and soft grainy edges, soft golden sunlight, natural botanical garden and cozy peaceful daily life atmosphere, "
+            f"warm honey-amber, soft peach, cream, and sage green palette, tender healing mood, NO text, NO watermark, {frame_tag}"
         )
         fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
-        theme_hint = "warm healing Thai mother-and-child life reflection audiobook (daily life, planting trees, sunlit garden, wildflowers, cozy home, peaceful nature)"
+        theme_hint = "warm healing Thai mother-and-child life reflection illustrated audiobook (daily life, planting trees, sunlit garden, wildflowers, cozy home, peaceful nature, rendered in soft warm wax crayon and oil pastel art)"
     else:
         style_suffix = (
-            f"epic theatrical historical documentary film still, 35mm anamorphic lens, ancient Indian forest monastery and Bodhi tree atmosphere, "
-            f"warm clay oil lamp glow contrasting deep twilight teal-indigo shadows, NO text, NO watermark, NO cartoon, {frame_tag}"
+            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
+            f"gentle smudged waxy pastel strokes and soft grainy edges, ancient Indian forest monastery and Bodhi tree atmosphere, "
+            f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, peaceful contemplative healing mood, "
+            f"NO text, NO watermark, {frame_tag}"
         )
         fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
-        theme_hint = "authentic ancient Buddhist Tripitaka documentary (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, oil lamps, serene nature)"
+        theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in soft warm wax crayon and oil pastel art)"
 
     buckets = _v126_build_time_window_buckets(segments, seg_durs, n_images, max_excerpt=260)
     keys = list(pure_engine._get_gemini_keys() or [])
@@ -1358,12 +1366,13 @@ def _v126_plan_scene_matched_prompts(
                 for j in range(need)
             )
             prompt = (
-                f"You are a cinematographer creating {need} English photography prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
+                f"You are a warm healing picture-book illustrator creating {need} English wax crayon and oil pastel illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
                 f"Theme: {theme_hint}\n"
-                f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English visual scene prompt per number.\n"
+                f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English illustration scene prompt per number.\n"
                 f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
-                f"Vary camera framing (wide shot, medium shot, close-up, over-the-shoulder, nature detail) so consecutive scenes never look identical. "
-                f"NO text, NO letters, NO watermarks, NO 2D cartoon, NO modern messy crowds.\n"
+                f"Describe every scene purely as a cozy, gentle, hand-drawn wax crayon and soft oil pastel illustration on textured cream cotton sketchbook paper with warm pastel colors, soft smudged shading, and handmade grainy strokes. "
+                f"Vary composition framing (wide landscape view, medium scene, gentle close-up, over-the-shoulder, cozy nature detail) so consecutive scenes never look identical. "
+                f"NO photography, NO camera terms, NO bokeh, NO 3D render, NO glossy digital look, NO harsh black outlines, NO text, NO letters, NO watermarks, NO modern messy crowds.\n"
                 f'Return ONLY a JSON array of exactly {need} English strings: ["prompt 1", "prompt 2", ...]\n\n'
                 f"Narration excerpts:\n{scene_lines}"
             )
