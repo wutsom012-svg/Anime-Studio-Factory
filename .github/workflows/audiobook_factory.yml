@@ -123,6 +123,17 @@ jobs:
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
         run: python scripts/tripitaka_audiobook_engine.py
 
+      - name: Backup Audiobook MP4 Artifact (7d)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-mp4-${{ github.run_number }}
+          path: |
+            tripitaka_*.mp4
+            _hf_project/qc_report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload to Google Drive & Send Telegram
         env:
           TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
@@ -146,14 +157,3 @@ jobs:
             git pull --rebase origin main || true
             git push
           fi
-
-      - name: Backup Audiobook MP4 Artifact (7d)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: audiobook-mp4-${{ github.run_number }}
-          path: |
-            tripitaka_*.mp4
-            !_hf_project/**
-          if-no-files-found: ignore
-          retention-days: 7
