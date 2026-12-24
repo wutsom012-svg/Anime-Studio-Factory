@@ -105,6 +105,19 @@ class TestQaSegments(unittest.TestCase):
         self.assertEqual(len(pairs), 1)
         self.assertEqual(pairs[0][0], "SON")
 
+    def test_bare_son_mom_prefixes_and_dividers(self):
+        text = (
+            "----------------------\n"
+            "แม่: ยังมีเหตุปัจจัยอื่นร่วมอยู่ด้วยเสมอ ลูก: พอจะยกตัวอย่างให้ลูกเห็นภาพได้ไหมแม่\n"
+            "แม่: ลองนึกถึงเรื่องง่าย ๆ นะจ๊ะ"
+        )
+        pairs = eng._v125_split_qa_segments(text, voice_mode="DUAL_MOM_SON", max_chars=320)
+        self.assertEqual([s for s, _ in pairs], ["MOM", "SON", "MOM"])
+        joined = "\n".join(t for _, t in pairs)
+        for bad in ("ลูก:", "แม่:", "------"):
+            self.assertNotIn(bad, joined)
+        self.assertTrue(pairs[1][1].startswith("พอจะยกตัวอย่าง"))
+
 
 class TestRuntimeCfgStage(unittest.TestCase):
     def _stage(self, **env):

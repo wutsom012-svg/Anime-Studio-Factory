@@ -1573,16 +1573,23 @@ def _postprocess_dual_qa_audio(src_audio: Path, out_wav: Path, speed: float, pad
 
 
 def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_chars: int = 320) -> List[Tuple[str, str]]:
-    # V13.1 + V13.8: ไม่เอาคำนำหน้าทุกแบบ (ลูกถาม:/แม่ตอบ:/แม่ถาม:/ลูกตอบ:) + สลับเสียงแม่-ลูกอัตโนมัติ
+    # V13.1 + V13.8 + V13.9: ตัดคำนำหน้าทุกแบบ (ลูก:/แม่:/ลูกถาม:/แม่ตอบ:/แม่ถาม:/ลูกตอบ:/คุณแม่:/คุณลูก:) + สลับเสียงแม่-ลูกอัตโนมัติ
     # ในโหมด DUAL_MOM_SON: ไม่แปะหัวข้อไว้ท้ายย่อหน้าก่อนหน้า และคงจังหวะขึ้นย่อหน้า (\n) ไว้ให้ TTS หายใจเป็นธรรมชาติ
     vm = str(voice_mode or "DUAL_MOM_SON").upper()
     is_dual = vm.startswith("DUAL")
-    paras = [p.strip() for p in re.split(r"\n+", _clean_text(text)) if p.strip()]
+    cleaned = _clean_text(text)
+    # แยกคำนำหน้าผู้พูดที่อาจติดอยู่กลางบรรทัด (เช่น "...เสมอ ลูก: พอจะ...") ออกเป็นท่อนใหม่ทันที
+    cleaned = re.sub(
+        r"(?<!\n)[ \t]+(?=(?:\*\*|\[)?(?:ลูกถาม|ลูกตอบ|ลูกชาย|ลูกสาว|ลูกพูด|คุณลูก|ผู้ถาม|ลูก|แม่ตอบ|แม่ถาม|แม่พูด|คุณแม่ตอบ|คุณแม่|ผู้ตอบ|แม่)(?:\*\*|\])?\s*[:：])",
+        "\n",
+        cleaned,
+    )
+    paras = [p.strip() for p in re.split(r"\n+", cleaned) if p.strip()]
     cur_spk = "MALE" if vm.startswith("SINGLE_MALE") else "MOM"
     tagged: List[Tuple[str, str]] = []
-    hdr_skip = re.compile(r"^(?:ลูกถาม\s*[–—-]\s*แม่ตอบ|แม่ถาม\s*[–—-]\s*ลูกตอบ|ถาม\s*[–—-]\s*ตอบ)$")
-    son_prefix = re.compile(r"^(?:ลูกถาม|ลูกตอบ|ลูกชาย|ผู้ถาม)\s*[:：]\s*")
-    mom_prefix = re.compile(r"^(?:แม่ตอบ|แม่ถาม|คุณแม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*")
+    hdr_skip = re.compile(r"^(?:ลูกถาม\s*[–—-]\s*แม่ตอบ|แม่ถาม\s*[–—-]\s*ลูกตอบ|ถาม\s*[–—-]\s*ตอบ|[\-_—–=•·*~\s]{3,})$")
+    son_prefix = re.compile(r"^(?:[-*•]\s*)?(?:\*\*|\[)?(?:ลูกถาม|ลูกตอบ|ลูกชาย|ลูกสาว|ลูกพูด|คุณลูก|ผู้ถาม|ลูก)(?:\*\*|\])?\s*[:：]\s*")
+    mom_prefix = re.compile(r"^(?:[-*•]\s*)?(?:\*\*|\[)?(?:แม่ตอบ|แม่ถาม|แม่พูด|คุณแม่ตอบ|คุณแม่|ผู้ตอบ|แม่)(?:\*\*|\])?\s*[:：]\s*")
     son_greet = re.compile(r"^(?:แม่จ๋า|คุณแม่จ๋า|แม่ครับ|แม่คะ|คุณแม่ครับ|คุณแม่คะ)")
     mom_greet = re.compile(r"^(?:ลูกจ๋า|ลูกแม่|ลูกครับ|ลูกคะ)")
 
