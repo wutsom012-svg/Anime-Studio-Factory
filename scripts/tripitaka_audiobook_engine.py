@@ -1127,7 +1127,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
                 is_book=_qc_is_book,
                 width=width, height=height,
-                keys=_qc_keys, smc=smc, max_rounds=2, max_repairs_per_round=12,
+                keys=_qc_keys, smc=smc, max_rounds=3, max_repairs_per_round=15,
             )
             (HF_PROJECT_DIR / "qc_report.json").write_text(
                 json.dumps({"audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -1137,7 +1137,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
             _qc_vis_lbl = (
                 f"{_qc_vis.get('status', 'UNKNOWN')} | กริด {_qc_vis.get('grids_ok', 0)}/{_qc_vis.get('grids_total', 0)} "
                 f"| ตรวจจริง {_qc_vis.get('checked', 0)}/{_qc_vis.get('total_shots', len(shot_jpgs))} ภาพ "
-                f"| เจนซ่อม {_qc_vis.get('repaired_count', 0)}"
+                f"| เจนซ่อม {_qc_vis.get('repaired_count', 0)} | ค้างไม่ผ่าน {len(_qc_vis.get('still_bad') or [])}"
                 + (f" | err={_qc_errs}" if _qc_errs else "")
             )
         except Exception as _qce:

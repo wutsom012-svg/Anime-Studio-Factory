@@ -114,9 +114,9 @@ def qc_and_repair_audio_segments(
 
 
 def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bool) -> str:
-    cols = 3
+    cols = 1 if len(tile_items) == 1 else 2
     rows = (len(tile_items) + cols - 1) // cols
-    tw, th = (384, 216) if is_landscape else (240, 384)
+    tw, th = (640, 360) if is_landscape else (360, 640)
     pad = 8
     canvas = Image.new("RGB", (cols * tw + (cols + 1) * pad, rows * th + (rows + 1) * pad), (24, 24, 28))
     dr = ImageDraw.Draw(canvas)
@@ -138,15 +138,15 @@ def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bo
         ):
             if _fp.exists():
                 try:
-                    _lbl_font = ImageFont.truetype(str(_fp), 24)
+                    _lbl_font = ImageFont.truetype(str(_fp), 28)
                     break
                 except Exception:
                     pass
-        dr.rectangle((x0 + 4, y0 + 4, x0 + 82, y0 + 38), fill=(16, 16, 20), outline=(255, 232, 110), width=2)
-        dr.text((x0 + 12, y0 + 7), f"#{shot_no}", fill=(255, 240, 120), font=_lbl_font)
+        dr.rectangle((x0 + 6, y0 + 6, x0 + 96, y0 + 44), fill=(16, 16, 20), outline=(255, 232, 110), width=2)
+        dr.text((x0 + 14, y0 + 8), f"#{shot_no}", fill=(255, 240, 120), font=_lbl_font)
 
     buf = io.BytesIO()
-    canvas.save(buf, format="JPEG", quality=82, optimize=True)
+    canvas.save(buf, format="JPEG", quality=88, optimize=True)
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -239,7 +239,9 @@ def _vision_inspect_grid(
             "1) STYLE: Must look like a soft warm muted wax-crayon / oil-pastel storybook illustration on textured cream paper. "
             "REJECT if it looks like a real photograph, photorealistic human photo, glossy 3D CGI, dark horror, or harsh neon.\n"
             "2) PEOPLE, MODESTY & ANATOMY: People are ALLOWED when they fit the narration. "
-            "REJECT only if a person has bare back, bare shoulders, strapless/revealing clothes, melted/distorted faces, extra fingers, or awkward close-up hands.\n"
+            "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
+            "REJECT bare back/shoulders, strapless or revealing clothes, melted/distorted faces, extra or missing limbs/fingers, "
+            "twisted/merged legs or feet, or unnatural gripping hands.\n"
         )
     else:
         style_rule = (
@@ -247,19 +249,24 @@ def _vision_inspect_grid(
             "(Indian/Thai forest monastery, Bodhi tree, sandstone stupa, lotus pond, clay oil lamps) on textured cream paper. "
             "REJECT if it looks like a real photograph, photorealistic CGI, glossy digital art, Chinese red lanterns, modern clothes, dark horror, or harsh neon.\n"
             "2) PEOPLE, MODESTY & ANATOMY: People/monks are ALLOWED when fitting the narration. "
-            "REJECT only if distorted faces, extra limbs/fingers, awkward close-up hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
+            "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
+            "REJECT distorted faces, extra or missing limbs/fingers, twisted/merged legs or feet, "
+            "unnatural gripping hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
         )
 
     prompt = (
-        f"You are a strict Art Director QA inspecting a labeled contact sheet containing shots {shot_nums}.\n"
-        f"Check EVERY numbered panel against these rules:\n"
+        f"You are a strict Art Director QA inspecting a high-detail labeled contact sheet containing shots {shot_nums}.\n"
+        f"Check EVERY numbered panel carefully against ALL rules:\n"
         f"{style_rule}"
-        f"3) CLEANLINESS: REJECT if there is garbled text, gibberish letters, logos, or watermarks.\n"
-        f"4) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n\n"
+        f"3) PROPS, FRAMING & PERSPECTIVE: REJECT unexplained or random objects held in a character's hand "
+        f"(e.g., mystery black stick, remote, tube, phone, melted tool that does not match the narration), "
+        f"meaningless/floating blobs, merged objects, broken perspective, or awkwardly cropped heads/bodies.\n"
+        f"4) CLEANLINESS: REJECT garbled text, gibberish letters, logos, or watermarks.\n"
+        f"5) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n\n"
         f"Thai narration per shot:\n{ctx_lines}\n\n"
-        f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass!).\n"
+        f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
         f"Each failed item must be:\n"
-        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English warm wax-crayon storybook scene prompt; people allowed if dressed modestly in full-coverage attire, calm medium/wide framing>"}}'
+        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English warm wax-crayon storybook scene prompt; people allowed if dressed modestly in full-coverage attire, calm medium/wide framing, empty relaxed hands or hands resting out of sight>"}}'
     )
 
     models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
@@ -411,7 +418,8 @@ def qc_and_repair_shots_vision(
     for rnd in range(1, max_rounds + 1):
         if not to_check:
             break
-        batches = [to_check[gi:gi + 6] for gi in range(0, len(to_check), 6)]
+        grid_size = 4
+        batches = [to_check[gi:gi + grid_size] for gi in range(0, len(to_check), grid_size)]
         print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต ({len(batches)} กริด)...", flush=True)
         failed_all: List[Dict[str, Any]] = []
         rnd_ok = 0
@@ -428,7 +436,7 @@ def qc_and_repair_shots_vision(
                 is_landscape=(width >= height),
                 keys=keys,
                 dead_pairs=dead_pairs,
-                batch_idx=(rnd * 10 + (b_i - 1) * 6),
+                batch_idx=(rnd * 10 + (b_i - 1)),
             )
             if meta.get("ok"):
                 rnd_ok += 1
@@ -479,7 +487,7 @@ def qc_and_repair_shots_vision(
 
         next_check: List[int] = []
         attire_guard = (
-            "if people appear they wear modest comfortable full-sleeve casual clothing, natural medium or wide framing"
+            "if people appear they wear modest comfortable full-sleeve casual clothing, natural medium or wide framing, empty relaxed hands or hands resting out of sight"
             if is_book else
             "if people appear they wear modest full-coverage traditional robes, natural medium or wide framing"
         )
@@ -529,7 +537,7 @@ def qc_and_repair_shots_vision(
     print(
         f"👁️ [Vision QC Summary] status={status} | กริดรอบแรก {init_grids_ok}/{init_grids_total} "
         f"| ตรวจจริง {summary['checked']}/{len(shot_jpgs)} ภาพ | เจนซ่อม {len(repaired_history)} ครั้ง "
-        f"| ค้างตรวจไม่ได้ {len(summary['uninspected_shots'])} ภาพ | โมเดล {models_used or 'none'}",
+        f"| ค้างตรวจไม่ได้ {len(summary['uninspected_shots'])} ภาพ | ค้างไม่ผ่าน {len(still_bad)} ภาพ {[x['shot'] for x in still_bad] if still_bad else ''} | โมเดล {models_used or 'none'}",
         flush=True,
     )
     return summary
