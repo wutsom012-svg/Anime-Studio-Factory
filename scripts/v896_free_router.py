@@ -107,7 +107,11 @@ def parallel_race_text(
             dt_sec = time.monotonic() - t0
             if resp.status_code == 200:
                 parts = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                raw_txt = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                raw_txt = "\n".join(
+                    p.get("text", "")
+                    for p in parts
+                    if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                ).strip()
                 valid = bool(raw_txt)
                 if valid and expect_json:
                     fb, lb = raw_txt.find("{"), raw_txt.rfind("}")

@@ -179,7 +179,8 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
                     break
                 if r.status_code != 200:
                     continue
-                txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
+                import shared_media_core as _smc
+                txt, _ = _smc.extract_gemini_text(r.json())
                 data = _parse_json_obj(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
                     return data
@@ -344,8 +345,8 @@ def _generate_per_scene_synced_voices(
         if ok_gem and raw_wav.exists():
             gemini_hits += 1
             af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
                 f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
                 f"apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
             )

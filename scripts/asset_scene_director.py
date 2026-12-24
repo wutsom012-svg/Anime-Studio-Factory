@@ -83,11 +83,10 @@ def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
                 if r.status_code != 200:
                     last_err = f"{mdl} HTTP {r.status_code}"
                     continue
-                txt = (
-                    ((r.json().get("candidates") or [{}])[0].get("content") or {})
-                    .get("parts", [{}])[0]
-                    .get("text", "")
-                )
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                txt = "\n".join(
+                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                ).strip()
                 data = _parse_llm_json(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 3:
                     print(f"✅ [Shadian Director] ได้บทสตอรีบอร์ดครบ {len(data['scenes'])} ซีน!", flush=True)

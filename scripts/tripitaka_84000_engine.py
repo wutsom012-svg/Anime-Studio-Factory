@@ -484,7 +484,8 @@ def _generate_tripitaka_script(
                 if r.status_code != 200:
                     print(f"  ⚠️ [{mdl} K#{k_i}] HTTP {r.status_code}: {r.text[:90]}", flush=True)
                     continue
-                txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
+                import shared_media_core as _smc
+                txt, _ = _smc.extract_gemini_text(r.json())
                 data = pure_engine._parse_json_obj(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= max(6, scenes_per_ep - 2):
                     bad_word_fixes = {

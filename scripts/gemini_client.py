@@ -39,7 +39,10 @@ def call_gemini_json(prompt: str, temperature: float = 0.5, max_tokens: int = 40
                 resp = requests.post(url, json=payload, timeout=timeout)
                 if resp.status_code == 200:
                     data = resp.json()
-                    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                    text = "\n".join(
+                        p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                    ).strip()
                     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
                     print(f"✅ Success with Key #{k_idx} / {model}", flush=True)
                     return json.loads(text)

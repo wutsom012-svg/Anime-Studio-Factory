@@ -119,7 +119,13 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
     cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON").upper()
     cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
     cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="")
-    cfg["exec_stage"] = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO").upper()
+    raw_stage_env = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "").strip()
+    raw_stage_in = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO")
+    raw_stage = raw_stage_env or raw_stage_in
+    if "เขียนบทอย่างเดียว" in raw_stage or "SCRIPT_ONLY" in raw_stage.upper():
+        cfg["exec_stage"] = "SCRIPT_ONLY_REVIEW"
+    else:
+        cfg["exec_stage"] = "FULL_VIDEO"
 
     if cfg["source_mode"] not in ("BOOK_FILE", "SUTTACENTRAL_VERBATIM", "SUTTACENTRAL"):
         if "VERBATIM" in cfg["source_mode"]:
@@ -414,17 +420,22 @@ def _save_book_cursor(data: Dict[str, Any]) -> None:
 # -------------------- Visual Prompts (Zero LLM) --------------------
 
 def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
+    import shared_media_core as smc
+
     n_images = max(2, int(n_images))
-    frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
+    frame_tag = "wide 16:9 horizontal storybook illustration with generous headroom" if is_landscape else "vertical 9:16 portrait storybook illustration"
+    style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
     style_suffix = (
-        f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
-        f"gentle smudged waxy pastel strokes and soft grainy edges, authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
+        f"gentle smudged waxy pastel strokes and chalky grainy matte texture, authentic ancient Indian forest and Thai teakwood sandstone Buddhist monastery atmosphere, "
         f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, gentle floating warm golden dust motes, "
-        f"peaceful contemplative healing mood, delicate hand-colored charm, NO real photograph, NO photorealism, NO 3D CGI, NO revealing clothes, NO close-up hands, NO text, NO watermark, {frame_tag}"
+        f"peaceful contemplative healing mood, delicate hand-colored charm, {frame_tag}, no text, no watermark, no letters"
     )
     chosen = list(FALLBACK_VISUAL_PROMPTS)
     random.shuffle(chosen)
-    return [f"{chosen[i % len(chosen)]}, {style_suffix}" for i in range(n_images)]
+    return [
+        smc.compose_flux_prompt(chosen[i % len(chosen)], style_prefix=style_prefix, tail_parts=[style_suffix], max_len=910, strip_photo_terms=True)
+        for i in range(n_images)
+    ]
 
 
 # -------------------- Long-Clip Audio Generation (Tripitaka Voice) --------------------
@@ -479,8 +490,8 @@ def _synthesize_audiobook_segments(
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gemini_hits += 1
             af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
                 f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
                 f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
             )
@@ -1009,15 +1020,15 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
     shots_dir = HF_PROJECT_DIR / "shots"
     shots_dir.mkdir(parents=True, exist_ok=True)
-    _fb_frame = "wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration"
+    _fb_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
     safe_fallback_p = (
-        f"soft muted warm wax crayon and oil pastel storybook illustration, visible textured cream cotton sketchbook paper, "
-        f"gentle smudged waxy pastel strokes and soft grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
-        f"cozy muted earthy pastel tones, NO real photograph, NO bare skin, NO close-up hands, NO text, NO watermark, {_fb_frame}"
+        f"flat hand-drawn soft muted warm wax crayon and oil pastel storybook illustration on visible textured cream cotton sketchbook paper, "
+        f"gentle smudged chalky pastel strokes and matte grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
+        f"cozy muted earthy honey-amber and sage-green pastel palette, {_fb_frame}, no text, no watermark, no letters"
         if cfg["source_mode"] == "BOOK_FILE" else (
-            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
-            f"gentle smudged waxy pastel strokes and soft grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
-            f"glowing honey-amber earthen oil lamp, soft warm twilight sky, NO real photograph, NO photorealism, NO text, NO watermark, {_fb_frame}"
+            f"flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on visible textured cream cotton sketchbook paper, "
+            f"gentle smudged chalky pastel strokes and matte grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
+            f"glowing honey-amber earthen oil lamp, soft muted dusty-indigo twilight sky, {_fb_frame}, no text, no watermark, no letters"
         )
     )
     ok_map: Dict[int, Path] = {}
@@ -1056,7 +1067,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
     print(f"✅ เจนภาพสำเร็จ {len(ok_map)}/{n_images} ภาพ", flush=True)
 
-    # 2.5) V13.5 Pre-Render AI QC Agent (ตรวจเสียง WAV + Edge fallback + ตรวจภาพ Vision จริง ไม่หลอกว่าผ่าน!)
+    # 2.5) V13.7 Pre-Render AI QC Agent (ตรวจเสียง WAV + Edge fallback + ตรวจภาพ Vision จริง ไม่หลอกว่าผ่าน!)
     _qc_audio_lbl = "DISABLED"
     _qc_vis_lbl = "DISABLED"
     if os.environ.get("ENABLE_AUDIOBOOK_QC", "true").strip().lower() in ("1", "true", "yes", "on"):
@@ -1085,8 +1096,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                     rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)]
                     if pure_engine._try_gemini_tts_chunk(tts_txt_q, gv_i, rot_k, raw_w, hint_i) and raw_w.exists() and raw_w.stat().st_size > 2000:
                         af_q = (
-                            "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
-                            "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                            "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                            "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
                             f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
                         )
                         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
@@ -1113,14 +1124,14 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 total_dur = round(sum(seg_durs), 3)
 
             _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
-            _qc_frame = "wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration"
+            _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
             _qc_style = (
-                f"soft warm muted wax crayon and oil pastel storybook illustration, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark"
+                f"chalky matte pastel crayon strokes, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark, no letters"
                 if _qc_is_book else
-                f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark"
+                f"chalky matte pastel crayon strokes, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark, no letters"
             )
             _qc_fb = (
-                f"soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}"
+                f"flat hand-drawn soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}, no text, no watermark, no letters"
                 if _qc_is_book else safe_fallback_p
             )
             _qc_vis = _qc_ag.qc_and_repair_shots_vision(
@@ -1279,12 +1290,19 @@ _v124_orig_plan_visuals = _plan_visual_prompts_zero_llm
 def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
     cfg = resolve_runtime_cfg()
     if cfg.get("source_mode") == "BOOK_FILE":
+        import shared_media_core as smc
+
         n_images = max(2, int(n_images))
-        frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
+        frame_tag = "wide 16:9 horizontal storybook illustration with generous headroom" if is_landscape else "vertical 9:16 portrait storybook illustration"
+        style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
+        style_suffix = (
+            f"gentle smudged chalky waxy pastel strokes and matte grainy edges, cozy warm honey-amber, soft peach, cream, and sage green palette, "
+            f"modest comfortable full-sleeve cotton clothing if small distant figures appear, relaxed empty hands at sides, {frame_tag}, no text, no watermark, no letters"
+        )
         chosen = list(COZY_BOOK_VISUAL_PROMPTS)
         random.shuffle(chosen)
         return [
-            f"{chosen[i % len(chosen)]}, hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, cozy warm honey-amber, soft peach, cream, and sage green palette, modest full-sleeve casual clothing, NO real photograph, NO bare back, NO close-up hands, NO text, NO watermark, {frame_tag}"
+            smc.compose_flux_prompt(chosen[i % len(chosen)], style_prefix=style_prefix, tail_parts=[style_suffix], max_len=910, strip_photo_terms=True)
             for i in range(n_images)
         ]
     return _v124_orig_plan_visuals(n_images, is_landscape)
@@ -1340,8 +1358,8 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gem_hits += 1
             af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
+                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
                 f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
                 f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
             )
@@ -1449,26 +1467,33 @@ def _v126_plan_scene_matched_prompts(
     is_landscape: bool,
     is_book: bool,
 ) -> List[str]:
+    import shared_media_core as smc
+
     # ใช้ Gemini API Key คิดพรอมพ์ภาพอังกฤษทีละ batch (10 ฉาก/รอบ) ตามช่วงวินาทีจริง ส่งต่อ CF FLUX (ไม่แก้บทพูดเลย!)
     n_images = max(2, int(n_images))
-    frame_tag = "wide 16:9 horizontal storybook illustration composition" if is_landscape else "vertical 9:16 portrait storybook illustration composition"
+    frame_tag = (
+        "wide 16:9 panoramic storybook composition with generous empty headroom above subjects in the middle horizontal band"
+        if is_landscape else
+        "vertical 9:16 portrait storybook illustration with balanced margins"
+    )
     if is_book:
+        style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
         style_suffix = (
-            f"soft warm muted wax crayon and oil pastel storybook illustration, gentle hand-drawn colored pencil texture on warm cream paper grain, "
-            f"cozy muted earthy pastel palette, modest comfortable full-sleeve casual clothing, gentle warm lighting, peaceful healing picture-book mood, "
-            f"NO real photograph, NO photorealism, NO 3D CGI, NO bare skin, NO bare back, NO close-up hands, NO text, NO watermark, {frame_tag}"
+            f"chalky grainy matte crayon strokes, cozy muted earthy honey-amber peach and sage-green palette, "
+            f"modest full-sleeve cotton clothing when distant figures appear, relaxed empty hands at sides, gentle warm lighting, "
+            f"{frame_tag}, no text, no watermark, no letters"
         )
         fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
-        theme_hint = "warm muted wax-crayon and oil-pastel storybook illustration for a Thai mother-and-child reflection audiobook (planting a small tree, sunlit wildflowers, cozy modest daily life, calm nature; NEVER photorealistic photos, NEVER bare shoulders/back, NEVER close-up hands)"
+        theme_hint = "flat hand-drawn muted wax-crayon and oil-pastel picture-book illustration for a Thai mother-and-child reflection audiobook (planting a small tree, sunlit wildflowers, cozy modest daily life, calm nature)"
     else:
+        style_prefix = "flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on textured cream cotton sketchbook paper"
         style_suffix = (
-            f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, "
-            f"gentle smudged waxy pastel strokes and soft grainy edges, ancient Indian forest monastery and Bodhi tree atmosphere, "
+            f"chalky grainy matte crayon strokes, serene ancient Indian forest monastery and Bodhi tree atmosphere, "
             f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, peaceful contemplative healing mood, "
-            f"modest full-coverage traditional robes if people appear, NO real photograph, NO photorealism, NO 3D CGI, NO bare skin, NO revealing clothes, NO close-up hands, NO text, NO watermark, {frame_tag}"
+            f"modest full-coverage saffron-ochre traditional robes when distant figures appear, {frame_tag}, no text, no watermark, no letters"
         )
         fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
-        theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in soft warm wax crayon and oil pastel art)"
+        theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in flat warm wax crayon and oil pastel art)"
 
     buckets = _v126_build_time_window_buckets(segments, seg_durs, n_images, max_excerpt=260)
     keys = list(pure_engine._get_gemini_keys() or [])
@@ -1492,11 +1517,13 @@ def _v126_plan_scene_matched_prompts(
                 f"You are a warm healing picture-book illustrator creating {need} English wax crayon and oil pastel illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
                 f"Theme: {theme_hint}\n"
                 f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English illustration scene prompt per number.\n"
-                f"Rules: Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, job interview, lotus, forest, rain, quiet home). "
-                f"Describe every scene purely as a cozy, gentle, hand-drawn wax crayon and soft oil pastel illustration on textured cream cotton sketchbook paper with warm pastel colors, soft smudged shading, and handmade grainy strokes. "
-                f"Vary composition framing (wide landscape view, medium scene, cozy medium-wide vignette, over-the-shoulder, gentle distant nature detail) so consecutive scenes never look identical. "
-                f"STRICT MODESTY & ANATOMY: People MUST wear modest full-coverage clothing (for storybook, cozy full-sleeve casual wear; for Tripitaka, modest traditional robes; NEVER bare back, bare shoulders, or revealing attire). Avoid close-up hands or fingers. NO photography, NO camera terms, NO bokeh, NO 3D render, NO glossy digital look, NO harsh black outlines, NO text, NO letters, NO watermarks, NO modern messy crowds.\n"
-                f'Return ONLY a JSON array of exactly {need} English strings: ["prompt 1", "prompt 2", ...]\n\n'
+                f"Rules:\n"
+                f"1. Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, quiet desk, lotus, forest, rain, cozy home).\n"
+                f"2. Describe every scene purely as a flat, cozy, hand-drawn wax crayon and soft oil pastel picture-book illustration on textured cream paper with chalky matte strokes and muted pastel colors.\n"
+                f"3. FRAMING FOR 16:9 SAFE CROP: Because FLUX outputs 1:1 before cropping to landscape, ALWAYS use wide scenic framing or medium-wide views with generous empty sky/ceiling headroom above any figure, placing people/key objects cleanly in the middle horizontal band (never tight close-ups of faces or hands).\n"
+                f"4. MODESTY & CLEAN ANATOMY: When people appear, keep them small or medium-distant in modest full-sleeve cotton clothes (or traditional saffron robes for Tripitaka), with arms resting naturally at their sides and empty hands (do NOT put random objects in characters' hands unless directly required by the narration).\n"
+                f"5. POSITIVE-ONLY PROMPTING: Write ONLY positive visual descriptions inside each output string. NEVER put negative phrases like 'NO photo', 'NO bare skin', 'NO close-up hands', or camera terms ('35mm', 'bokeh', 'DSLR') inside the output prompts because FLUX has no negative prompt channel.\n"
+                f'Return ONLY a JSON array of exactly {need} concise English strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
                 f"Narration excerpts:\n{scene_lines}"
             )
             rot_keys = keys[b_idx % len(keys):] + keys[:b_idx % len(keys)]
@@ -1532,7 +1559,9 @@ def _v126_plan_scene_matched_prompts(
                             continue
                         if r.status_code != 200:
                             continue
-                        raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "").strip()
+                        raw_t, finish = smc.extract_gemini_text(r.json())
+                        if not raw_t or finish == "MAX_TOKENS":
+                            continue
                         arr = _v126_extract_json_array(raw_t)
                         cleaned = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
                         if len(cleaned) >= max(2, need - 1):
@@ -1562,7 +1591,16 @@ def _v126_plan_scene_matched_prompts(
             chosen_slots[i] = fallback_pool[fb_i % len(fallback_pool)]
             fb_i += 1
     print(f"📊 [V12.6 Scene-Matched Summary] Gemini={api_ok}/{n_images} ฉาก | Fallback={n_images - api_ok}/{n_images} ฉาก", flush=True)
-    return [f"{chosen_slots[i]}, {style_suffix}" for i in range(n_images)]
+    return [
+        smc.compose_flux_prompt(
+            chosen_slots[i],
+            style_prefix=style_prefix,
+            tail_parts=[style_suffix],
+            max_len=910,
+            strip_photo_terms=True,
+        )
+        for i in range(n_images)
+    ]
 
 
 if __name__ == "__main__":

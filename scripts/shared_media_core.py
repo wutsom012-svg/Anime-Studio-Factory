@@ -134,6 +134,99 @@ def gemini_tts_with_cooldown(
     return False
 
 
+def extract_gemini_text(payload: Dict[str, object]) -> Tuple[str, str]:
+    """Extract non-thought text parts from a Gemini generateContent JSON payload."""
+    if not isinstance(payload, dict):
+        return "", "invalid_payload"
+    cands = payload.get("candidates") or []
+    if not isinstance(cands, list) or not cands:
+        fb = payload.get("promptFeedback") or {}
+        br = str(fb.get("blockReason") or "").strip() if isinstance(fb, dict) else ""
+        return "", (f"blocked:{br}" if br else "empty_candidates")
+    c0 = cands[0] if isinstance(cands[0], dict) else {}
+    finish = str(c0.get("finishReason") or "").strip()
+    content = c0.get("content") if isinstance(c0.get("content"), dict) else {}
+    parts = content.get("parts") or []
+    texts: List[str] = []
+    if isinstance(parts, list):
+        for pt in parts:
+            if not isinstance(pt, dict):
+                continue
+            if pt.get("thought") is True:
+                continue
+            t = pt.get("text")
+            if isinstance(t, str) and t.strip():
+                texts.append(t)
+    return "\n".join(texts).strip(), finish
+
+
+def sanitize_positive_flux_prompt(prompt: str, strip_photo_terms: bool = False) -> str:
+    """Strip Thai characters, AI-slop tokens, and pink-elephant 'NO <visual>' clauses (keeping no text/watermark/letters)."""
+    s = re.sub(r"[\u0E00-\u0E7F]+", " ", str(prompt or ""))
+    # Remove negative visual instructions that cause FLUX.1-schnell pink-elephant leakage,
+    # while preserving 'no text', 'no watermark', 'no letters', 'no logo(s)'.
+    s = re.sub(
+        r"\b(?:with\s+)?(?:no|never|without|avoid)\s+(?!(?:text|watermark|watermarks|letters|logos?)\b)[a-z0-9][a-z0-9\s\-/]{1,42}(?=,|;|\.|$)",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Remove AI slop boosts per AGENTS.md
+    s = re.sub(
+        r"\b(?:8k|4k|ultra[- ]?detailed|masterpiece|best quality|award[- ]?winning)\b",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+    if strip_photo_terms:
+        s = re.sub(
+            r"\b(?:photorealistic|hyper[- ]?realistic|real photograph|photograph|photography|dslr|35mm|bokeh|cinematic camera|3d cgi|3d render|octane render|unreal engine)\b",
+            " ",
+            s,
+            flags=re.IGNORECASE,
+        )
+    s = re.sub(r"\s*,\s*(?:,\s*)+", ", ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,.;")
+    return s
+
+
+def compose_flux_prompt(
+    base_prompt: str,
+    style_prefix: str = "",
+    tail_parts: Optional[List[str]] = None,
+    max_len: int = 910,
+    strip_photo_terms: bool = False,
+) -> str:
+    """Compose a length-safe FLUX prompt so front style anchor and trailing style/no-text guard are never truncated."""
+    clean_base = sanitize_positive_flux_prompt(base_prompt, strip_photo_terms=strip_photo_terms)
+    clean_pre = re.sub(r"\s+", " ", str(style_prefix or "")).strip(" ,.")
+    if clean_pre and clean_base.lower().startswith(clean_pre[:24].lower()):
+        clean_pre = ""
+
+    clean_tails = [re.sub(r"\s+", " ", str(p or "")).strip(" ,.") for p in (tail_parts or []) if str(p or "").strip()]
+    tail_joined_low = " ".join(clean_tails).lower()
+    if "no text" not in tail_joined_low:
+        clean_tails.append("no text, no watermark, no letters")
+    elif "no letters" not in tail_joined_low:
+        clean_tails.append("no letters")
+    tail = ", ".join(clean_tails)
+
+    prefix_part = f"{clean_pre}, " if clean_pre else ""
+    reserve = len(prefix_part) + (len(tail) + 2 if tail else 0)
+    if reserve >= max_len - 40:
+        avail_tail = max(40, max_len - len(prefix_part) - 42)
+        tail = tail[:avail_tail].rsplit(" ", 1)[0].strip(" ,.")
+        reserve = len(prefix_part) + len(tail) + 2
+
+    budget = max(40, max_len - reserve)
+    if len(clean_base) > budget:
+        clean_base = clean_base[:budget].rsplit(" ", 1)[0].strip(" ,.")
+
+    body = f"{prefix_part}{clean_base}".strip(" ,.")
+    full = f"{body}, {tail}" if (body and tail) else (body or tail)
+    return full[:max_len].strip(" ,.")
+
+
 def _save_image_bytes(raw_bytes: bytes, out_path: Path, target_size: Optional[Tuple[int, int]] = None) -> bool:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if not target_size:
@@ -145,7 +238,13 @@ def _save_image_bytes(raw_bytes: bytes, out_path: Path, target_size: Optional[Tu
     sc = max(tw / float(im.width), th / float(im.height))
     nw, nh = max(tw, int(round(im.width * sc))), max(th, int(round(im.height * sc)))
     rs = im.resize((nw, nh), Image.LANCZOS)
-    x0, y0 = (nw - tw) // 2, (nh - th) // 2
+    x0 = (nw - tw) // 2
+    if nh > th and tw > th:
+        # Head-safe upper-weighted crop when converting 1:1 CF FLUX output to landscape (e.g., 16:9).
+        # Removes ~12% from top instead of ~22% so faces/heads aren't clipped while subtitles sit near bottom.
+        y0 = int(round((nh - th) * 0.28))
+    else:
+        y0 = (nh - th) // 2
     rs.crop((x0, y0, x0 + tw, y0 + th)).save(out_path, format="JPEG", quality=89, optimize=True)
     return out_path.exists() and out_path.stat().st_size > 4000
 
@@ -176,6 +275,8 @@ def generate_flux_image_failfast(
                     continue
             aid, tok = cf_pool[acc_idx]
             try:
+                # Note: Cloudflare @cf/black-forest-labs/flux-1-schnell only accepts prompt & steps
+                # and always outputs 1024x1024; landscape framing is preserved by head-safe crop in _save_image_bytes.
                 r = requests.post(
                     f"https://api.cloudflare.com/client/v4/accounts/{aid}/ai/run/@cf/black-forest-labs/flux-1-schnell",
                     headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
@@ -197,19 +298,30 @@ def generate_flux_image_failfast(
                 print(f"⚠️ [Core CF#{acc_idx+1}] #{shot_idx:02d}: {str(ex)[:65]}", flush=True)
 
     if hf_tok:
-        try:
-            r_hf = requests.post(
-                "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-                headers={"Authorization": f"Bearer {hf_tok}", "Content-Type": "application/json"},
-                json={"inputs": cur_p[:880], "parameters": {"num_inference_steps": 4}},
-                timeout=65,
-            )
-            if r_hf.status_code == 200 and len(r_hf.content) > 8000 and r_hf.headers.get("content-type", "").startswith("image"):
-                if _save_image_bytes(r_hf.content, out_path, target_size):
-                    print(f"🤗 [Core HF FLUX] ช็อต #{shot_idx:02d} สำเร็จ ({out_path.stat().st_size // 1024} KB)", flush=True)
-                    return True
-        except Exception as ex:
-            print(f"⚠️ [Core HF FLUX] #{shot_idx:02d}: {str(ex)[:65]}", flush=True)
+        hf_params_list: List[Dict[str, int]] = []
+        if target_size and target_size[0] != target_size[1]:
+            tw, th = int(target_size[0]), int(target_size[1])
+            hf_w, hf_h = (1024, 576) if tw > th else (576, 1024)
+            hf_params_list.append({"num_inference_steps": 4, "width": hf_w, "height": hf_h})
+        hf_params_list.append({"num_inference_steps": 4})
+
+        for hf_params in hf_params_list:
+            try:
+                r_hf = requests.post(
+                    "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+                    headers={"Authorization": f"Bearer {hf_tok}", "Content-Type": "application/json"},
+                    json={"inputs": cur_p[:880], "parameters": hf_params},
+                    timeout=65,
+                )
+                if r_hf.status_code == 200 and len(r_hf.content) > 8000 and r_hf.headers.get("content-type", "").startswith("image"):
+                    if _save_image_bytes(r_hf.content, out_path, target_size):
+                        print(f"🤗 [Core HF FLUX] ช็อต #{shot_idx:02d} สำเร็จ ({out_path.stat().st_size // 1024} KB)", flush=True)
+                        return True
+                if r_hf.status_code not in (400, 422):
+                    break
+            except Exception as ex:
+                print(f"⚠️ [Core HF FLUX] #{shot_idx:02d}: {str(ex)[:65]}", flush=True)
+                break
     return False
 
 

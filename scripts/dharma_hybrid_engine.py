@@ -764,7 +764,10 @@ def call_llm_for_script(full_prompt: str) -> dict:
                         timeout=eff_timeout,
                     )
                     if r.status_code == 200:
-                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                        txt = "\n".join(
+                            p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                        ).strip()
                         data = _extract_json_dict(txt)
                         print(f"🧠 [{mdl} | {tag}] เขียนบทสำเร็จ: {data.get('title', '')} ({len(data['scenes'])} ซีน)", flush=True)
                         return _enforce_visual_style_prompts(data)
@@ -796,7 +799,10 @@ def call_llm_for_script(full_prompt: str) -> dict:
                         timeout=req_timeout,
                     )
                     if r.status_code == 200:
-                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                        txt = "\n".join(
+                            p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                        ).strip()
                         data = _extract_json_dict(txt)
                         print(f"🧠 [{mdl} | {tag}] เขียนบทสำเร็จ: {data.get('title', '')} ({len(data['scenes'])} ซีน)", flush=True)
                         return _enforce_visual_style_prompts(data)
@@ -913,7 +919,7 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
     if not ordered:
         return False
 
-    for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
+    for mdl in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"):
         for round_try in range(2):
             now = time.time()
             tried_any = False
@@ -927,16 +933,18 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
                 tag = f"PAID-BACKUP ...{key[-4:]}" if is_paid else f"Free#{knum}/{ktot}"
                 try:
                     client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+                    part_obj = types.Part(text=text)
+                    if "3.8" in mdl:
+                        try:
+                            part_obj = types.Part(
+                                text=text,
+                                speech_metadata=types.SpeechMetadata(speaker=preset_key, style=cfg["style"]),
+                            )
+                        except Exception:
+                            part_obj = types.Part(text=text)
                     resp = client.models.generate_content(
                         model=mdl,
-                        contents=types.Content(
-                            parts=[
-                                types.Part(
-                                    text=text,
-                                    speech_metadata=types.SpeechMetadata(speaker=preset_key, style=cfg["style"]),
-                                )
-                            ]
-                        ),
+                        contents=types.Content(parts=[part_obj]),
                         config=types.GenerateContentConfig(
                             response_modalities=["AUDIO"],
                             speech_config=types.SpeechConfig(
@@ -2969,7 +2977,10 @@ def _call_llm_raw_text(prompt: str) -> str:
                         timeout=eff_timeout,
                     )
                     if r.status_code == 200:
-                        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                        txt = "\n".join(
+                            p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                        ).strip()
                         if len(txt) > 120:
                             print(f"✨ [Pass 1 สำเร็จ] ได้บทต้นฉบับจาก {mdl} [{tag}] ({len(txt)} ตัวอักษร)", flush=True)
                             return txt
@@ -2994,7 +3005,10 @@ def _call_llm_raw_text(prompt: str) -> str:
                     timeout=req_timeout,
                 )
                 if r.status_code == 200:
-                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                    txt = "\n".join(
+                        p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                    ).strip()
                     if len(txt) > 120:
                         print(f"✨ [Pass 1 สำเร็จด้วย {tag}] ({len(txt)} ตัวอักษร)", flush=True)
                         return txt

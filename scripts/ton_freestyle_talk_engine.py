@@ -169,7 +169,10 @@ def _enrich_direct_script(turns: List[Tuple[str, str]], ep_id: str, raw_prompt: 
                     break
                 if r.status_code != 200:
                     continue
-                txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                txt = "\n".join(
+                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                ).strip()
                 obj = _parse_json_obj(txt)
                 if isinstance(obj.get("scenes"), list) and len(obj["scenes"]) >= len(turns):
                     badge = str(obj.get("badge") or badge)
@@ -286,7 +289,10 @@ def generate_freestyle_script(topic: str) -> Dict[str, Any]:
                     break
                 if r.status_code != 200:
                     continue
-                txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
+                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                txt = "\n".join(
+                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                ).strip()
                 data = _parse_json_obj(txt)
                 if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
                     data["episode_id"] = ep_id

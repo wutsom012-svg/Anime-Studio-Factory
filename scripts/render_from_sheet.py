@@ -990,8 +990,8 @@ def _v294_try_gemini_tts(*args, **kwargs):
     eq_on = str(_os.getenv("AUDIO_PODCAST_EQ", "true")).lower() in ("1", "true", "yes", "on")
     eq_part = ",highpass=f=80,acompressor=threshold=-20dB:ratio=2:attack=20:release=200:makeup=1.5,alimiter=limit=0.95" if eq_on else ""
     af_chain = (
-        "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.02,"
-        "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-42dB,areverse,"
+        "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.03,"
+        "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.10,areverse,"
         f"atempo={speed:.2f}{eq_part},apad=pad_dur=0.10"
     )
 

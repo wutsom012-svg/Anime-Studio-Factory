@@ -297,7 +297,10 @@ def call_hydrogen_json(prompt_text: str, keys: list[str]):
             try:
                 r = requests.post(url, json=payload, timeout=120)
                 if r.status_code == 200:
-                    raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                    raw = "\n".join(
+                        p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                    ).strip()
                     obj = json.loads(clean_json_text(raw))
                     if isinstance(obj, dict) and obj.get("js_code"):
                         print(f"✅ Hydrogen generated physics game via {mdl} (key #{idx}): {obj.get('game_title', '-')}", flush=True)

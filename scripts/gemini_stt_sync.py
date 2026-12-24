@@ -82,7 +82,10 @@ def align_subtitles_with_gemini_stt(audio_path: Path, raw_text: str, total_dur: 
                     timeout=30,
                 )
                 if r.status_code == 200:
-                    txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                    txt = "\n".join(
+                        p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+                    ).strip()
                     txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
                     txt = re.sub(r"\s*```$", "", txt).strip()
                     items = json.loads(txt)

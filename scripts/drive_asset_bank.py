@@ -565,7 +565,10 @@ def suggest_semantic_bg_name_with_gemini(image_path: Path) -> Optional[str]:
             )
             if r.status_code != 200:
                 continue
-            txt = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts", [{}])[0].get("text", ""))
+            parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+            txt = "\n".join(
+                p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+            ).strip()
             slug = re.sub(r"[^a-z0-9_]+", "_", txt.strip().lower()).strip("_")
             if slug and not slug.startswith("bg_"):
                 slug = "bg_" + slug

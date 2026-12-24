@@ -168,6 +168,13 @@ def _format_relevant_characters(characters: list, recap_summary: str = "", prev_
     return "\n".join(lines) if lines else "- ตามเนื้อเรื่องย่อ"
 
 
+def _extract_gemini_non_thought_text(payload: dict) -> str:
+    parts = (((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+    return "\n".join(
+        p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
+    ).strip()
+
+
 def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None:
     # V8.9: ถ้าทุกโมเดลเจอ HTTP 503 ช่วงพีค -> พัก 18 วิแล้วลองใหม่ด้วย gemini-3.1-flash-lite + 2.5-flash
     import time as _time
@@ -188,7 +195,7 @@ def _v89_retry_503_rescue(prompt: str, keys: list, api_base: str) -> dict | None
                     timeout=55,
                 )
                 if r.status_code == 200:
-                    raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    raw = _extract_gemini_non_thought_text(r.json())
                     obj = json.loads(clean_json_text(raw))
                     if isinstance(obj, dict) and (obj.get("scenes") or []):
                         print(f"✅ [503-Rescue สำเร็จด้วย {mdl} key #{idx}] {len(obj['scenes'])} ซีน!", flush=True)
@@ -315,7 +322,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
             )
             dt_sec = _time.monotonic() - t0
             if resp.status_code == 200:
-                raw_txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                raw_txt = _extract_gemini_non_thought_text(resp.json())
                 parsed_obj = json.loads(clean_json_text(raw_txt))
                 if isinstance(parsed_obj, dict) and len(parsed_obj.get("scenes") or []) > 0:
                     with lock:
@@ -454,7 +461,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
                         timeout=55,
                     )
                     if r.status_code == 200:
-                        raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        raw = _extract_gemini_non_thought_text(r.json())
                         upgraded = json.loads(clean_json_text(raw))
                         up_scenes = upgraded.get("scenes") if isinstance(upgraded, dict) else None
                         if isinstance(up_scenes, list) and len(up_scenes) >= len(orig_scenes):
@@ -679,7 +686,7 @@ def main():
             try:
                 resp = requests.post(url, json=payload, timeout=req_timeout)
                 if resp.status_code == 200:
-                    raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    raw_text = _extract_gemini_non_thought_text(resp.json())
                     result_json = json.loads(clean_json_text(raw_text))
                     sc_count = len(result_json.get("scenes") or [])
                     total_chars = sum(len(str(s.get("narration") or "")) for s in (result_json.get("scenes") or []))
