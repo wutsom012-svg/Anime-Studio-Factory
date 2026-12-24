@@ -22,6 +22,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import gemini_client as gc  # noqa: E402
@@ -489,6 +490,173 @@ class TestAudiobookSubtitleSyncAndImageDefaults(unittest.TestCase):
             cfg = eng.resolve_runtime_cfg()
         self.assertEqual(cfg["seconds_per_image"], 10)
         self.assertEqual(cfg["max_images_cap"], 100)
+
+
+class TestVoxCpm2ColabWorkerAndExternalAudio(unittest.TestCase):
+    def _import_worker(self):
+        colab_dir = str(ROOT / "colab")
+        if colab_dir not in sys.path:
+            sys.path.insert(0, colab_dir)
+        import voxcpm2_audiobook_worker as vw
+        return vw
+
+    def test_parse_dialogue_maps_mom_ajarn_son_phipan_and_strips_prefixes(self):
+        vw = self._import_worker()
+        raw = (
+            "----------------------\n"
+            "แม่: ลูกจ๋า วันนี้เป็นอย่างไรบ้าง\n"
+            "ลูก: แม่จ๋า วันนี้ลูกเหนื่อยมากครับ แม่: พักหายใจสักครู่นะลูก\n"
+            "phipan: ขอบคุณครับแม่\n"
+            "ajarn: ค่อย ๆ เดินต่อไปนะจ๊ะ"
+        )
+        entries = vw.parse_dialogue_segments(raw, max_chars=320)
+        self.assertEqual([e["speaker"] for e in entries], ["ajarn", "phipan", "ajarn", "phipan", "ajarn"])
+        self.assertEqual([e["id"] for e in entries], ["001", "002", "003", "004", "005"])
+        self.assertEqual([e["file"] for e in entries], [
+            "001_ajarn.wav", "002_phipan.wav", "003_ajarn.wav", "004_phipan.wav", "005_ajarn.wav"
+        ])
+        joined = "\n".join(e["text"] for e in entries)
+        for bad in ("แม่:", "ลูก:", "phipan:", "ajarn:", "------"):
+            self.assertNotIn(bad, joined)
+
+    def test_batch_by_speaker_order_resume_and_repair_ids(self):
+        vw = self._import_worker()
+        with tempfile.TemporaryDirectory() as td:
+            ep_dir = Path(td)
+            ref_aj = ep_dir / "ref_ajarn.wav"
+            ref_ph = ep_dir / "ref_phipan.wav"
+            _write_sine_wav(ref_aj, 1.0, sr=44100)
+            _write_sine_wav(ref_ph, 1.0, sr=44100)
+
+            manifest_path = ep_dir / "manifest.json"
+            manifest = [
+                {"id": "001", "speaker": "ajarn", "text": "ประโยคแม่หนึ่ง", "file": "001_ajarn.wav", "status": "pending"},
+                {"id": "002", "speaker": "phipan", "text": "ประโยคลูกสอง", "file": "002_phipan.wav", "status": "pending"},
+                {"id": "003", "speaker": "ajarn", "text": "ประโยคแม่สาม", "file": "003_ajarn.wav", "status": "pending"},
+                {"id": "004", "speaker": "phipan", "text": "ประโยคลูกสี่", "file": "004_phipan.wav", "status": "pending"},
+            ]
+            vw.save_manifest_atomic(manifest_path, manifest)
+
+            call_order = []
+
+            def fake_loader(model_id):
+                return object(), 24000
+
+            def fake_synth(model, text, ref_wav, ref_text="", **kw):
+                call_order.append((ref_wav.name, text))
+                return np.full(24000, 0.25, dtype=np.float32)
+
+            cache_clears = []
+            with mock.patch.object(vw, "_clear_cuda_cache", side_effect=lambda: cache_clears.append("clear")):
+                stats = vw.synthesize_batch_by_speaker(
+                    ep_dir, manifest, manifest_path,
+                    ref_wavs={"ajarn": ref_aj, "phipan": ref_ph},
+                    ref_texts={"ajarn": "", "phipan": ""},
+                    normalize_thai=False,
+                    model_loader=fake_loader,
+                    synth_fn=fake_synth,
+                )
+
+            self.assertEqual(stats, {"generated": 4, "skipped": 0, "errors": 0})
+            # All ajarn segments MUST run before all phipan segments
+            self.assertEqual(
+                [r for r, _ in call_order],
+                ["ref_ajarn.wav", "ref_ajarn.wav", "ref_phipan.wav", "ref_phipan.wav"],
+            )
+            self.assertGreaterEqual(len(cache_clears), 2)
+
+            # Resume run must skip all 4 done segments (0 generated)
+            call_order.clear()
+            reloaded = vw.load_manifest(manifest_path)
+            stats2 = vw.synthesize_batch_by_speaker(
+                ep_dir, reloaded, manifest_path,
+                ref_wavs={"ajarn": ref_aj, "phipan": ref_ph},
+                ref_texts={"ajarn": "", "phipan": ""},
+                normalize_thai=False,
+                model_loader=fake_loader,
+                synth_fn=fake_synth,
+            )
+            self.assertEqual(stats2, {"generated": 0, "skipped": 4, "errors": 0})
+            self.assertEqual(call_order, [])
+
+            # Repair mode: regenerate ONLY 002 and 003 (still Batch-by-Speaker: 003 ajarn -> 002 phipan)
+            call_order.clear()
+            r_ids = vw.normalize_repair_ids("2,003")
+            self.assertEqual(r_ids, ["002", "003"])
+            stats3 = vw.synthesize_batch_by_speaker(
+                ep_dir, reloaded, manifest_path,
+                ref_wavs={"ajarn": ref_aj, "phipan": ref_ph},
+                ref_texts={"ajarn": "", "phipan": ""},
+                target_ids=r_ids,
+                normalize_thai=False,
+                model_loader=fake_loader,
+                synth_fn=fake_synth,
+            )
+            self.assertEqual(stats3, {"generated": 2, "skipped": 2, "errors": 0})
+            self.assertEqual(call_order, [("ref_ajarn.wav", "ประโยคแม่สาม"), ("ref_phipan.wav", "ประโยคลูกสอง")])
+
+            # Verify build_master_audio re-concatenates all 4 segments in manifest order with speaker-turn silence
+            captured_wavs = []
+
+            def fake_concat(wav_paths, out_wav, **kw):
+                captured_wavs.extend([Path(p).name for p in wav_paths])
+                _write_sine_wav(out_wav, 6.0, sr=44100)
+                return out_wav
+
+            with mock.patch.object(smc, "concat_wav_files", side_effect=fake_concat):
+                master_p = vw.build_master_audio(ep_dir, reloaded, turn_silence_sec=0.65)
+            self.assertEqual(master_p.name, "master_audio.wav")
+            self.assertEqual(
+                captured_wavs,
+                [
+                    "001_ajarn.wav", "_sil_turn.wav",
+                    "002_phipan.wav", "_sil_turn.wav",
+                    "003_ajarn.wav", "_sil_turn.wav",
+                    "004_phipan.wav",
+                ],
+            )
+
+    def test_trigger_audiobook_workflow_dispatch(self):
+        vw = self._import_worker()
+        resp = mock.Mock(status_code=204, text="")
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "ghp_test_token_only"}, clear=False), \
+                mock.patch.object(vw.requests, "post", return_value=resp) as m_post:
+            ok = vw.trigger_audiobook_workflow(
+                "https://drive.google.com/file/d/ABC123XYZ/view?usp=sharing",
+                book_file="ep01.docx",
+            )
+        self.assertTrue(ok)
+        args, kwargs = m_post.call_args
+        self.assertIn("/actions/workflows/audiobook_factory.yml/dispatches", args[0])
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer ghp_test_token_only")
+        self.assertEqual(kwargs["json"]["ref"], "main")
+        self.assertEqual(kwargs["json"]["inputs"]["external_audio_url"], "https://drive.google.com/file/d/ABC123XYZ/view?usp=sharing")
+        self.assertEqual(kwargs["json"]["inputs"]["book_file"], "ep01.docx")
+
+    def test_external_audio_cfg_and_local_loader(self):
+        import dharma_pure_60s_engine as pure_eng
+
+        urls = eng._normalize_external_audio_urls("https://drive.google.com/file/d/1AbCdEfGhIj/view?usp=sharing")
+        self.assertEqual(len(urls), 2)
+        self.assertIn("id=1AbCdEfGhIj", urls[0])
+
+        base = {k: v for k, v in os.environ.items() if not k.endswith("EXTERNAL_AUDIO_URL") and not k.endswith("EXTERNAL_AUDIO_PATH") and k != "GITHUB_EVENT_PATH"}
+        with mock.patch.dict(os.environ, {**base, "EXTERNAL_AUDIO_URL": "https://example.invalid/master.wav"}, clear=True):
+            cfg = eng.resolve_runtime_cfg()
+        self.assertEqual(cfg["external_audio_url"], "https://example.invalid/master.wav")
+        self.assertEqual(cfg["external_audio_path"], "")
+
+        with tempfile.TemporaryDirectory() as td:
+            src_wav = Path(td) / "master_audio.wav"
+            _write_sine_wav(src_wav, 4.0, sr=44100)
+            audio_dir = Path(td) / "audio"
+            segs = ["ประโยคแรกของแม่", "ประโยคที่สองของลูก"]
+            seg_wavs, seg_durs, master_p, lbl = eng._load_external_master_audio("", str(src_wav), segs, audio_dir, pure_eng)
+            self.assertEqual(len(seg_wavs), 2)
+            self.assertTrue(master_p.exists())
+            self.assertEqual(master_p.name, "episode_voice_master.wav")
+            self.assertAlmostEqual(sum(seg_durs), 4.0, delta=0.05)
+            self.assertIn("External Master Audio", lbl)
 
 
 if __name__ == "__main__":

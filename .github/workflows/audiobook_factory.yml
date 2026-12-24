@@ -58,6 +58,11 @@ on:
         type: string
         required: false
         default: '100'
+      external_audio_url:
+        description: '8. ลิงก์ไฟล์เสียงพากย์ภายนอก master_audio.wav (เช่น จาก Colab VoxCPM2; เว้นว่าง = ใช้ TTS ในระบบ)'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -121,6 +126,7 @@ jobs:
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '10' }}
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '100' }}
+          EXTERNAL_AUDIO_URL: ${{ inputs.external_audio_url || '' }}
         run: python scripts/tripitaka_audiobook_engine.py
 
       - name: Backup Audiobook MP4 Artifact (7d)

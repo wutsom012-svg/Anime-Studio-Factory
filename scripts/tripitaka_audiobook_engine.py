@@ -42,7 +42,7 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
 
-DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 10, 'max_images_cap': 100, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
+DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 10, 'max_images_cap': 100, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE', 'external_audio_url': '', 'external_audio_path': ''}
 
 CLIP_LENGTH_MINUTES = {
     "SHORT": 0,
@@ -163,6 +163,8 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
         cfg["subtitles_enabled"] = True
     elif env_sub in ("false", "0", "no", "off"):
         cfg["subtitles_enabled"] = False
+    cfg["external_audio_url"] = _read_input("external_audio_url", "EXTERNAL_AUDIO_URL", "INPUT_EXTERNAL_AUDIO_URL", default="")
+    cfg["external_audio_path"] = _read_input("external_audio_path", "EXTERNAL_AUDIO_PATH", "INPUT_EXTERNAL_AUDIO_PATH", default="")
     return cfg
 
 
@@ -981,6 +983,160 @@ def _render_long_video_ffmpeg(
     return final_mp4
 
 
+def _normalize_external_audio_urls(url: str) -> List[str]:
+    """Expand Google Drive share links into direct download candidates while passing direct URLs through."""
+    raw = str(url or "").strip()
+    if not raw:
+        return []
+    m_file = re.search(r"drive\.google\.com/file/d/([A-Za-z0-9_-]+)", raw)
+    m_id = re.search(r"drive(?:\.usercontent)?\.google\.com/.*?[?&]id=([A-Za-z0-9_-]+)", raw)
+    gid = m_file.group(1) if m_file else (m_id.group(1) if m_id else "")
+    if gid:
+        return [
+            f"https://drive.usercontent.google.com/download?id={gid}&export=download&confirm=t",
+            f"https://drive.google.com/uc?export=download&id={gid}&confirm=t",
+        ]
+    return [raw]
+
+
+def _load_external_master_audio(
+    external_url: str,
+    external_path: str,
+    segments: List[str],
+    audio_dir: Path,
+    pure_engine: Any,
+) -> Tuple[List[Path], List[float], Path, str]:
+    """Load/download external master audio (e.g. VoxCPM2 Colab output) and slice aligned segment WAVs."""
+    import shutil as _shutil
+    import wave as _wave
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    import shared_media_core as _smc
+
+    ts_bkk = _dt.now(_tz(_td(hours=7))).strftime("%Y-%m-%d %H:%M:%S+07:00")
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    voice_master_wav = audio_dir / "episode_voice_master.wav"
+    raw_src: Optional[Path] = None
+    src_label = ""
+
+    ext_p_str = str(external_path or "").strip()
+    ext_u_str = str(external_url or "").strip()
+
+    if ext_p_str:
+        cand = Path(ext_p_str).expanduser()
+        if not cand.is_absolute():
+            cand = (REPO_ROOT / cand).resolve()
+        if not cand.exists() or cand.stat().st_size < 2000:
+            raise FileNotFoundError(f"ไม่พบไฟล์เสียงภายนอก EXTERNAL_AUDIO_PATH: {cand}")
+        raw_src = cand
+        src_label = cand.name
+        print(f"[{ts_bkk}] 🎧 [External Audio] โหลดไฟล์เสียงภายนอกในเครื่อง: {cand}", flush=True)
+    elif ext_u_str:
+        dl_tmp = audio_dir / "_external_raw_audio"
+        last_err = "unknown"
+        for cand_url in _normalize_external_audio_urls(ext_u_str):
+            try:
+                print(f"[{ts_bkk}] 🌐 [External Audio] กำลังดาวน์โหลดเสียงภายนอก...", flush=True)
+                with requests.get(cand_url, stream=True, timeout=180, allow_redirects=True) as resp:
+                    if resp.status_code != 200:
+                        last_err = f"HTTP {resp.status_code}"
+                        continue
+                    ctype = str(resp.headers.get("content-type") or "").lower()
+                    if "text/html" in ctype:
+                        last_err = "URL returned HTML page instead of audio (check Drive sharing = Anyone with link)"
+                        continue
+                    with open(dl_tmp, "wb") as out_f:
+                        for chunk in resp.iter_content(chunk_size=65536):
+                            if chunk:
+                                out_f.write(chunk)
+                if dl_tmp.exists() and dl_tmp.stat().st_size > 2000:
+                    head = dl_tmp.read_bytes()[:64].lstrip().lower()
+                    if head.startswith((b"<!doctype", b"<html")):
+                        last_err = "Downloaded HTML error/confirm page instead of audio"
+                        dl_tmp.unlink(missing_ok=True)
+                        continue
+                    raw_src = dl_tmp
+                    src_label = "URL"
+                    break
+                last_err = "Downloaded file too small"
+            except Exception as ex:
+                last_err = f"{type(ex).__name__}: {str(ex)[:120]}"
+        if raw_src is None:
+            raise RuntimeError(f"ดาวน์โหลด EXTERNAL_AUDIO_URL ไม่สำเร็จ ({last_err})")
+    else:
+        raise ValueError("ต้องระบุ EXTERNAL_AUDIO_URL หรือ EXTERNAL_AUDIO_PATH")
+
+    # Convert to uniform 44.1kHz mono 16-bit PCM WAV (fast direct copy if already exact format)
+    already_uniform = False
+    try:
+        with _wave.open(str(raw_src), "rb") as wf:
+            if wf.getnchannels() == 1 and wf.getsampwidth() == 2 and wf.getframerate() == 44100 and wf.getnframes() > 0:
+                already_uniform = True
+    except Exception:
+        already_uniform = False
+
+    if already_uniform:
+        if raw_src.resolve() != voice_master_wav.resolve():
+            _shutil.copyfile(raw_src, voice_master_wav)
+    else:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(raw_src),
+                "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le",
+                str(voice_master_wav),
+            ],
+            check=True,
+        )
+    if ext_u_str and raw_src == (audio_dir / "_external_raw_audio"):
+        raw_src.unlink(missing_ok=True)
+
+    # Read exact PCM WAV properties for zero-drift slicing
+    with _wave.open(str(voice_master_wav), "rb") as wf:
+        sr = wf.getframerate() or 44100
+        n_frames = wf.getnframes()
+        sw = wf.getsampwidth()
+        ch = wf.getnchannels() or 1
+        pcm_bytes = wf.readframes(n_frames)
+    total_dur = n_frames / float(sr) if n_frames > 0 else _smc.probe_media_duration(voice_master_wav, default=0.0, min_dur=0.5)
+    if total_dur < 0.5:
+        raise RuntimeError(f"ไฟล์เสียงภายนอกสั้นผิดปกติ ({total_dur:.2f}s): {voice_master_wav}")
+
+    n_segs = max(1, len(segments))
+    spans = _align_segment_cues_to_wav(segments or [""], total_dur, pure_engine, wav_path=voice_master_wav)
+    bounds: List[float] = [0.0]
+    for i in range(n_segs - 1):
+        if i + 1 < len(spans):
+            mid = (spans[i][1] + spans[i + 1][0]) * 0.5
+        else:
+            mid = total_dur * ((i + 1) / float(n_segs))
+        mid = max(bounds[-1] + 0.05, min(total_dur - 0.05 * (n_segs - 1 - i), mid))
+        bounds.append(mid)
+    bounds.append(total_dur)
+
+    frame_bytes = sw * ch
+    seg_wavs: List[Path] = []
+    seg_durs: List[float] = []
+    for idx in range(n_segs):
+        t0, t1 = bounds[idx], bounds[idx + 1]
+        f0 = max(0, min(n_frames, int(round(t0 * sr))))
+        f1 = max(f0 + 1, min(n_frames, int(round(t1 * sr)))) if idx < n_segs - 1 else n_frames
+        seg_p = audio_dir / f"ext_seg_{idx + 1:03d}.wav"
+        with _wave.open(str(seg_p), "wb") as wf_out:
+            wf_out.setnchannels(ch)
+            wf_out.setsampwidth(sw)
+            wf_out.setframerate(sr)
+            wf_out.writeframes(pcm_bytes[f0 * frame_bytes : f1 * frame_bytes])
+        seg_wavs.append(seg_p)
+        seg_durs.append(round((f1 - f0) / float(sr), 4))
+
+    print(
+        f"[{ts_bkk}] ✅ [External Audio Ready] {voice_master_wav.name} | {total_dur:.2f}s ({total_dur / 60.0:.2f} min) "
+        f"| จับขอบซับ {len(seg_wavs)} ท่อนสำเร็จ (ข้าม TTS ในระบบ)",
+        flush=True,
+    )
+    return seg_wavs, seg_durs, voice_master_wav, f"External Master Audio ({src_label})"
+
+
 # -------------------- Main Orchestrator --------------------
 
 def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
@@ -1116,7 +1272,15 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     else:
         segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
     print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง", flush=True)
-    seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
+    ext_audio_url = str(cfg.get("external_audio_url") or "").strip()
+    ext_audio_path = str(cfg.get("external_audio_path") or "").strip()
+    using_external_audio = bool(ext_audio_url or ext_audio_path)
+    if using_external_audio:
+        seg_wavs, seg_durs, voice_master_wav, voice_lbl = _load_external_master_audio(
+            ext_audio_url, ext_audio_path, segments, audio_dir, pure_engine
+        )
+    else:
+        seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
     total_dur = round(sum(seg_durs), 3)
 
     # 2) คำนวณจำนวนภาพผูกกับความยาวเสียงจริง -> สั่ง Gemini API คิดพรอมพ์ทีละ batch -> เจนภาพด้วย CF FLUX (+ Retry 1 รอบ)
@@ -1234,10 +1398,21 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                     edge_mp3_q.unlink(missing_ok=True)
                 return out_w, pure_engine._probe_duration(out_w)
 
-            _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
-            if _qc_audio.get("repaired"):
-                smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
-                total_dur = round(sum(seg_durs), 3)
+            if using_external_audio:
+                _qc_audio = {
+                    "skipped": True,
+                    "reason": "external_audio",
+                    "total_segments": len(seg_wavs),
+                    "initial_failed": 0,
+                    "repaired": [],
+                    "still_bad": [],
+                }
+                print("ℹ️ [Audio QC] ข้ามการเจนซ่อมเสียง (ใช้ไฟล์เสียงภายนอก EXTERNAL_AUDIO_URL/PATH โดยตรง)", flush=True)
+            else:
+                _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
+                if _qc_audio.get("repaired"):
+                    smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
+                    total_dur = round(sum(seg_durs), 3)
 
             _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
             _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
@@ -1259,7 +1434,11 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
             (HF_PROJECT_DIR / "qc_report.json").write_text(
                 json.dumps({"audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            _qc_audio_lbl = f"ตรวจ {_qc_audio.get('total_segments', 0)} ท่อน | ซ่อมผ่าน {len(_qc_audio.get('repaired') or [])} | ค้างเสีย {len(_qc_audio.get('still_bad') or [])}"
+            _qc_audio_lbl = (
+                "SKIPPED (External Audio)"
+                if using_external_audio else
+                f"ตรวจ {_qc_audio.get('total_segments', 0)} ท่อน | ซ่อมผ่าน {len(_qc_audio.get('repaired') or [])} | ค้างเสีย {len(_qc_audio.get('still_bad') or [])}"
+            )
             _qc_errs = "; ".join(_qc_vis.get("api_errors") or [])[:120]
             _qc_vis_lbl = (
                 f"{_qc_vis.get('status', 'UNKNOWN')} | กริด {_qc_vis.get('grids_ok', 0)}/{_qc_vis.get('grids_total', 0)} "
