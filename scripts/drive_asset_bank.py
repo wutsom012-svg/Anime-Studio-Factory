@@ -543,11 +543,16 @@ def register_new_background(
 
 
 def suggest_semantic_bg_name_with_gemini(image_path: Path) -> Optional[str]:
-    raw_keys = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw_keys) if k.strip() and not k.strip().endswith("NOXA")]
+    import sys as _sys
+
+    _sd = str(REPO_ROOT / "scripts")
+    if _sd not in _sys.path:
+        _sys.path.insert(0, _sd)
+    from gemini_client import generate_content_with_rotation, get_free_gemini_keys
+
+    keys = get_free_gemini_keys(shuffle=True)
     if not keys or not image_path.exists():
         return None
-    random.shuffle(keys)
 
     b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
     mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
@@ -556,26 +561,27 @@ def suggest_semantic_bg_name_with_gemini(image_path: Path) -> Optional[str]:
         "in the exact format: bg_<location>_<time_of_day> (2 to 4 words max, underscores only, no extension). "
         "Examples: bg_rooftop_sunset, bg_alley_day, bg_office_night."
     )
-    for api_key in keys[:4]:
-        try:
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}",
-                json={"contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": b64}}]}]},
-                timeout=25,
-            )
-            if r.status_code != 200:
-                continue
-            parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-            txt = "\n".join(
-                p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-            ).strip()
-            slug = re.sub(r"[^a-z0-9_]+", "_", txt.strip().lower()).strip("_")
-            if slug and not slug.startswith("bg_"):
-                slug = "bg_" + slug
-            if len(slug) >= 6:
-                return f"{slug[:42]}{image_path.suffix.lower()}"
-        except Exception:
-            continue
+    ext = image_path.suffix.lower()
+
+    def _validate_slug(raw_t: str) -> Tuple[bool, Any, str]:
+        slug = re.sub(r"[^a-z0-9_]+", "_", str(raw_t or "").strip().lower()).strip("_")
+        if slug and not slug.startswith("bg_"):
+            slug = "bg_" + slug
+        if len(slug) >= 6:
+            return True, f"{slug[:42]}{ext}", ""
+        return False, None, "short_slug"
+
+    _, meta = generate_content_with_rotation(
+        parts=[{"text": prompt}, {"inline_data": {"mime_type": mime, "data": b64}}],
+        models=("gemini-2.5-flash",),
+        keys=keys,
+        max_keys_per_model=4,
+        response_mime_type=None,
+        timeout=25,
+        validator=_validate_slug,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), str):
+        return meta["value"]
     return None
 
 

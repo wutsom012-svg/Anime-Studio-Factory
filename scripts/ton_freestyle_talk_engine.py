@@ -74,29 +74,15 @@ def normalize_freestyle_tts(text: str) -> str:
 
 
 def _get_gemini_keys() -> List[str]:
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip() and not k.strip().endswith("NOXA")]
-    keys = list(dict.fromkeys(keys))
-    random.shuffle(keys)
-    return keys
+    from gemini_client import get_free_gemini_keys
+
+    return get_free_gemini_keys(shuffle=True)
 
 
 def _parse_json_obj(raw: str) -> Dict[str, Any]:
-    s = str(raw or "").strip()
-    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, flags=re.IGNORECASE)
-    if m:
-        s = m.group(1).strip()
-    i0, i1 = s.find("{"), s.rfind("}")
-    cands = [s] + ([s[i0 : i1 + 1]] if (i0 != -1 and i1 > i0) else [])
-    for c in cands:
-        for att in (c, re.sub(r",\s*([}\]])", r"\1", c)):
-            try:
-                obj = json.loads(att)
-                if isinstance(obj, dict):
-                    return obj
-            except Exception:
-                continue
-    raise ValueError("ไม่สามารถแปลง JSON สคริปต์ TON_FREESTYLE_TALK ได้")
+    from gemini_client import parse_json_object
+
+    return parse_json_object(raw, "JSON สคริปต์ TON_FREESTYLE_TALK")
 
 
 def _load_ton_friend_b64() -> Dict[str, str]:
@@ -154,36 +140,33 @@ def _enrich_direct_script(turns: List[Tuple[str, str]], ep_id: str, raw_prompt: 
         '{"badge":"...","title":"...","hashtags":"...","scenes":[{"id":1,"mood":"question","caption_pop":"","bullet_card":[],"shot_en":"..."}]}'
     )
 
+    from gemini_client import generate_content_with_rotation
+
     meta_scenes: List[Dict[str, Any]] = []
     badge, title, hashtags = "พี่ต้น & เพื่อน", turns[0][1][:45], "#พี่ต้นและเพื่อน"
 
-    for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
-        for key in keys[:5]:
-            try:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"}},
-                    timeout=45,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code != 200:
-                    continue
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                txt = "\n".join(
-                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                ).strip()
-                obj = _parse_json_obj(txt)
-                if isinstance(obj.get("scenes"), list) and len(obj["scenes"]) >= len(turns):
-                    badge = str(obj.get("badge") or badge)
-                    title = str(obj.get("title") or title)
-                    hashtags = str(obj.get("hashtags") or hashtags)
-                    meta_scenes = obj["scenes"]
-                    break
-            except Exception:
-                continue
-        if meta_scenes:
-            break
+    def _validate_direct_meta(raw_t: str) -> Tuple[bool, Any, str]:
+        obj = _parse_json_obj(raw_t)
+        if isinstance(obj.get("scenes"), list) and len(obj["scenes"]) >= len(turns):
+            return True, obj, ""
+        return False, None, "insufficient_scenes"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        keys=keys,
+        max_keys_per_model=5,
+        temperature=0.4,
+        response_mime_type="application/json",
+        timeout=45,
+        validator=_validate_direct_meta,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        obj = meta["value"]
+        badge = str(obj.get("badge") or badge)
+        title = str(obj.get("title") or title)
+        hashtags = str(obj.get("hashtags") or hashtags)
+        meta_scenes = obj["scenes"]
 
     default_bgs = [
         "Sunlit university campus pathway with green trees and soft morning sky bokeh",
@@ -273,33 +256,32 @@ def generate_freestyle_script(topic: str) -> Dict[str, Any]:
         "}\n"
     )
 
-    for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
-        for k_i, key in enumerate(keys[:6], start=1):
-            try:
-                print(f"💬 [TON_FREESTYLE V12.2] กำลังเขียนบทสไตล์คนจริงด้วย {mdl} (Key#{k_i})...", flush=True)
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.72, "responseMimeType": "application/json"},
-                    },
-                    timeout=55,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code != 200:
-                    continue
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                txt = "\n".join(
-                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                ).strip()
-                data = _parse_json_obj(txt)
-                if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
-                    data["episode_id"] = ep_id
-                    data["story_mode"] = "TON_FREESTYLE_TALK"
-                    return data
-            except Exception as ex:
-                print(f"⚠️ [{mdl} K#{k_i}] {str(ex)[:80]}", flush=True)
+    from gemini_client import generate_content_with_rotation
+
+    def _validate_freestyle(raw_t: str) -> Tuple[bool, Any, str]:
+        data = _parse_json_obj(raw_t)
+        if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
+            return True, data, ""
+        return False, None, "insufficient_scenes"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        keys=keys,
+        max_keys_per_model=6,
+        temperature=0.72,
+        response_mime_type="application/json",
+        timeout=55,
+        validator=_validate_freestyle,
+        on_attempt=lambda mdl, k_i, _tot: print(
+            f"💬 [TON_FREESTYLE V12.2] กำลังเขียนบทสไตล์คนจริงด้วย {mdl} (Key#{k_i})...", flush=True
+        ),
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        data = meta["value"]
+        data["episode_id"] = ep_id
+        data["story_mode"] = "TON_FREESTYLE_TALK"
+        return data
 
     return _enrich_direct_script(
         [
@@ -330,27 +312,15 @@ def _wav_rms(wav_path: Path) -> float:
 
 
 def _probe_duration(p: Path) -> float:
-    try:
-        out = subprocess.check_output(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(p)],
-            text=True, timeout=10,
-        ).strip()
-        return max(1.0, float(out))
-    except Exception:
-        return 4.0
+    import shared_media_core as _smc
+
+    return _smc.probe_media_duration(p, default=4.0, min_dur=1.0)
 
 
 def _write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
-    if "wav" in mime.lower() or raw_bytes[:4] == b"RIFF":
-        out_wav.write_bytes(raw_bytes)
-        return
-    rate_m = re.search(r"rate=(\d+)", mime)
-    sr = int(rate_m.group(1)) if rate_m else 24000
-    with wave.open(str(out_wav), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(raw_bytes)
+    import shared_media_core as _smc
+
+    _smc.write_raw_audio_to_wav(raw_bytes, mime, out_wav)
 
 
 def _try_gemini_tts(text_th: str, voice_name: str, keys: List[str], out_wav: Path) -> bool:
@@ -382,6 +352,8 @@ def _tts_edge_to_wav(text_th: str, speaker: str, out_wav: Path) -> bool:
 
 
 def _synthesize_scene_voice_verified(text: str, speaker: str, out_wav: Path, keys: List[str], idx: int) -> Tuple[float, str]:
+    import shared_media_core as _smc
+
     tts_txt = normalize_freestyle_tts(text)
     voice_name = "Charon" if speaker == "ton" else "Puck"
     raw_wav = out_wav.with_name(out_wav.stem + "_raw.wav")
@@ -394,15 +366,16 @@ def _synthesize_scene_voice_verified(text: str, speaker: str, out_wav: Path, key
         ok = _tts_edge_to_wav(tts_txt, speaker, raw_wav)
     assert ok and raw_wav.exists(), f"❌ สร้างเสียงพากย์ซีน {idx} ไม่สำเร็จ"
 
-    af = (
-        "silenceremove=start_periods=1:start_silence=0.03:start_threshold=-46dB,"
-        "areverse,silenceremove=start_periods=1:start_silence=0.08:start_threshold=-46dB,areverse,"
-        "highpass=f=75,apad=pad_dur=0.20,loudnorm=I=-15:TP=-1.5:LRA=11"
+    af = _smc.build_thai_tts_audio_filter(
+        trim_silence=True,
+        speed=1.0,
+        pad_tail=0.20,
+        highpass_hz=75,
+        fade_in_sec=0.0,
+        lead_silence_sec=0.03,
+        tail_silence_sec=0.08,
     )
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
-        check=True,
-    )
+    _smc.postprocess_tts_to_wav(raw_wav, out_wav, af_filter=af)
     raw_wav.unlink(missing_ok=True)
     rms = _wav_rms(out_wav)
     dur = _probe_duration(out_wav)
@@ -438,6 +411,8 @@ def _synthesize_cozy_bgm(dur_sec: float, out_wav: Path) -> None:
 
 
 def _build_master_audio(scene_wavs: List[Path], out_wav: Path, work_dir: Path) -> Tuple[List[float], List[float], float]:
+    import shared_media_core as _smc
+
     durs = [_probe_duration(w) for w in scene_wavs]
     starts: List[float] = []
     cur = 0.0
@@ -447,12 +422,7 @@ def _build_master_audio(scene_wavs: List[Path], out_wav: Path, work_dir: Path) -
     total_dur = max(2.0, cur + 0.22)
 
     voice_only = work_dir / "voice_concat.wav"
-    lst = work_dir / "concat_list.txt"
-    lst.write_text("\n".join(f"file '{w.resolve()}'" for w in scene_wavs), encoding="utf-8")
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(voice_only)],
-        check=True,
-    )
+    _smc.concat_wav_files(scene_wavs, voice_only, list_file=work_dir / "concat_list.txt", channels=2)
 
     bgm_path = work_dir / "cozy_bgm.wav"
     _synthesize_cozy_bgm(total_dur, bgm_path)
@@ -473,11 +443,9 @@ def _build_master_audio(scene_wavs: List[Path], out_wav: Path, work_dir: Path) -
 
 
 def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
-    scale = max(target_w / float(im.width), target_h / float(im.height))
-    nw, nh = max(target_w, int(round(im.width * scale))), max(target_h, int(round(im.height * scale)))
-    rs = im.resize((nw, nh), Image.LANCZOS)
-    x0, y0 = (nw - target_w) // 2, (nh - target_h) // 2
-    return rs.crop((x0, y0, x0 + target_w, y0 + target_h))
+    import shared_media_core as _smc
+
+    return _smc.fit_cover_image(im, target_w, target_h)
 
 
 def _generate_clean_bg_shot(prompt_en: str, out_jpg: Path, shot_idx: int) -> bool:

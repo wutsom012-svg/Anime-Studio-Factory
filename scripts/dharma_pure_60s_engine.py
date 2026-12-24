@@ -56,11 +56,9 @@ _CF_DEAD_INDICES: set = set()
 
 
 def _get_gemini_keys() -> List[str]:
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip() and not k.strip().endswith("NOXA")]
-    keys = list(dict.fromkeys(keys))
-    random.shuffle(keys)
-    return keys
+    from gemini_client import get_free_gemini_keys
+
+    return get_free_gemini_keys(shuffle=True)
 
 
 def _strip_production_tags(text: str) -> str:
@@ -115,24 +113,14 @@ def _normalize_dharma_tts_text(text: str) -> str:
 
 
 def _parse_json_obj(raw: str) -> Dict[str, Any]:
-    s = str(raw or "").strip()
-    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, flags=re.IGNORECASE)
-    if m:
-        s = m.group(1).strip()
-    i0, i1 = s.find("{"), s.rfind("}")
-    cands = [s] + ([s[i0 : i1 + 1]] if (i0 != -1 and i1 > i0) else [])
-    for c in cands:
-        for att in (c, re.sub(r",\s*([}\]])", r"\1", c)):
-            try:
-                obj = json.loads(att)
-                if isinstance(obj, dict):
-                    return obj
-            except Exception:
-                continue
-    raise ValueError("ไม่สามารถแปลง JSON สคริปต์ DHARMA_60S_PURE ได้")
+    from gemini_client import parse_json_object
+
+    return parse_json_object(raw, "JSON สคริปต์ DHARMA_60S_PURE")
 
 
 def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
+    from gemini_client import generate_content_with_rotation
+
     keys = _get_gemini_keys()
     if not keys:
         raise RuntimeError("ไม่พบ GEMINI_API_KEYS สำหรับคิดสคริปต์ DHARMA_60S_PURE")
@@ -163,108 +151,58 @@ def _generate_script_with_prompt1(topic: str) -> Dict[str, Any]:
         "  ]\n"
         "}\n"
     )
-    for mdl in ("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"):
-        for k_i, key in enumerate(keys[:6], start=1):
-            try:
-                print(f"🪷 [DHARMA_60S_PURE] กำลังเขียนสคริปต์ตาม Prompt 1 ด้วย {mdl} (Free#{k_i})...", flush=True)
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": user_prompt}]}],
-                        "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
-                    },
-                    timeout=45,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code != 200:
-                    continue
-                import shared_media_core as _smc
-                txt, _ = _smc.extract_gemini_text(r.json())
-                data = _parse_json_obj(txt)
-                if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
-                    return data
-            except Exception:
-                continue
+
+    def _validate(raw_t: str) -> Tuple[bool, Any, str]:
+        data = _parse_json_obj(raw_t)
+        if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 4:
+            return True, data, ""
+        return False, None, "insufficient_scenes"
+
+    _, meta = generate_content_with_rotation(
+        user_prompt,
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        keys=keys,
+        max_keys_per_model=6,
+        temperature=0.45,
+        response_mime_type="application/json",
+        timeout=45,
+        validator=_validate,
+        on_attempt=lambda mdl, k_i, _tot: print(
+            f"🪷 [DHARMA_60S_PURE] กำลังเขียนสคริปต์ตาม Prompt 1 ด้วย {mdl} (Free#{k_i})...", flush=True
+        ),
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        return meta["value"]
     raise RuntimeError("ไม่สามารถสร้างสคริปต์ DHARMA_60S_PURE ได้")
 
 
 def _probe_duration(p: Path) -> float:
-    try:
-        out = subprocess.check_output(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(p)],
-            text=True,
-            timeout=10,
-        ).strip()
-        return max(1.0, float(out))
-    except Exception:
-        return 8.0
+    import shared_media_core as _smc
+
+    return _smc.probe_media_duration(p, default=8.0, min_dur=1.0)
 
 
 def _write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
-    if "wav" in mime.lower() or raw_bytes[:4] == b"RIFF":
-        out_wav.write_bytes(raw_bytes)
-        return
-    rate_m = re.search(r"rate=(\d+)", mime)
-    sr = int(rate_m.group(1)) if rate_m else 24000
-    with wave.open(str(out_wav), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(raw_bytes)
+    import shared_media_core as _smc
 
-
-_TTS_COOLDOWN_UNTIL: Dict[str, float] = {}
+    _smc.write_raw_audio_to_wav(raw_bytes, mime, out_wav)
 
 
 def _try_gemini_tts_chunk(text_th: str, voice_name: str, keys: List[str], out_wav: Path, style_hint: str) -> bool:
-    now_t = time.time()
-    ready_keys = [k for k in keys if _TTS_COOLDOWN_UNTIL.get(k, 0.0) <= now_t]
-    cool_keys = [k for k in keys if _TTS_COOLDOWN_UNTIL.get(k, 0.0) > now_t]
-    ordered_keys = ready_keys + cool_keys
+    import shared_media_core as _smc
 
-    for mdl in ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"):
-        for k_i, key in enumerate(ordered_keys, start=1):
-            k_tag = f"...{key[-4:]}" if len(key) >= 4 else f"#{k_i}"
-            try:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": text_th}]}],
-                        "generationConfig": {
-                            "temperature": 0.15,
-                            "responseModalities": ["AUDIO"],
-                            "speechConfig": {
-                                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice_name}}
-                            },
-                        },
-                    },
-                    timeout=32,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code == 429:
-                    _TTS_COOLDOWN_UNTIL[key] = time.time() + 45.0
-                    print(f"  ⏳ [REST {mdl} {k_tag}] HTTP 429 -> พักคีย์นี้ 45 วิ แล้วสลับคีย์ถัดไปทันที", flush=True)
-                    continue
-                if r.status_code != 200:
-                    if k_i <= 2:
-                        print(f"  ⚠️ [REST {mdl} {k_tag}] HTTP {r.status_code}: {r.text[:75]}", flush=True)
-                    continue
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                for pt in parts:
-                    inl = pt.get("inlineData") or pt.get("inline_data") or {}
-                    if inl.get("data"):
-                        b = base64.b64decode(inl["data"])
-                        if len(b) > 8000:
-                            mime = str(inl.get("mimeType") or inl.get("mime_type") or "audio/L16;rate=24000")
-                            _write_raw_audio_to_wav(b, mime, out_wav)
-                            print(f"  ✅ [Gemini REST TTS] {mdl} ({voice_name} | Key {k_tag} | try {k_i}/{len(ordered_keys)}) สำเร็จ!", flush=True)
-                            return True
-            except Exception as ex:
-                if k_i <= 2:
-                    print(f"  ⚠️ [REST {mdl} {k_tag}] {re.sub(r'key=[A-Za-z0-9._-]+', 'key=***', str(ex))[:65]}", flush=True)
-                continue
+    if _smc.gemini_tts_with_cooldown(
+        text_th,
+        voice_name,
+        out_wav,
+        keys=keys,
+        temperature=0.15,
+        timeout=32,
+        min_bytes=8000,
+        max_keys=max(1, len(keys)),
+    ):
+        return True
+    ordered_keys = list(keys)
 
     try:
         from google import genai
@@ -342,18 +280,13 @@ def _generate_per_scene_synced_voices(
         rot_keys = keys[(idx - 1) % len(keys) :] + keys[: (idx - 1) % len(keys)] if keys else []
         ok_gem = _try_gemini_tts_chunk(tts_txt, voice_name, rot_keys, raw_wav, style_hint) if rot_keys else False
 
+        import shared_media_core as _smc
+
+        pad_sec = 1.00 if idx == len(scene_texts) else 0.45
         if ok_gem and raw_wav.exists():
             gemini_hits += 1
-            af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
-                f"apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            )
-            subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
-                check=True,
-            )
+            af = _smc.build_thai_tts_audio_filter(trim_silence=True, speed=speed, pad_tail=pad_sec)
+            _smc.postprocess_tts_to_wav(raw_wav, out_mp3, af_filter=af)
             raw_wav.unlink(missing_ok=True)
         else:
             print(f"  ⚠️ ซีน {idx} Gemini TTS ไม่ว่างทุกคีย์ -> ใช้ Edge Fallback ({edge_voice})", flush=True)
@@ -362,23 +295,17 @@ def _generate_per_scene_synced_voices(
                 [sys.executable, "-m", "edge_tts", "--voice", edge_voice, f"--rate={edge_rate}", f"--pitch={edge_pitch}", "--text", tts_txt, "--write-media", str(edge_raw)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
             )
-            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={1.00 if idx == len(scene_texts) else 0.45:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(edge_raw), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_mp3)],
-                check=True,
-            )
+            af_e = _smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_sec)
+            _smc.postprocess_tts_to_wav(edge_raw, out_mp3, af_filter=af_e)
             edge_raw.unlink(missing_ok=True)
         seg_mp3s.append(out_mp3)
         if idx < len(scene_texts):
             time.sleep(0.8)
 
+    import shared_media_core as _smc
+
     master_mp3 = audio_dir / "episode_voice_master.wav"
-    lst = audio_dir / "_concat_master.txt"
-    lst.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_mp3s), encoding="utf-8")
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_mp3)],
-        check=True,
-    )
+    _smc.concat_wav_files(seg_mp3s, master_mp3, list_file=audio_dir / "_concat_master.txt")
     engine_lbl = f"Gemini AI ({voice_name} {gemini_hits}/{len(scene_texts)} ซีน)" if gemini_hits > 0 else f"Edge ({edge_voice})"
     print(f"🎯 [V9.8-B Voice Ready] {engine_lbl} | ความยาวรวม {_probe_duration(master_mp3):.2f}s (ขอบซีนตรงเสียง 100%!)", flush=True)
     return seg_mp3s, master_mp3, engine_lbl
@@ -631,11 +558,9 @@ def _format_two_line_thai(text: str) -> str:
     return f'<span class="sub-line">{s}</span>'
 
 def _fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
-    scale = max(target_w / float(im.width), target_h / float(im.height))
-    nw, nh = max(target_w, int(round(im.width * scale))), max(target_h, int(round(im.height * scale)))
-    rs = im.resize((nw, nh), Image.LANCZOS)
-    x0, y0 = (nw - target_w) // 2, (nh - target_h) // 2
-    return rs.crop((x0, y0, x0 + target_w, y0 + target_h))
+    import shared_media_core as _smc
+
+    return _smc.fit_cover_image(im, target_w, target_h)
 
 
 def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: int) -> bool:

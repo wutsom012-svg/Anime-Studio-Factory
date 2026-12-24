@@ -2,6 +2,7 @@
 """Offline smoke tests (unittest only). No network / API / real ffmpeg calls."""
 from __future__ import annotations
 
+import ast
 import base64
 import io
 import math
@@ -10,6 +11,7 @@ import re
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 import wave
 from pathlib import Path
@@ -22,6 +24,7 @@ if str(SCRIPTS) not in sys.path:
 
 from PIL import Image  # noqa: E402
 
+import gemini_client as gc  # noqa: E402
 import shared_media_core as smc  # noqa: E402
 import tripitaka_audiobook_engine as eng  # noqa: E402
 import audiobook_qc_agent as qc  # noqa: E402
@@ -252,6 +255,184 @@ class TestBitrateCeiling(unittest.TestCase):
         self.assertLessEqual(maxr, int(vid * 1.15))
         est_mb = (vid + aud) * self.DUR_16_MIN / 8192.0
         self.assertLessEqual(est_mb, 50.0)  # Telegram bot upload cap
+
+
+class TestGeminiClientCore(unittest.TestCase):
+    def test_one_way_import_architecture(self):
+        tree = ast.parse((SCRIPTS / "gemini_client.py").read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        self.assertNotIn("shared_media_core", imported)
+        self.assertIs(smc.extract_gemini_text, gc.extract_gemini_text)
+        self.assertIs(smc.get_free_gemini_keys, gc.get_free_gemini_keys)
+
+    def test_get_free_gemini_keys_combines_and_blocks_noxa_and_paid(self):
+        env = {
+            "GEMINI_API_KEYS": "AIzaFreeKeyOne111111, AIzaPaidBillingNOXA, AIzaPaidDharma999999",
+            "GEMINI_FREE_KEYS": "AIzaFreeKeyTwo222222\nAIzaFreeKeyOne111111",
+            "GEMINI_API_KEY": "AIzaFreeKeyThree333333",
+            "DHARMA_LLM_KEY": "AIzaPaidDharma999999",
+            "GEMINI_PAID_KEY": "AIzaPaidExplicit8888",
+            "GEMINI_IMAGE_PAID_KEY": "AIzaPaidImg777777777",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            keys = gc.get_free_gemini_keys(shuffle=False)
+        self.assertEqual(
+            keys,
+            ["AIzaFreeKeyOne111111", "AIzaFreeKeyTwo222222", "AIzaFreeKeyThree333333"],
+        )
+
+    def test_extract_gemini_text_max_tokens_and_thought(self):
+        payload = {
+            "candidates": [{
+                "finishReason": "MAX_TOKENS",
+                "content": {
+                    "parts": [
+                        {"text": "hidden chain of thought", "thought": True},
+                        {"text": '{"partial": true'},
+                    ]
+                },
+            }]
+        }
+        txt, finish = gc.extract_gemini_text(payload)
+        self.assertEqual(txt, '{"partial": true')
+        self.assertEqual(finish, "MAX_TOKENS")
+
+        blocked_txt, blocked_finish = gc.extract_gemini_text({"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}})
+        self.assertEqual(blocked_txt, "")
+        self.assertEqual(blocked_finish, "blocked:PROHIBITED_CONTENT")
+
+    def test_rotation_404_skips_model_and_429_503_sleep_and_rotate_keys(self):
+        attempts = []
+        sleeps = []
+
+        def fake_post(url, json=None, timeout=None):
+            m = re.search(r"/models/([^:]+):generateContent\?key=(.+)$", url)
+            mdl, key = m.group(1), m.group(2)
+            attempts.append((mdl, key))
+            resp = mock.Mock()
+            if mdl == "m-404":
+                resp.status_code = 404
+            elif mdl == "m-main" and key == "k1":
+                resp.status_code = 429
+            elif mdl == "m-main" and key == "k2":
+                resp.status_code = 503
+            else:
+                resp.status_code = 200
+                resp.json.return_value = {
+                    "candidates": [{
+                        "finishReason": "STOP",
+                        "content": {"parts": [{"text": "thinking", "thought": True}, {"text": '["ok"]'}]},
+                    }]
+                }
+            return resp
+
+        dead = set()
+        fail_counts = {}
+        lock = threading.Lock()
+        with mock.patch.object(gc.requests, "post", side_effect=fake_post), \
+                mock.patch.object(gc.time, "sleep", side_effect=lambda s: sleeps.append(s)):
+            txt, meta = gc.generate_content_with_rotation(
+                "test prompt",
+                models=("m-404", "m-main"),
+                keys=["k1", "k2", "k3"],
+                quota_sleep_sec=0.25,
+                transient_sleep_sec=0.5,
+                dead_pairs=dead,
+                state_lock=lock,
+                model_fail_counts=fail_counts,
+            )
+
+        self.assertTrue(meta["ok"])
+        self.assertEqual(txt, '["ok"]')
+        self.assertEqual(meta["model"], "m-main")
+        self.assertEqual(meta["key"], "k3")
+        # m-404 tried only k1, then immediately skipped k2/k3 and marked all keys dead for m-404
+        self.assertEqual(attempts, [("m-404", "k1"), ("m-main", "k1"), ("m-main", "k2"), ("m-main", "k3")])
+        self.assertEqual(sleeps, [0.25, 0.5])
+        for k in ("k1", "k2", "k3"):
+            self.assertIn(("m-404", k), dead)
+        self.assertIn(("m-main", "k1"), dead)
+        self.assertEqual(fail_counts.get("m-404"), 1)
+
+    def test_rotation_deprioritizes_failing_models_and_rejects_max_tokens(self):
+        called_models = []
+
+        def fake_post(url, json=None, timeout=None):
+            m = re.search(r"/models/([^:]+):generateContent\?key=(.+)$", url)
+            mdl, _key = m.group(1), m.group(2)
+            called_models.append(mdl)
+            resp = mock.Mock(status_code=200)
+            if mdl == "m-fast":
+                # First return MAX_TOKENS when reject_max_tokens=True on k1, then STOP on k2
+                fin = "MAX_TOKENS" if called_models.count("m-fast") == 1 else "STOP"
+                resp.json.return_value = {"candidates": [{"finishReason": fin, "content": {"parts": [{"text": "[]"}]}}]}
+            else:
+                resp.json.return_value = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "[]"}]}}]}
+            return resp
+
+        dead = {("m-fast", "k_dead")}
+        fail_counts = {"m-flaky": 2, "m-fast": 0}
+        lock = threading.Lock()
+        with mock.patch.object(gc.requests, "post", side_effect=fake_post):
+            txt, meta = gc.generate_content_with_rotation(
+                "qc prompt",
+                models=("m-flaky", "m-fast"),
+                keys=["k_dead", "k1", "k2"],
+                reject_max_tokens=True,
+                dead_pairs=dead,
+                state_lock=lock,
+                model_fail_counts=fail_counts,
+            )
+
+        self.assertTrue(meta["ok"])
+        self.assertEqual(txt, "[]")
+        self.assertEqual(meta["model"], "m-fast")
+        # m-flaky had fail_count >= 2 so m-fast ran first; k_dead was skipped; k1 hit MAX_TOKENS; k2 succeeded
+        self.assertEqual(called_models, ["m-fast", "m-fast"])
+
+
+class TestSharedAudioAndCoverHelpers(unittest.TestCase):
+    def test_build_thai_tts_audio_filter(self):
+        gem_af = smc.build_thai_tts_audio_filter(trim_silence=True, speed=0.95, pad_tail=0.45)
+        self.assertIn("start_threshold=-46dB:start_silence=0.04", gem_af)
+        self.assertIn("start_threshold=-46dB:start_silence=0.14", gem_af)
+        self.assertIn("atempo=0.95", gem_af)
+        self.assertIn("highpass=f=80", gem_af)
+        self.assertIn("afade=t=in:st=0:d=0.015", gem_af)
+        self.assertIn("apad=pad_dur=0.45", gem_af)
+        self.assertIn("loudnorm=I=-15:TP=-1.5:LRA=11", gem_af)
+
+        edge_af = smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=1.0)
+        self.assertNotIn("silenceremove", edge_af)
+        self.assertNotIn("atempo", edge_af)
+        self.assertEqual(edge_af, "highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur=1.00,loudnorm=I=-15:TP=-1.5:LRA=11")
+
+    def test_fit_cover_image_preserves_28pct_head_safe_crop_on_16x9(self):
+        # Build a 1000x1000 image where each row y encodes y//4 in the red channel so we can verify exact crop y0.
+        src = Image.new("RGB", (1000, 1000), (0, 0, 0))
+        px = src.load()
+        for y in range(1000):
+            val = min(255, y // 4)
+            for x in range(1000):
+                px[x, y] = (val, 40, 80)
+
+        out_16x9 = smc.fit_cover_image(src, 1280, 720, head_safe_landscape=True)
+        self.assertEqual(out_16x9.size, (1280, 720))
+        # Resized to 1280x1280 -> nh - th = 560 -> 28% upper offset = round(560 * 0.28) = 157 -> maps to src y ~= 122 -> R ~= 30
+        # Whereas a 50% center crop would have y0 = 280 -> maps to src y ~= 219 -> R ~= 54
+        top_r_head_safe = out_16x9.getpixel((640, 0))[0]
+        out_center = smc.fit_cover_image(src, 1280, 720, head_safe_landscape=False)
+        top_r_center = out_center.getpixel((640, 0))[0]
+        self.assertAlmostEqual(top_r_head_safe, int((157 / 1.28) // 4), delta=2)
+        self.assertLess(top_r_head_safe, top_r_center - 18)
+
+        out_9x16 = smc.fit_cover_image(src, 720, 1280)
+        self.assertEqual(out_9x16.size, (720, 1280))
 
 
 if __name__ == "__main__":

@@ -34,67 +34,48 @@ CATALOG_PATH = REPO_ROOT / "assets" / "asset_catalog.json"
 
 
 def _get_gemini_keys() -> List[str]:
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip() and not k.strip().endswith("NOXA")]
-    keys = list(dict.fromkeys(keys))
-    random.shuffle(keys)
-    return keys
+    from gemini_client import get_free_gemini_keys
+
+    return get_free_gemini_keys(shuffle=True)
 
 
 def _parse_llm_json(raw_text: str) -> Dict[str, Any]:
-    s = str(raw_text or "").strip()
-    m_f = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, flags=re.IGNORECASE)
-    if m_f:
-        s = m_f.group(1).strip()
-    i0, i1 = s.find("{"), s.rfind("}")
-    cands = [s] + ([s[i0 : i1 + 1]] if (i0 != -1 and i1 > i0) else [])
-    for c in cands:
-        for att in (c, re.sub(r",\s*([}\]])", r"\1", c)):
-            try:
-                obj = json.loads(att)
-                if isinstance(obj, dict):
-                    return obj
-            except Exception:
-                continue
-    raise ValueError(f"ไม่สามารถแปลง JSON สตอรีบอร์ดจาก AI ได้ (len={len(s)})")
+    from gemini_client import parse_json_object
+
+    return parse_json_object(raw_text, f"JSON สตอรีบอร์ดจาก AI (len={len(str(raw_text or ''))})")
 
 
 def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
+    from gemini_client import generate_content_with_rotation
+
     keys = _get_gemini_keys()
     if not keys:
         raise RuntimeError("ไม่พบ GEMINI_API_KEYS / GEMINI_API_KEY สำหรับคิดบท")
 
-    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
-    last_err = ""
-    for mdl in models:
-        for k_idx, key in enumerate(keys[:5], start=1):
-            try:
-                print(f"🎬 [Shadian Director] กำลังคิดบทสตอรีบอร์ดด้วย {mdl} (Free#{k_idx})...", flush=True)
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": prompt_text}]}],
-                        "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
-                    },
-                    timeout=55,
-                )
-                if r.status_code == 404:
-                    break
-                if r.status_code != 200:
-                    last_err = f"{mdl} HTTP {r.status_code}"
-                    continue
-                parts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                txt = "\n".join(
-                    p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                ).strip()
-                data = _parse_llm_json(txt)
-                if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 3:
-                    print(f"✅ [Shadian Director] ได้บทสตอรีบอร์ดครบ {len(data['scenes'])} ซีน!", flush=True)
-                    return data
-            except Exception as ex:
-                last_err = str(ex)[:90]
-                continue
-    raise RuntimeError(f"คิดบทไม่สำเร็จทุกคีย์: {last_err}")
+    def _validate_sb(raw_t: str) -> Tuple[bool, Any, str]:
+        data = _parse_llm_json(raw_t)
+        if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= 3:
+            return True, data, ""
+        return False, None, "insufficient_scenes"
+
+    _, meta = generate_content_with_rotation(
+        prompt_text,
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        keys=keys,
+        max_keys_per_model=5,
+        temperature=0.85,
+        response_mime_type="application/json",
+        timeout=55,
+        validator=_validate_sb,
+        on_attempt=lambda mdl, k_idx, _tot: print(
+            f"🎬 [Shadian Director] กำลังคิดบทสตอรีบอร์ดด้วย {mdl} (Free#{k_idx})...", flush=True
+        ),
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        data = meta["value"]
+        print(f"✅ [Shadian Director] ได้บทสตอรีบอร์ดครบ {len(data['scenes'])} ซีน!", flush=True)
+        return data
+    raise RuntimeError(f"คิดบทไม่สำเร็จทุกคีย์: {meta.get('error')}")
 
 
 def build_director_prompt(catalog: Dict[str, Any], casting_mode: str, custom_prompt: str) -> str:

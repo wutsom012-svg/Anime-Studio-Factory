@@ -487,18 +487,12 @@ def _synthesize_audiobook_segments(
                         _TTS_PAUSE_UNTIL = time.time() + 86400.0
                         print("🔒 [Audiobook TTS] Gemini TTS ชนโควต้า 3 ท่อนติด -> ล็อกใช้ Edge-TTS ยาวจนจบตอน (ไม่สลับเสียงเด้งไปมา)", flush=True)
 
+        import shared_media_core as _smc
+
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gemini_hits += 1
-            af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
-                f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            )
-            subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
-                check=True,
-            )
+            af = _smc.build_thai_tts_audio_filter(trim_silence=True, speed=speed, pad_tail=pad_tail)
+            _smc.postprocess_tts_to_wav(raw_wav, out_wav, af_filter=af)
             raw_wav.unlink(missing_ok=True)
         else:
             edge_hits += 1
@@ -507,11 +501,8 @@ def _synthesize_audiobook_segments(
                 [sys.executable, "-m", "edge_tts", "--voice", edge_voice, f"--rate={edge_rate}", "--pitch=-2Hz", "--text", tts_txt, "--write-media", str(edge_mp3)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
             )
-            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            subprocess.run(
-                ["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
-                check=True,
-            )
+            af_e = _smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_tail)
+            _smc.postprocess_tts_to_wav(edge_mp3, out_wav, af_filter=af_e)
             edge_mp3.unlink(missing_ok=True)
 
         dur = pure_engine._probe_duration(out_wav)
@@ -520,13 +511,10 @@ def _synthesize_audiobook_segments(
         if idx % 5 == 0 or idx == len(segments):
             print(f"🎙️ [TTS {idx}/{len(segments)}] สะสมความยาว {sum(seg_durs):.1f}s (Gemini={gemini_hits} | Edge={edge_hits})", flush=True)
 
+    import shared_media_core as _smc
+
     master_wav = audio_dir / "episode_voice_master.wav"
-    concat_txt = audio_dir / "_concat_voice.txt"
-    concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_wav)],
-        check=True,
-    )
+    _smc.concat_wav_files(seg_wavs, master_wav, list_file=audio_dir / "_concat_voice.txt")
     if gemini_hits > 0 and edge_hits == 0:
         label = f"Gemini ({voice_name} {gemini_hits}/{len(segments)})"
     elif gemini_hits > 0:
@@ -574,12 +562,10 @@ def _make_gradient_fallback_jpg(out_jpg: Path, width: int, height: int, seed: in
 
 
 def _prep_2x_cover_jpg(src_jpg: Path, dst_jpg: Path, target_w: int, target_h: int) -> Path:
-    im = Image.open(src_jpg).convert("RGB")
-    sc = max(target_w / float(im.width), target_h / float(im.height))
-    nw, nh = max(target_w, int(round(im.width * sc))), max(target_h, int(round(im.height * sc)))
-    rs = im.resize((nw, nh), Image.LANCZOS)
-    x0, y0 = (nw - target_w) // 2, (nh - target_h) // 2
-    rs.crop((x0, y0, x0 + target_w, y0 + target_h)).save(dst_jpg, format="JPEG", quality=90)
+    import shared_media_core as _smc
+
+    im = Image.open(src_jpg)
+    _smc.fit_cover_image(im, target_w, target_h, head_safe_landscape=True, mode="RGB").save(dst_jpg, format="JPEG", quality=90)
     return dst_jpg
 
 
@@ -1103,12 +1089,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                         if _qc_is_dual_qa:
                             _postprocess_dual_qa_audio(raw_w, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=True)
                         else:
-                            af_q = (
-                                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                                f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                            )
-                            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                            af_q = smc.build_thai_tts_audio_filter(trim_silence=True, speed=sp_v, pad_tail=pad_q)
+                            smc.postprocess_tts_to_wav(raw_w, out_w, af_filter=af_q)
                         raw_w.unlink(missing_ok=True)
                         ok_q = True
                 if not ok_q:
@@ -1122,16 +1104,14 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                     if _qc_is_dual_qa:
                         _postprocess_dual_qa_audio(edge_mp3_q, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=False)
                     else:
-                        af_qe = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3_q), "-af", af_qe, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                        af_qe = smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_q)
+                        smc.postprocess_tts_to_wav(edge_mp3_q, out_w, af_filter=af_qe)
                     edge_mp3_q.unlink(missing_ok=True)
                 return out_w, pure_engine._probe_duration(out_w)
 
             _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
             if _qc_audio.get("repaired"):
-                _ct_p = audio_dir / "_concat_voice.txt"
-                _ct_p.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
-                subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(_ct_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_master_wav)], check=True)
+                smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
                 total_dur = round(sum(seg_durs), 3)
 
             _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
@@ -1592,18 +1572,15 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
                         _TTS_PAUSE_UNTIL = time.time() + 86400.0
                         print("🔒 [Audiobook TTS] Gemini TTS ชนโควต้า 3 ท่อนติด -> ล็อกใช้ Edge-TTS ยาวจนจบตอน (ไม่สลับเสียงเด้งไปมา)", flush=True)
 
+        import shared_media_core as _smc
+
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gem_hits += 1
             if is_dual_qa:
                 _postprocess_dual_qa_audio(raw_wav, out_wav, speed=speed, pad_tail=pad_tail, is_gemini=True)
             else:
-                af = (
-                    "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                    "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                    f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
-                    f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                )
-                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+                af = _smc.build_thai_tts_audio_filter(trim_silence=True, speed=speed, pad_tail=pad_tail)
+                _smc.postprocess_tts_to_wav(raw_wav, out_wav, af_filter=af)
             raw_wav.unlink(missing_ok=True)
         else:
             edge_hits += 1
@@ -1612,8 +1589,8 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
             if is_dual_qa:
                 _postprocess_dual_qa_audio(edge_mp3, out_wav, speed=speed, pad_tail=pad_tail, is_gemini=False)
             else:
-                af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+                af_e = _smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_tail)
+                _smc.postprocess_tts_to_wav(edge_mp3, out_wav, af_filter=af_e)
             edge_mp3.unlink(missing_ok=True)
 
         dur = pure_engine._probe_duration(out_wav)
@@ -1622,10 +1599,10 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
         if idx % 5 == 0 or idx == len(pairs) or spk == "SON":
             print(f"🎙️ [TTS {idx}/{len(pairs)} | {spk}:{g_voice}] สะสม {sum(seg_durs):.1f}s (Gem={gem_hits} | Edge={edge_hits})", flush=True)
 
+    import shared_media_core as _smc
+
     master_wav = audio_dir / "episode_voice_master.wav"
-    concat_txt = audio_dir / "_concat_voice.txt"
-    concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(master_wav)], check=True)
+    _smc.concat_wav_files(seg_wavs, master_wav, list_file=audio_dir / "_concat_voice.txt")
     return seg_wavs, seg_durs, master_wav, f"Dual-Voice({vm}: Gem={gem_hits}, Edge={edge_hits})"
 
 
@@ -1769,52 +1746,32 @@ def _v126_plan_scene_matched_prompts(
                 f'Return ONLY a JSON array of exactly {need} concise English strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
                 f"Narration excerpts:\n{scene_lines}"
             )
-            rot_keys = keys[b_idx % len(keys):] + keys[:b_idx % len(keys)]
-            batch_arr: List[str] = []
-            used_mdl = ""
-            for mdl in models:
-                for key in rot_keys:
-                    if (mdl, key) in dead_pairs:
-                        continue
-                    try:
-                        r = requests.post(
-                            f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                            json={
-                                "contents": [{"parts": [{"text": prompt}]}],
-                                "generationConfig": {
-                                    "temperature": 0.6,
-                                    "maxOutputTokens": 4096,
-                                    "responseMimeType": "application/json",
-                                },
-                            },
-                            timeout=45,
-                        )
-                        if r.status_code == 404:
-                            for k_all in keys:
-                                dead_pairs.add((mdl, k_all))
-                            break
-                        if r.status_code == 429:
-                            dead_pairs.add((mdl, key))
-                            time.sleep(0.8)
-                            continue
-                        if r.status_code == 503:
-                            time.sleep(0.8)
-                            continue
-                        if r.status_code != 200:
-                            continue
-                        raw_t, finish = smc.extract_gemini_text(r.json())
-                        if not raw_t or finish == "MAX_TOKENS":
-                            continue
-                        arr = _v126_extract_json_array(raw_t)
-                        cleaned = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
-                        if len(cleaned) >= max(2, need - 1):
-                            batch_arr = cleaned
-                            used_mdl = mdl
-                            break
-                    except Exception:
-                        continue
-                if batch_arr:
-                    break
+            from gemini_client import generate_content_with_rotation
+
+            def _validate_batch(raw_t: str) -> Tuple[bool, Any, str]:
+                arr = _v126_extract_json_array(raw_t)
+                cleaned = [re.sub(r"\s+", " ", str(x)).strip(" ,.") for x in arr if str(x).strip()]
+                if len(cleaned) >= max(2, need - 1):
+                    return True, cleaned, ""
+                return False, None, "insufficient_prompts"
+
+            _, meta = generate_content_with_rotation(
+                prompt,
+                models=models,
+                keys=keys,
+                temperature=0.6,
+                max_output_tokens=4096,
+                response_mime_type="application/json",
+                timeout=45,
+                key_offset=b_idx,
+                quota_sleep_sec=0.8,
+                transient_sleep_sec=0.8,
+                reject_max_tokens=True,
+                dead_pairs=dead_pairs,
+                validator=_validate_batch,
+            )
+            batch_arr: List[str] = list(meta["value"]) if (meta.get("ok") and isinstance(meta.get("value"), list)) else []
+            used_mdl = str(meta.get("model") or "")
 
             if batch_arr:
                 filled = min(need, len(batch_arr))

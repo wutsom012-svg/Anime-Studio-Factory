@@ -6,19 +6,29 @@ from __future__ import annotations
 import base64
 import io
 import os
-import random
 import re
 import subprocess
+import sys
 import threading
 import time
 import wave
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
-API_BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
-BLOCKED_PAID_SUFFIXES = ("NOXA",)
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from gemini_client import (  # noqa: E402
+    API_BASE_GEMINI,
+    BLOCKED_PAID_SUFFIXES,
+    extract_gemini_text,
+    generate_content_with_rotation,
+    get_free_gemini_keys,
+    redact_key_error,
+)
 
 _TTS_COOLDOWN_LOCK = threading.Lock()
 _TTS_COOLDOWN_UNTIL: Dict[str, float] = {}
@@ -26,16 +36,6 @@ _TTS_COOLDOWN_UNTIL: Dict[str, float] = {}
 _CF_POOL_LOCK = threading.Lock()
 _CF_DEAD_INDICES: set = set()
 _CF_CURSOR = 0
-
-
-def get_free_gemini_keys(shuffle: bool = True) -> List[str]:
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip()]
-    safe = [k for k in keys if not any(k.endswith(sfx) for sfx in BLOCKED_PAID_SUFFIXES)]
-    out = list(dict.fromkeys(safe))
-    if shuffle and len(out) > 1:
-        random.shuffle(out)
-    return out
 
 
 def load_cf_accounts() -> List[Tuple[str, str]]:
@@ -73,6 +73,114 @@ def write_raw_audio_to_wav(raw_bytes: bytes, mime: str, out_wav: Path) -> None:
         wf.writeframes(raw_bytes)
 
 
+def probe_media_duration(media_path: Path, default: float = 0.0, min_dur: float = 0.0) -> float:
+    """Probe audio/video duration in seconds via ffprobe, returning `default` on failure."""
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(media_path),
+            ],
+            text=True,
+            timeout=12,
+        ).strip()
+        if out:
+            return max(min_dur, float(out))
+    except Exception:
+        pass
+    return default
+
+
+def build_thai_tts_audio_filter(
+    *,
+    trim_silence: bool = True,
+    speed: float = 1.0,
+    pad_tail: float = 0.45,
+    highpass_hz: int = 80,
+    fade_in_sec: float = 0.015,
+    loudnorm: bool = True,
+    threshold_db: int = -46,
+    lead_silence_sec: float = 0.04,
+    tail_silence_sec: float = 0.14,
+) -> str:
+    """Build tail-safe Thai TTS FFmpeg audio filter chain (-46dB threshold + 100-140ms tail guard)."""
+    parts: List[str] = []
+    if trim_silence:
+        parts.append(
+            f"silenceremove=start_periods=1:start_duration=0.02:start_threshold={int(threshold_db)}dB:start_silence={lead_silence_sec:.2f}"
+        )
+        parts.append("areverse")
+        parts.append(
+            f"silenceremove=start_periods=1:start_duration=0.04:start_threshold={int(threshold_db)}dB:start_silence={tail_silence_sec:.2f}"
+        )
+        parts.append("areverse")
+    if speed and abs(float(speed) - 1.0) > 1e-4:
+        parts.append(f"atempo={float(speed):.2f}")
+    if highpass_hz and int(highpass_hz) > 0:
+        parts.append(f"highpass=f={int(highpass_hz)}")
+    if fade_in_sec and float(fade_in_sec) > 0:
+        d_txt = f"{float(fade_in_sec):.3f}".rstrip("0").rstrip(".")
+        parts.append(f"afade=t=in:st=0:d={d_txt}")
+    if pad_tail and float(pad_tail) > 0:
+        parts.append(f"apad=pad_dur={float(pad_tail):.2f}")
+    if loudnorm:
+        parts.append("loudnorm=I=-15:TP=-1.5:LRA=11")
+    return ",".join(parts)
+
+
+def postprocess_tts_to_wav(
+    src_audio: Path,
+    out_wav: Path,
+    *,
+    af_filter: str,
+    sample_rate: int = 44100,
+    channels: int = 1,
+) -> None:
+    """Render processed mono/stereo PCM WAV from raw TTS output with `af_filter`."""
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-i", str(src_audio),
+            "-af", af_filter,
+            "-ar", str(int(sample_rate)),
+            "-ac", str(int(channels)),
+            "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        check=True,
+    )
+
+
+def concat_wav_files(
+    wav_paths: Sequence[Path],
+    out_wav: Path,
+    *,
+    list_file: Optional[Path] = None,
+    sample_rate: int = 44100,
+    channels: int = 1,
+) -> Path:
+    """Concatenate PCM WAV segments cleanly via FFmpeg concat demuxer."""
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    lst = list_file or out_wav.with_name(f"_concat_{out_wav.stem}.txt")
+    lst.write_text("\n".join(f"file '{Path(p).resolve()}'" for p in wav_paths), encoding="utf-8")
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "concat", "-safe", "0",
+            "-i", str(lst),
+            "-ar", str(int(sample_rate)),
+            "-ac", str(int(channels)),
+            "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        check=True,
+    )
+    return out_wav
+
+
 def gemini_tts_with_cooldown(
     text_th: str,
     voice_name: str,
@@ -81,6 +189,8 @@ def gemini_tts_with_cooldown(
     models: Tuple[str, ...] = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"),
     temperature: float = 0.2,
     timeout: int = 32,
+    min_bytes: int = 4000,
+    max_keys: int = 8,
 ) -> bool:
     pool = list(keys) if keys else get_free_gemini_keys(shuffle=True)
     if not pool:
@@ -89,10 +199,10 @@ def gemini_tts_with_cooldown(
     with _TTS_COOLDOWN_LOCK:
         ready = [k for k in pool if _TTS_COOLDOWN_UNTIL.get(k, 0.0) <= now_t]
         cooling = [k for k in pool if _TTS_COOLDOWN_UNTIL.get(k, 0.0) > now_t]
-    ordered = ready + cooling
+    ordered = (ready + cooling)[: max(1, int(max_keys))]
 
     for mdl in models:
-        for k_i, key in enumerate(ordered[:6], start=1):
+        for k_i, key in enumerate(ordered, start=1):
             k_tag = f"...{key[-4:]}" if len(key) >= 4 else f"#{k_i}"
             try:
                 r = requests.post(
@@ -121,43 +231,16 @@ def gemini_tts_with_cooldown(
                     inl = pt.get("inlineData") or pt.get("inline_data") or {}
                     if inl.get("data"):
                         b = base64.b64decode(inl["data"])
-                        if len(b) > 4000:
+                        if len(b) > min_bytes:
                             mime = str(inl.get("mimeType") or inl.get("mime_type") or "audio/L16;rate=24000")
                             write_raw_audio_to_wav(b, mime, out_wav)
                             print(f"  ✅ [Core TTS] {mdl} ({voice_name} | Key {k_tag}) สำเร็จ!", flush=True)
                             return True
             except Exception as ex:
-                safe_e = re.sub(r"key=[A-Za-z0-9._-]+", lambda _m: "key=***", str(ex))[:65]
                 if k_i <= 2:
-                    print(f"  ⚠️ [Core TTS {mdl} {k_tag}] {safe_e}", flush=True)
+                    print(f"  ⚠️ [Core TTS {mdl} {k_tag}] {redact_key_error(ex, 65)}", flush=True)
                 continue
     return False
-
-
-def extract_gemini_text(payload: Dict[str, object]) -> Tuple[str, str]:
-    """Extract non-thought text parts from a Gemini generateContent JSON payload."""
-    if not isinstance(payload, dict):
-        return "", "invalid_payload"
-    cands = payload.get("candidates") or []
-    if not isinstance(cands, list) or not cands:
-        fb = payload.get("promptFeedback") or {}
-        br = str(fb.get("blockReason") or "").strip() if isinstance(fb, dict) else ""
-        return "", (f"blocked:{br}" if br else "empty_candidates")
-    c0 = cands[0] if isinstance(cands[0], dict) else {}
-    finish = str(c0.get("finishReason") or "").strip()
-    content = c0.get("content") if isinstance(c0.get("content"), dict) else {}
-    parts = content.get("parts") or []
-    texts: List[str] = []
-    if isinstance(parts, list):
-        for pt in parts:
-            if not isinstance(pt, dict):
-                continue
-            if pt.get("thought") is True:
-                continue
-            t = pt.get("text")
-            if isinstance(t, str) and t.strip():
-                texts.append(t)
-    return "\n".join(texts).strip(), finish
 
 
 def sanitize_positive_flux_prompt(prompt: str, strip_photo_terms: bool = False) -> str:
@@ -227,25 +310,45 @@ def compose_flux_prompt(
     return full[:max_len].strip(" ,.")
 
 
+def fit_cover_image(
+    im: Any,
+    target_w: int,
+    target_h: int,
+    *,
+    head_safe_landscape: bool = True,
+    crop_bottom_ratio: float = 0.0,
+    mode: str = "RGB",
+) -> Any:
+    """Resize and cover-crop a PIL Image to `(target_w, target_h)`, using 28% upper-weighted head-safe crop for landscape."""
+    from PIL import Image
+
+    work = im.convert(mode) if mode else im
+    if crop_bottom_ratio > 0:
+        work = work.crop((0, 0, work.width, max(1, int(work.height * (1.0 - crop_bottom_ratio)))))
+    tw, th = int(target_w), int(target_h)
+    sc = max(tw / float(work.width), th / float(work.height))
+    nw, nh = max(tw, int(round(work.width * sc))), max(th, int(round(work.height * sc)))
+    rs = work.resize((nw, nh), Image.LANCZOS)
+    x0 = (nw - tw) // 2
+    if head_safe_landscape and nh > th and tw > th:
+        # Head-safe upper-weighted crop (28%) when converting 1:1 FLUX output to 16:9 landscape
+        y0 = int(round((nh - th) * 0.28))
+    else:
+        y0 = (nh - th) // 2
+    return rs.crop((x0, y0, x0 + tw, y0 + th))
+
+
 def _save_image_bytes(raw_bytes: bytes, out_path: Path, target_size: Optional[Tuple[int, int]] = None) -> bool:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if not target_size:
         out_path.write_bytes(raw_bytes)
         return out_path.exists() and out_path.stat().st_size > 4000
     from PIL import Image
-    im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+
+    im = Image.open(io.BytesIO(raw_bytes))
     tw, th = int(target_size[0]), int(target_size[1])
-    sc = max(tw / float(im.width), th / float(im.height))
-    nw, nh = max(tw, int(round(im.width * sc))), max(th, int(round(im.height * sc)))
-    rs = im.resize((nw, nh), Image.LANCZOS)
-    x0 = (nw - tw) // 2
-    if nh > th and tw > th:
-        # Head-safe upper-weighted crop when converting 1:1 CF FLUX output to landscape (e.g., 16:9).
-        # Removes ~12% from top instead of ~22% so faces/heads aren't clipped while subtitles sit near bottom.
-        y0 = int(round((nh - th) * 0.28))
-    else:
-        y0 = (nh - th) // 2
-    rs.crop((x0, y0, x0 + tw, y0 + th)).save(out_path, format="JPEG", quality=89, optimize=True)
+    cropped = fit_cover_image(im, tw, th, head_safe_landscape=True, mode="RGB")
+    cropped.save(out_path, format="JPEG", quality=89, optimize=True)
     return out_path.exists() and out_path.stat().st_size > 4000
 
 

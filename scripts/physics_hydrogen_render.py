@@ -28,12 +28,21 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import time
 import wave
 from pathlib import Path
 
 import requests
-from playwright.sync_api import sync_playwright
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
 
 RAW_KEYS = os.getenv("GEMINI_API_KEYS", "").strip()
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip()
@@ -270,56 +279,44 @@ window.__FRAME__ = function(tNow, dt, frameIdx) {
 
 
 def clean_json_text(raw: str) -> str:
-    txt = str(raw or "").strip()
-    if txt.startswith("```"):
-        txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
-        txt = re.sub(r"\s*```$", "", txt)
-    return txt.strip()
+    from gemini_client import clean_json_fence
+
+    return clean_json_fence(raw)
 
 
 def call_hydrogen_json(prompt_text: str, keys: list[str]):
-    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
-    gen_host = ".".join(["generativelanguage", "googleapis", "com"])
-    api_base = "https" + "://" + gen_host + "/v1beta/models"
+    from gemini_client import generate_content_with_rotation, parse_json_lenient
 
-    for mdl in models_to_try:
-        overload_hits = 0
-        for idx, key in enumerate(keys, start=1):
-            print(f"🚀 Calling {mdl} (key #{idx}/{len(keys)}) for Physics Game code...", flush=True)
-            url = f"{api_base}/{mdl}:generateContent?key={key}"
-            payload = {
-                "contents": [{"parts": [{"text": prompt_text}]}],
-                "generationConfig": {
-                    "temperature": 0.85,
-                    "responseMimeType": "application/json",
-                },
-            }
-            try:
-                r = requests.post(url, json=payload, timeout=120)
-                if r.status_code == 200:
-                    _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                    raw = "\n".join(
-                        p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                    ).strip()
-                    obj = json.loads(clean_json_text(raw))
-                    if isinstance(obj, dict) and obj.get("js_code"):
-                        print(f"✅ Hydrogen generated physics game via {mdl} (key #{idx}): {obj.get('game_title', '-')}", flush=True)
-                        return obj
-                elif r.status_code in (500, 502, 503, 504):
-                    overload_hits += 1
-                    print(f"⚠️ {mdl} key #{idx} server busy (HTTP {r.status_code})", flush=True)
-                    if overload_hits >= 2:
-                        print(f"⚡ {mdl} กำลังคนใช้เยอะ -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
-                        break
-                    time.sleep(3)
-                else:
-                    print(f"⚠️ {mdl} key #{idx} failed (HTTP {r.status_code}): {r.text[:140]}", flush=True)
-            except requests.exceptions.Timeout:
-                print(f"⏱️ {mdl} key #{idx} timed out -> ข้ามไปโมเดลถัดไป", flush=True)
-                break
-            except Exception as ex:
-                safe_err = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
-                print(f"⚠️ {mdl} key #{idx} exception: {safe_err}", flush=True)
+    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
+
+    def _validate_game(raw_t: str):
+        obj, ok = parse_json_lenient(raw_t, expect="dict")
+        if ok and isinstance(obj, dict) and obj.get("js_code"):
+            return True, obj, ""
+        return False, None, "missing_js_code"
+
+    _, meta = generate_content_with_rotation(
+        prompt_text,
+        models=models_to_try,
+        keys=keys,
+        temperature=0.85,
+        response_mime_type="application/json",
+        timeout=120,
+        max_transient_per_model=2,
+        transient_sleep_sec=3.0,
+        timeout_breaks_model=True,
+        validator=_validate_game,
+        on_attempt=lambda mdl, idx, tot: print(
+            f"🚀 Calling {mdl} (key #{idx}/{tot}) for Physics Game code...", flush=True
+        ),
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        obj = meta["value"]
+        print(
+            f"✅ Hydrogen generated physics game via {meta['model']} (key #{meta['key_index'] + 1}): {obj.get('game_title', '-')}",
+            flush=True,
+        )
+        return obj
     return None
 
 

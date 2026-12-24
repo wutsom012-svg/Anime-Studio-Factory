@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import io
 import json
 import re
+import sys
 import threading
 import time
 import wave
@@ -14,10 +15,19 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
-import requests
 from PIL import Image, ImageDraw, ImageFont
 
-API_BASE_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from gemini_client import (  # noqa: E402
+    API_BASE_GEMINI,
+    extract_gemini_text,
+    generate_content_with_rotation,
+    parse_json_lenient,
+    redact_key_error,
+)
 
 
 def _analyze_wav_health(wav_path: Path, text: str) -> Tuple[bool, str, float]:
@@ -157,44 +167,11 @@ def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bo
 
 
 def _extract_candidate_text(payload: Dict[str, Any]) -> Tuple[str, str]:
-    cands = payload.get("candidates") or []
-    if not cands:
-        fb = payload.get("promptFeedback") or {}
-        br = str(fb.get("blockReason") or "").strip()
-        return "", (f"blocked:{br}" if br else "empty_candidates")
-    c0 = cands[0] or {}
-    finish = str(c0.get("finishReason") or "").strip()
-    parts = (c0.get("content") or {}).get("parts") or []
-    texts: List[str] = []
-    for pt in parts:
-        if not isinstance(pt, dict):
-            continue
-        if pt.get("thought") is True:
-            continue
-        t = pt.get("text")
-        if isinstance(t, str) and t.strip():
-            texts.append(t)
-    return "\n".join(texts).strip(), finish
+    return extract_gemini_text(payload)
 
 
 def _parse_json_strict(raw_t: str) -> Tuple[Any, bool]:
-    txt = str(raw_t or "").strip()
-    if not txt:
-        return None, False
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
-    try:
-        return json.loads(cleaned), True
-    except Exception:
-        pass
-    dec = json.JSONDecoder()
-    for m in re.finditer(r"[\[{]", cleaned):
-        try:
-            obj, _end = dec.raw_decode(cleaned[m.start():])
-            if isinstance(obj, (list, dict)):
-                return obj, True
-        except Exception:
-            continue
-    return None, False
+    return parse_json_lenient(raw_t, expect="any")
 
 
 def _extract_json_payload(raw_t: str) -> Any:
@@ -239,10 +216,7 @@ def _compose_flux_prompt(
 
 
 def _redact_err(msg: Any) -> str:
-    s = str(msg or "")
-    s = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", s)
-    s = re.sub(r"AIza[A-Za-z0-9_-]{20,}", "AIza***", s)
-    return s[:120]
+    return redact_key_error(msg, 120)
 
 
 def _vision_inspect_grid(
@@ -307,139 +281,69 @@ def _vision_inspect_grid(
         f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<pure positive English wax-crayon storybook scene prompt>"}}'
     )
 
-    base_models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
-    if model_fail_counts is not None:
-        if state_lock is not None:
-            with state_lock:
-                models = tuple(sorted(base_models, key=lambda m: (model_fail_counts.get(m, 0) >= 2, base_models.index(m))))
-        else:
-            models = tuple(sorted(base_models, key=lambda m: (model_fail_counts.get(m, 0) >= 2, base_models.index(m))))
-    else:
-        models = base_models
-    rot_keys = keys[batch_idx % len(keys):] + keys[:batch_idx % len(keys)] if keys else []
-    if not rot_keys:
+    if not keys:
         return [], {"ok": False, "model": "", "error": "no_keys"}
 
-    def _is_dead(mdl_name: str, key_val: str) -> bool:
-        if state_lock is not None:
-            with state_lock:
-                return (mdl_name, key_val) in dead_pairs
-        return (mdl_name, key_val) in dead_pairs
+    valid_set = set(shot_nums)
 
-    def _mark_dead(mdl_name: str, key_vals: List[str]) -> None:
-        if state_lock is not None:
-            with state_lock:
-                for kv in key_vals:
-                    dead_pairs.add((mdl_name, kv))
-        else:
-            for kv in key_vals:
-                dead_pairs.add((mdl_name, kv))
+    def _validate_qc_list(raw_t: str) -> Tuple[bool, Any, str]:
+        parsed, parse_ok = _parse_json_strict(raw_t)
+        if not parse_ok:
+            return False, None, "bad_json"
+        if isinstance(parsed, dict):
+            if "shot" in parsed:
+                parsed = [parsed]
+            else:
+                extracted = None
+                for dk in ("failed", "issues", "shots", "panels"):
+                    if isinstance(parsed.get(dk), list):
+                        extracted = parsed[dk]
+                        break
+                if extracted is None:
+                    return False, None, "unexpected_dict_keys"
+                parsed = extracted
+        if not isinstance(parsed, list):
+            return False, None, "non_list_json"
 
-    def _bump_model_fail(mdl_name: str) -> None:
-        if model_fail_counts is None:
-            return
-        if state_lock is not None:
-            with state_lock:
-                model_fail_counts[mdl_name] = model_fail_counts.get(mdl_name, 0) + 1
-        else:
-            model_fail_counts[mdl_name] = model_fail_counts.get(mdl_name, 0) + 1
-
-    last_err = "all_attempts_failed"
-    for mdl in models:
-        transient_fails = 0
-        for key in rot_keys:
-            if _is_dead(mdl, key):
+        cleaned: List[Dict[str, Any]] = []
+        for it in parsed:
+            if not isinstance(it, dict):
                 continue
-            if transient_fails >= 2:
-                last_err = f"{mdl}:transient_limit"
-                _bump_model_fail(mdl)
-                break
             try:
-                r = requests.post(
-                    f"{API_BASE_GEMINI}/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{
-                            "parts": [
-                                {"text": prompt},
-                                {"inlineData": {"mimeType": "image/jpeg", "data": b64_grid}},
-                            ]
-                        }],
-                        "generationConfig": {
-                            "temperature": 0.2,
-                            "maxOutputTokens": 4096,
-                            "responseMimeType": "application/json",
-                        },
-                    },
-                    timeout=22,
-                )
-                if r.status_code == 404:
-                    last_err = f"{mdl}:HTTP404"
-                    _mark_dead(mdl, keys)
-                    _bump_model_fail(mdl)
-                    break
-                if r.status_code in (429, 403):
-                    last_err = f"{mdl}:HTTP{r.status_code}"
-                    _mark_dead(mdl, [key])
-                    time.sleep(0.4)
-                    continue
-                if r.status_code in (500, 502, 503, 504):
-                    transient_fails += 1
-                    last_err = f"{mdl}:HTTP{r.status_code}"
-                    time.sleep(0.4)
-                    continue
-                if r.status_code != 200:
-                    last_err = f"{mdl}:HTTP{r.status_code}"
-                    continue
-
-                raw_t, finish = _extract_candidate_text(r.json())
-                if not raw_t:
-                    last_err = f"{mdl}:{finish or 'empty_text'}"
-                    continue
-                if finish == "MAX_TOKENS":
-                    last_err = f"{mdl}:MAX_TOKENS"
-                    continue
-                parsed, parse_ok = _parse_json_strict(raw_t)
-                if not parse_ok:
-                    last_err = f"{mdl}:bad_json"
-                    continue
-                if isinstance(parsed, dict):
-                    if "shot" in parsed:
-                        parsed = [parsed]
-                    else:
-                        extracted = None
-                        for dk in ("failed", "issues", "shots", "panels"):
-                            if isinstance(parsed.get(dk), list):
-                                extracted = parsed[dk]
-                                break
-                        if extracted is None:
-                            last_err = f"{mdl}:unexpected_dict_keys"
-                            continue
-                        parsed = extracted
-                if not isinstance(parsed, list):
-                    last_err = f"{mdl}:non_list_json"
-                    continue
-
-                valid_set = set(shot_nums)
-                cleaned: List[Dict[str, Any]] = []
-                for it in parsed:
-                    if not isinstance(it, dict):
-                        continue
-                    try:
-                        sn = int(re.sub(r"[^\d]", "", str(it.get("shot", ""))))
-                    except Exception:
-                        continue
-                    if sn in valid_set:
-                        cleaned.append({
-                            "shot": sn,
-                            "reason": str(it.get("reason") or "QC rejected")[:120],
-                            "fix_prompt": str(it.get("fix_prompt") or "").strip(),
-                        })
-                return cleaned, {"ok": True, "model": mdl, "error": ""}
-            except Exception as ex:
-                transient_fails += 1
-                last_err = f"{mdl}:{type(ex).__name__}:{_redact_err(ex)}"
+                sn = int(re.sub(r"[^\d]", "", str(it.get("shot", ""))))
+            except Exception:
                 continue
-    return [], {"ok": False, "model": "", "error": last_err}
+            if sn in valid_set:
+                cleaned.append({
+                    "shot": sn,
+                    "reason": str(it.get("reason") or "QC rejected")[:120],
+                    "fix_prompt": str(it.get("fix_prompt") or "").strip(),
+                })
+        return True, cleaned, ""
+
+    _, meta = generate_content_with_rotation(
+        parts=[
+            {"text": prompt},
+            {"inlineData": {"mimeType": "image/jpeg", "data": b64_grid}},
+        ],
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        keys=keys,
+        temperature=0.2,
+        max_output_tokens=4096,
+        response_mime_type="application/json",
+        timeout=22,
+        key_offset=batch_idx,
+        quota_sleep_sec=0.4,
+        transient_sleep_sec=0.4,
+        reject_max_tokens=True,
+        dead_pairs=dead_pairs,
+        state_lock=state_lock,
+        model_fail_counts=model_fail_counts,
+        validator=_validate_qc_list,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), list):
+        return meta["value"], {"ok": True, "model": str(meta.get("model") or ""), "error": ""}
+    return [], {"ok": False, "model": "", "error": str(meta.get("error") or "all_attempts_failed")}
 
 
 def qc_and_repair_shots_vision(

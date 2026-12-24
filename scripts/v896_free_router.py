@@ -7,21 +7,28 @@ import os
 import random
 import re
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import requests
 
-API_BASE_DEFAULT = "https://generativelanguage.googleapis.com/v1beta/models"
-BLOCKED_PAID_SUFFIXES = ("NOXA",)
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from gemini_client import (  # noqa: E402
+    API_BASE_GEMINI as API_BASE_DEFAULT,
+    BLOCKED_PAID_SUFFIXES,
+    extract_gemini_text,
+    get_free_gemini_keys as _gc_get_free_gemini_keys,
+    redact_key_error,
+)
 
 
 def get_free_gemini_keys() -> list:
-    raw = os.environ.get("GEMINI_API_KEYS", "") or os.environ.get("GEMINI_API_KEY", "")
-    keys = [k.strip() for k in re.split(r"[\s,;]+", raw) if k.strip()]
-    safe = [k for k in keys if not any(k.endswith(sfx) for sfx in BLOCKED_PAID_SUFFIXES)]
-    return list(dict.fromkeys(safe))
+    return _gc_get_free_gemini_keys(shuffle=False)
 
 
 def parallel_race_text(
@@ -106,12 +113,7 @@ def parallel_race_text(
             )
             dt_sec = time.monotonic() - t0
             if resp.status_code == 200:
-                parts = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                raw_txt = "\n".join(
-                    p.get("text", "")
-                    for p in parts
-                    if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                ).strip()
+                raw_txt, _ = extract_gemini_text(resp.json())
                 valid = bool(raw_txt)
                 if valid and expect_json:
                     fb, lb = raw_txt.find("{"), raw_txt.rfind("}")
@@ -136,7 +138,7 @@ def parallel_race_text(
             else:
                 err_note = f"HTTP {resp.status_code}"
         except Exception as ex:
-            err_note = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))[:60]
+            err_note = redact_key_error(ex, 60)
 
         with lock:
             errors[prio] = (mdl, k_idx, err_note)

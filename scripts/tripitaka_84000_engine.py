@@ -458,72 +458,71 @@ def _generate_tripitaka_script(
         "}\n"
     )
 
+    from gemini_client import generate_content_with_rotation
+
     env_pref = str(os.environ.get("GEMINI_SCRIPT_MODEL") or "").strip()
     default_chain = list(("gemini-4-helium", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-3.1-flash-lite"))
     models_to_try = ([env_pref] + [m for m in default_chain if m != env_pref]) if env_pref else default_chain
 
-    for mdl in models_to_try:
-        for k_i, key in enumerate(keys[:3], start=1):
-            try:
-                print(f"🧠 [TRIPITAKA V11.6] กำลังเขียนบทเต็มอิ่ม {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...", flush=True)
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.55, "responseMimeType": "application/json"},
-                    },
-                    timeout=45,
+    def _validate_sutta_script(raw_t: str) -> Tuple[bool, Any, str]:
+        data = pure_engine._parse_json_obj(raw_t)
+        if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= max(6, scenes_per_ep - 2):
+            return True, data, ""
+        return False, None, "insufficient_scenes"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=models_to_try,
+        keys=keys,
+        max_keys_per_model=3,
+        max_transient_per_model=3,
+        transient_sleep_sec=3.0,
+        temperature=0.55,
+        response_mime_type="application/json",
+        timeout=45,
+        validator=_validate_sutta_script,
+        on_attempt=lambda mdl, k_i, _tot: print(
+            f"🧠 [TRIPITAKA V11.6] กำลังเขียนบทเต็มอิ่ม {uid}{part_label_th} ({scenes_per_ep} ซีน × {shots_per_scene} ภาพ = {total_shots} ภาพ) ด้วย {mdl} (Free#{k_i})...",
+            flush=True,
+        ),
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), dict):
+        data = meta["value"]
+        mdl = str(meta.get("model") or "")
+        k_i = int(meta.get("key_index", 0)) + 1
+        bad_word_fixes = {
+            "พระองค์ทรงชี้ถึง": "พระองค์ตรัสถึง",
+            "ทรงชี้ถึง": "พระองค์ตรัสถึง",
+            "เหมาเอาว่า": "ยึดถือเอาว่า",
+            "รับรู้ถึง": "รับรู้",
+            "โดยความเป็นสิ่งนั้น": "ตามลักษณะที่ปรากฏอยู่ตรงหน้า",
+        }
+        for sc in data["scenes"]:
+            nar = str(sc.get("narration") or "")
+            for bw, gw in bad_word_fixes.items():
+                nar = nar.replace(bw, gw)
+            sc["narration"] = nar.strip()
+            cleaned_sh = []
+            for sh in (sc.get("shots") or []):
+                sh_c = re.sub(
+                    r"\b(?:no\s+)?(?:chinese|pagoda|lanterns?|books?|scrolls?|pages?|moons?|bearded|sage|text|watermark|backpack\w*|hiker\w*|traveler\w*|traveller\w*|wanderer\w*|jacket|hoodie|jeans|sneakers|modern|person|man|human)\b",
+                    "",
+                    str(sh or ""),
+                    flags=re.IGNORECASE,
                 )
-                if r.status_code == 404:
-                    print(f"  ⏭️ [{mdl}] HTTP 404 -> สลับไปโมเดลถัดไปทันที", flush=True)
-                    break
-                if r.status_code == 503:
-                    print(f"  ⏳ [{mdl} K#{k_i}] HTTP 503 (เซิร์ฟเวอร์ยุ่ง) -> พัก 3 วิแล้วสลับคีย์...", flush=True)
-                    time.sleep(3)
-                    continue
-                if r.status_code != 200:
-                    print(f"  ⚠️ [{mdl} K#{k_i}] HTTP {r.status_code}: {r.text[:90]}", flush=True)
-                    continue
-                import shared_media_core as _smc
-                txt, _ = _smc.extract_gemini_text(r.json())
-                data = pure_engine._parse_json_obj(txt)
-                if isinstance(data.get("scenes"), list) and len(data["scenes"]) >= max(6, scenes_per_ep - 2):
-                    bad_word_fixes = {
-                        "พระองค์ทรงชี้ถึง": "พระองค์ตรัสถึง",
-                        "ทรงชี้ถึง": "พระองค์ตรัสถึง",
-                        "เหมาเอาว่า": "ยึดถือเอาว่า",
-                        "รับรู้ถึง": "รับรู้",
-                        "โดยความเป็นสิ่งนั้น": "ตามลักษณะที่ปรากฏอยู่ตรงหน้า",
-                    }
-                    for sc in data["scenes"]:
-                        nar = str(sc.get("narration") or "")
-                        for bw, gw in bad_word_fixes.items():
-                            nar = nar.replace(bw, gw)
-                        sc["narration"] = nar.strip()
-                        cleaned_sh = []
-                        for sh in (sc.get("shots") or []):
-                            sh_c = re.sub(
-                                r"\b(?:no\s+)?(?:chinese|pagoda|lanterns?|books?|scrolls?|pages?|moons?|bearded|sage|text|watermark|backpack\w*|hiker\w*|traveler\w*|traveller\w*|wanderer\w*|jacket|hoodie|jeans|sneakers|modern|person|man|human)\b",
-                                "",
-                                str(sh or ""),
-                                flags=re.IGNORECASE,
-                            )
-                            sh_c = re.sub(r"\s{2,}", " ", sh_c).strip(" ,.")
-                            if len(sh_c) < 18:
-                                sh_c = "ancient Indian forest grove with sacred Bodhi tree and glowing clay oil lamp at dusk, misty valley"
-                            cleaned_sh.append(sh_c)
-                        sc["shots"] = cleaned_sh
-                    print(f"🚀 [TRIPITAKA LLM WIN!] เขียนบทสำเร็จด้วยโมเดล: {mdl} (Free#{k_i}) | {len(data['scenes'])} ซีน", flush=True)
-                    data["scenes"] = _ensure_rich_shots_per_scene(data["scenes"], target_shots=shots_per_scene)
-                    data["episode_id"] = ep_code
-                    data["story_mode"] = "TRIPITAKA_SERIES"
-                    data["llm_model"] = mdl
-                    data["sutta_ref"] = f"{uid} {sutta['thai_title']}{part_label_th} | {sutta['url']}"
-                    data["voice_preset"] = str(os.environ.get("DHARMA_VOICE_NAME") or "Charon").strip()
-                    return data
-            except Exception as ex:
-                print(f"  ⚠️ [{mdl} K#{k_i}] {str(ex)[:80]}", flush=True)
-                continue
+                sh_c = re.sub(r"\s{2,}", " ", sh_c).strip(" ,.")
+                if len(sh_c) < 18:
+                    sh_c = "ancient Indian forest grove with sacred Bodhi tree and glowing clay oil lamp at dusk, misty valley"
+                cleaned_sh.append(sh_c)
+            sc["shots"] = cleaned_sh
+        print(f"🚀 [TRIPITAKA LLM WIN!] เขียนบทสำเร็จด้วยโมเดล: {mdl} (Free#{k_i}) | {len(data['scenes'])} ซีน", flush=True)
+        data["scenes"] = _ensure_rich_shots_per_scene(data["scenes"], target_shots=shots_per_scene)
+        data["episode_id"] = ep_code
+        data["story_mode"] = "TRIPITAKA_SERIES"
+        data["llm_model"] = mdl
+        data["sutta_ref"] = f"{uid} {sutta['thai_title']}{part_label_th} | {sutta['url']}"
+        data["voice_preset"] = str(os.environ.get("DHARMA_VOICE_NAME") or "Charon").strip()
+        return data
     raise RuntimeError(f"ไม่สามารถเรียบเรียงบทจากพระสูตร {uid} ได้ทุกโมเดล (ลองเช็ก GEMINI_API_KEYS)")
 
 def main() -> None:

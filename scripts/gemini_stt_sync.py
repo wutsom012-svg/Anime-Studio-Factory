@@ -1,37 +1,33 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
 import base64
-import json
 import os
 import re
+import sys
 from pathlib import Path
-import requests
+from typing import Any, List, Optional, Tuple
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from gemini_client import (  # noqa: E402
+    generate_content_with_rotation,
+    get_free_gemini_keys,
+    parse_json_lenient,
+    redact_key_error,
+)
 
 _STT_KEY_CURSOR = 0
 
 
 def _collect_free_keys_only() -> list[str]:
-    def _split(raw: str) -> list[str]:
-        out = []
-        for tok in re.split(r"[\s,;]+", str(raw or "")):
-            tok = tok.strip().strip('"').strip("'")
-            if len(tok) > 15 and tok not in out:
-                out.append(tok)
-        return out
-
-    paid = _split(",".join([
-        os.environ.get("DHARMA_LLM_KEY", ""),
-        os.environ.get("DHARMA_LLM_API_KEY", ""),
-        os.environ.get("GEMINI_PAID_KEY", ""),
-    ]))
-    raw_free = ",".join([
-        os.environ.get("GEMINI_API_KEYS", ""),
-        os.environ.get("GEMINI_FREE_KEYS", ""),
-        os.environ.get("GEMINI_API_KEY", ""),
-    ])
-    return [k for k in _split(raw_free) if k not in paid]
+    return [k for k in get_free_gemini_keys(shuffle=False, exclude_paid_env=True) if len(k) > 15]
 
 
-def align_subtitles_with_gemini_stt(audio_path: Path, raw_text: str, total_dur: float) -> list[tuple[float, float, str]] | None:
+def align_subtitles_with_gemini_stt(audio_path: Path, raw_text: str, total_dur: float) -> Optional[List[Tuple[float, float, str]]]:
     global _STT_KEY_CURSOR
     if str(os.getenv("DISABLE_GEMINI_STT", "")).lower() in ("1", "true"):
         return None
@@ -60,58 +56,52 @@ def align_subtitles_with_gemini_stt(audio_path: Path, raw_text: str, total_dur: 
         f"All timestamps must be monotonic within 0.0 to {total_dur:.2f}."
     )
 
-    gen_host = ".".join(["generativelanguage", "googleapis", "com"])
-    api_base = "https" + "://" + gen_host + "/v1beta/models"
+    def _validate_stt(raw_t: str) -> Tuple[bool, Any, str]:
+        items, ok = parse_json_lenient(raw_t, expect="any")
+        if not ok:
+            return False, None, "bad_json"
+        if isinstance(items, dict):
+            items = items.get("segments") or items.get("subtitles") or items.get("phrases") or []
+        if not isinstance(items, list) or not items:
+            return False, None, "empty_items"
+        out: List[Tuple[float, float, str]] = []
+        prev_e = 0.0
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            t_str = str(it.get("text") or "").strip()
+            if not t_str:
+                continue
+            s_val = max(prev_e, min(total_dur - 0.15, float(it.get("s", prev_e))))
+            e_val = max(s_val + 0.18, min(total_dur, float(it.get("e", s_val + 1.0))))
+            out.append((round(s_val, 3), round(e_val, 3), t_str))
+            prev_e = e_val
+        if not out:
+            return False, None, "no_valid_phrases"
+        out[-1] = (out[-1][0], round(max(out[-1][1], total_dur - 0.05), 3), out[-1][2])
+        return True, out, ""
 
-    for mdl in ("gemini-2.5-flash", "gemini-flash-latest"):
-        for step in range(min(3, len(keys))):
-            idx = (_STT_KEY_CURSOR + step) % len(keys)
-            key = keys[idx]
-            try:
-                r = requests.post(
-                    f"{api_base}/{mdl}:generateContent?key={key}",
-                    json={
-                        "contents": [{
-                            "parts": [
-                                {"inline_data": {"mime_type": mime, "data": audio_b64}},
-                                {"text": prompt},
-                            ]
-                        }],
-                        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-                    },
-                    timeout=30,
-                )
-                if r.status_code == 200:
-                    _pts = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                    txt = "\n".join(
-                        p.get("text", "") for p in _pts if isinstance(p, dict) and p.get("thought") is not True and p.get("text")
-                    ).strip()
-                    txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
-                    txt = re.sub(r"\s*```$", "", txt).strip()
-                    items = json.loads(txt)
-                    if isinstance(items, dict):
-                        items = items.get("segments") or items.get("subtitles") or items.get("phrases") or []
-                    if isinstance(items, list) and len(items) >= 1:
-                        out = []
-                        prev_e = 0.0
-                        for it in items:
-                            if not isinstance(it, dict):
-                                continue
-                            t_str = str(it.get("text") or "").strip()
-                            if not t_str:
-                                continue
-                            s_val = max(prev_e, min(total_dur - 0.15, float(it.get("s", prev_e))))
-                            e_val = max(s_val + 0.18, min(total_dur, float(it.get("e", s_val + 1.0))))
-                            out.append((round(s_val, 3), round(e_val, 3), t_str))
-                            prev_e = e_val
-                        if out:
-                            out[-1] = (out[-1][0], round(max(out[-1][1], total_dur - 0.05), 3), out[-1][2])
-                            _STT_KEY_CURSOR = (idx + 1) % len(keys)
-                            print(f"🎧 [Gemini STT Free] จับเวลาซับตรงปากสำเร็จ ({len(out)} วลี ด้วย {mdl} Free#{idx+1})", flush=True)
-                            return out
-                elif r.status_code == 429:
-                    continue
-            except Exception as e:
-                safe_e = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(e))
-                print(f"⚠️ [Gemini STT] fallback RMS: {safe_e[:80]}", flush=True)
+    _, meta = generate_content_with_rotation(
+        parts=[
+            {"inline_data": {"mime_type": mime, "data": audio_b64}},
+            {"text": prompt},
+        ],
+        models=("gemini-2.5-flash", "gemini-flash-latest"),
+        keys=keys,
+        key_offset=_STT_KEY_CURSOR,
+        max_keys_per_model=min(3, len(keys)),
+        temperature=0.1,
+        response_mime_type="application/json",
+        timeout=30,
+        validator=_validate_stt,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), list):
+        out = meta["value"]
+        idx = int(meta.get("key_index", 0))
+        _STT_KEY_CURSOR = (idx + 1) % len(keys)
+        print(f"🎧 [Gemini STT Free] จับเวลาซับตรงปากสำเร็จ ({len(out)} วลี ด้วย {meta['model']} Free#{idx + 1})", flush=True)
+        return out
+
+    if meta.get("error"):
+        print(f"⚠️ [Gemini STT] fallback RMS: {redact_key_error(meta.get('error'), 80)}", flush=True)
     return None
