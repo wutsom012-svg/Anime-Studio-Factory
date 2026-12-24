@@ -1083,24 +1083,32 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 "SON": ("Orus", "th-TH-NiwatNeural", "Polite, earnest young Thai man asking his mother a heartfelt question"),
                 "MALE": (_qc_vn if not _qc_is_book else "Charon", "th-TH-AcharaNeural" if (not _qc_is_book and _qc_is_fem) else "th-TH-NiwatNeural", "Warm, calm, grounded Thai narrator speaking steadily"),
             }
+            _qc_is_dual_qa = _is_dual_qa_mode(cfg)
             def _qc_resynth_one(seg_i: int):
                 spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
                 gv_i, ev_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
-                tts_txt_q = pure_engine._normalize_dharma_tts_text(txt_i)
+                tts_txt_q = _normalize_dual_qa_tts_text(txt_i, pure_engine) if _qc_is_dual_qa else pure_engine._normalize_dharma_tts_text(txt_i)
                 out_w = seg_wavs[seg_i]
                 sp_v = float(cfg.get("voice_speed") or 0.95)
-                pad_q = 1.25 if seg_i == len(segments) - 1 else (0.75 if (seg_i + 1 < len(_qc_pairs) and _qc_pairs[seg_i + 1][0] != spk_i) else 0.45)
+                pad_q = (
+                    _dual_qa_pad_tail(_qc_pairs, seg_i)
+                    if _qc_is_dual_qa else
+                    (1.25 if seg_i == len(segments) - 1 else (0.75 if (seg_i + 1 < len(_qc_pairs) and _qc_pairs[seg_i + 1][0] != spk_i) else 0.45))
+                )
                 raw_w = out_w.with_name(f"_qc_raw_{seg_i + 1:03d}.wav")
                 ok_q = False
                 if _qc_keys and (time.time() >= _TTS_PAUSE_UNTIL):
                     rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)]
                     if pure_engine._try_gemini_tts_chunk(tts_txt_q, gv_i, rot_k, raw_w, hint_i) and raw_w.exists() and raw_w.stat().st_size > 2000:
-                        af_q = (
-                            "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                            "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                            f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                        )
-                        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                        if _qc_is_dual_qa:
+                            _postprocess_dual_qa_audio(raw_w, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=True)
+                        else:
+                            af_q = (
+                                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
+                                f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+                            )
+                            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
                         raw_w.unlink(missing_ok=True)
                         ok_q = True
                 if not ok_q:
@@ -1111,8 +1119,11 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                         [sys.executable, "-m", "edge_tts", "--voice", ev_i, f"--rate={pct_q:+d}%", "--text", tts_txt_q, "--write-media", str(edge_mp3_q)],
                         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
                     )
-                    af_qe = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-                    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3_q), "-af", af_qe, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                    if _qc_is_dual_qa:
+                        _postprocess_dual_qa_audio(edge_mp3_q, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=False)
+                    else:
+                        af_qe = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+                        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3_q), "-af", af_qe, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
                     edge_mp3_q.unlink(missing_ok=True)
                 return out_w, pure_engine._probe_duration(out_w)
 
@@ -1244,9 +1255,223 @@ COZY_BOOK_VISUAL_PROMPTS = [
 ]
 
 
+_QA_HEADING_PREFIXES = ("บทที่ ", "เรื่องใกล้ตัว", "ธรรมะที่อยู่ในเรื่องนี้", "ชวนลูก", "ก่อนจบบท", "คำที่แม่ฝากไว้")
+
+
+def _is_dual_qa_mode(cfg: Dict[str, Any]) -> bool:
+    return (
+        str(cfg.get("source_mode") or "").upper() == "BOOK_FILE"
+        and str(cfg.get("voice_mode") or "").upper().startswith("DUAL")
+    )
+
+
+def _is_qa_heading(text: str) -> bool:
+    first_ln = str(text or "").strip().splitlines()[0].strip() if str(text or "").strip() else ""
+    return bool(first_ln) and any(first_ln.startswith(h) for h in _QA_HEADING_PREFIXES) and len(first_ln) <= 90
+
+
+def _normalize_dual_qa_tts_text(raw_seg: str, pure_engine: Any) -> str:
+    """Preserve paragraph breaks as double newlines for natural breathing pauses in DUAL_MOM_SON TTS."""
+    lines = [ln.strip() for ln in str(raw_seg or "").splitlines() if ln.strip()]
+    if len(lines) <= 1:
+        return pure_engine._normalize_dharma_tts_text(raw_seg)
+    norm_lines = [pure_engine._normalize_dharma_tts_text(ln) for ln in lines]
+    norm_lines = [ln for ln in norm_lines if ln]
+    return "\n\n".join(norm_lines)
+
+
+def _dual_qa_pad_tail(pairs: List[Tuple[str, str]], idx_0: int) -> float:
+    """Natural conversational pause timing specifically for DUAL_MOM_SON (ลูกถาม-แม่ตอบ)."""
+    if idx_0 >= len(pairs) - 1:
+        return 1.50
+    cur_spk, _cur_txt = pairs[idx_0]
+    nxt_spk, nxt_txt = pairs[idx_0 + 1]
+    if cur_spk != nxt_spk:
+        # Mom takes a warm, unhurried beat after Son's question before answering
+        return 1.00 if (cur_spk == "SON" and nxt_spk == "MOM") else 0.90
+    if _is_qa_heading(nxt_txt):
+        return 0.95
+    return 0.60
+
+
+def _finish_dual_qa_wav_pcm(
+    wav_path: Path,
+    pad_tail: float,
+    lead_sil: float = 0.045,
+    trim_thresh_db: float = -54.0,
+    keep_head_ms: float = 80.0,
+    keep_tail_ms: float = 260.0,
+    fade_in_ms: float = 35.0,
+    max_fade_out_ms: float = 90.0,
+) -> None:
+    """Zero-pop, tail-safe PCM post-processing for DUAL_MOM_SON segments.
+    - Removes DC bias so splice boundaries never pop.
+    - Trims only dead silence below -54 dB while preserving 80ms intake & 260ms natural Thai decay tail.
+    - Applies raised-cosine (Hann) fade-in and tail-only fade-out to exact 0.0000 before appending digital silence.
+    """
+    import array as _arr
+    import math as _math
+    import wave as _wave
+
+    with _wave.open(str(wav_path), "rb") as wf:
+        ch = wf.getnchannels() or 1
+        sw = wf.getsampwidth()
+        sr = wf.getframerate() or 44100
+        raw = wf.readframes(wf.getnframes())
+
+    if sw != 2 or not raw:
+        return
+
+    use_np = hasattr(np, "frombuffer") and hasattr(np, "cos") and hasattr(np, "linspace")
+    win = max(1, int(round(sr * 0.010)))  # 10ms RMS frames
+    thresh = 10.0 ** (trim_thresh_db / 20.0)
+    keep_head = int(round(sr * (keep_head_ms / 1000.0)))
+    keep_tail = int(round(sr * (keep_tail_ms / 1000.0)))
+    lead_n = max(0, int(round(sr * max(0.0, lead_sil))))
+    tail_n = max(0, int(round(sr * max(0.0, pad_tail))))
+
+    if use_np:
+        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        if ch > 1:
+            n_fr = len(arr) // ch
+            arr = arr[: n_fr * ch].reshape(n_fr, ch).mean(axis=1)
+        n = len(arr)
+        if n < 16:
+            return
+
+        # 1) Remove any residual DC offset
+        arr = arr - float(np.mean(arr))
+
+        # 2) Ultra-gentle RMS dead-air trim (-54 dB) keeping full onset & Thai final-particle decay
+        n_win = n // win
+        pre_avail = 0
+        post_avail = 0
+        if n_win >= 2:
+            blk = arr[: n_win * win].reshape(n_win, win)
+            rms = np.sqrt(np.mean(blk * blk, axis=1) + 1e-12)
+            active = np.nonzero(rms >= thresh)[0]
+            if len(active) > 0:
+                first_active = int(active[0]) * win
+                last_active = min(n, (int(active[-1]) + 1) * win)
+                s0 = max(0, first_active - keep_head)
+                s1 = min(n, last_active + keep_tail)
+                if s1 - s0 >= int(sr * 0.15):
+                    pre_avail = first_active - s0
+                    post_avail = s1 - last_active
+                    arr = arr[s0:s1].copy()
+                else:
+                    pre_avail = first_active
+                    post_avail = n - last_active
+
+        m = len(arr)
+        # 3) Raised-cosine (Hann half-window) fade-in & tail-only fade-out -> exact 0.0 at both edges
+        fi_n = min(m // 4, max(int(sr * 0.020), min(int(sr * (fade_in_ms / 1000.0)), max(int(sr * 0.025), pre_avail))))
+        if fi_n > 1:
+            t_in = np.linspace(0.0, _math.pi, fi_n, endpoint=False, dtype=np.float32)
+            arr[:fi_n] *= 0.5 * (1.0 - np.cos(t_in))
+
+        fo_target = min(int(sr * (max_fade_out_ms / 1000.0)), max(int(sr * 0.020), post_avail))
+        fo_n = min(m // 4, max(int(sr * 0.020), fo_target))
+        if fo_n > 1:
+            t_out = np.linspace(_math.pi / float(fo_n), _math.pi, fo_n, dtype=np.float32)
+            arr[m - fo_n :] *= 0.5 * (1.0 + np.cos(t_out))
+
+        # 4) Prepend/append exact digital-zero silence after loudnorm & fades
+        pcm_body = np.clip(np.rint(arr * 32767.0), -32767, 32767).astype(np.int16)
+        out_pcm = np.concatenate([
+            np.zeros(lead_n, dtype=np.int16),
+            pcm_body,
+            np.zeros(tail_n, dtype=np.int16),
+        ])
+        out_bytes = out_pcm.tobytes()
+    else:
+        pcm = _arr.array("h")
+        pcm.frombytes(raw)
+        if ch > 1:
+            mono = [sum(pcm[i + c] for c in range(ch)) / float(ch * 32768.0) for i in range(0, len(pcm) - ch + 1, ch)]
+        else:
+            mono = [v / 32768.0 for v in pcm]
+        n = len(mono)
+        if n < 16:
+            return
+
+        mean_dc = sum(mono) / float(n)
+        if abs(mean_dc) > 1e-6:
+            mono = [v - mean_dc for v in mono]
+
+        first_active = 0
+        last_active = n
+        found = False
+        for st in range(0, n, win):
+            en = min(n, st + win)
+            rms_v = _math.sqrt(sum(v * v for v in mono[st:en]) / float(max(1, en - st)))
+            if rms_v >= thresh:
+                if not found:
+                    first_active = st
+                    found = True
+                last_active = en
+
+        pre_avail = 0
+        post_avail = 0
+        if found:
+            s0 = max(0, first_active - keep_head)
+            s1 = min(n, last_active + keep_tail)
+            if s1 - s0 >= int(sr * 0.15):
+                pre_avail = first_active - s0
+                post_avail = s1 - last_active
+                mono = mono[s0:s1]
+            else:
+                pre_avail = first_active
+                post_avail = n - last_active
+
+        m = len(mono)
+        fi_n = min(m // 4, max(int(sr * 0.020), min(int(sr * (fade_in_ms / 1000.0)), max(int(sr * 0.025), pre_avail))))
+        for i in range(fi_n):
+            g = 0.5 * (1.0 - _math.cos(_math.pi * i / float(max(1, fi_n))))
+            mono[i] *= g
+
+        fo_target = min(int(sr * (max_fade_out_ms / 1000.0)), max(int(sr * 0.020), post_avail))
+        fo_n = min(m // 4, max(int(sr * 0.020), fo_target))
+        for i in range(fo_n):
+            idx_t = m - fo_n + i
+            g = 0.5 * (1.0 + _math.cos(_math.pi * (i + 1) / float(max(1, fo_n))))
+            mono[idx_t] *= g
+
+        out_arr = _arr.array("h", [0] * lead_n)
+        out_arr.extend(max(-32767, min(32767, int(round(v * 32767.0)))) for v in mono)
+        out_arr.extend([0] * tail_n)
+        out_bytes = out_arr.tobytes()
+
+    with _wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(out_bytes)
+
+
+def _postprocess_dual_qa_audio(src_audio: Path, out_wav: Path, speed: float, pad_tail: float, is_gemini: bool) -> None:
+    """Process a single DUAL_MOM_SON TTS clip without aggressive silenceremove and with zero-pop boundaries."""
+    filters = ["highpass=f=85"]
+    if is_gemini:
+        # 15ms raw-tail micro-declick + 140ms cushion before atempo ensures WSOLA never clicks or clips the final Thai syllable
+        filters.append("areverse,afade=t=in:st=0:d=0.015:curve=hsin,areverse")
+        if abs(speed - 1.0) > 0.005:
+            filters.append("apad=pad_dur=0.14")
+            filters.append(f"atempo={speed:.2f}")
+    filters.append("loudnorm=I=-15:TP=-1.5:LRA=11")
+    af = ",".join(filters)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(src_audio), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)],
+        check=True,
+    )
+    _finish_dual_qa_wav_pcm(out_wav, pad_tail=pad_tail)
+
+
 def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_chars: int = 320) -> List[Tuple[str, str]]:
-    # V13.1: ไม่เอาคำนำหน้าทุกแบบ (ลูกถาม:/แม่ตอบ:/แม่ถาม:/ลูกตอบ:) + สลับเสียงแม่-ลูกอัตโนมัติแม้ต้นฉบับไม่มีคำนำหน้า
+    # V13.1 + V13.8: ไม่เอาคำนำหน้าทุกแบบ (ลูกถาม:/แม่ตอบ:/แม่ถาม:/ลูกตอบ:) + สลับเสียงแม่-ลูกอัตโนมัติ
+    # ในโหมด DUAL_MOM_SON: ไม่แปะหัวข้อไว้ท้ายย่อหน้าก่อนหน้า และคงจังหวะขึ้นย่อหน้า (\n) ไว้ให้ TTS หายใจเป็นธรรมชาติ
     vm = str(voice_mode or "DUAL_MOM_SON").upper()
+    is_dual = vm.startswith("DUAL")
     paras = [p.strip() for p in re.split(r"\n+", _clean_text(text)) if p.strip()]
     cur_spk = "MALE" if vm.startswith("SINGLE_MALE") else "MOM"
     tagged: List[Tuple[str, str]] = []
@@ -1255,33 +1480,40 @@ def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_cha
     mom_prefix = re.compile(r"^(?:แม่ตอบ|แม่ถาม|คุณแม่ตอบ|แม่|ผู้ตอบ)\s*[:：]\s*")
     son_greet = re.compile(r"^(?:แม่จ๋า|คุณแม่จ๋า|แม่ครับ|แม่คะ|คุณแม่ครับ|คุณแม่คะ)")
     mom_greet = re.compile(r"^(?:ลูกจ๋า|ลูกแม่|ลูกครับ|ลูกคะ)")
-    mom_heads = ("บทที่ ", "เรื่องใกล้ตัว", "ธรรมะที่อยู่ในเรื่องนี้", "ชวนลูก", "ก่อนจบบท", "คำที่แม่ฝากไว้")
 
     for p in paras:
         if hdr_skip.match(p):
             continue
         if son_prefix.match(p):
-            if vm.startswith("DUAL"):
+            if is_dual:
                 cur_spk = "SON"
             p = son_prefix.sub("", p).strip()
         elif mom_prefix.match(p):
-            if vm.startswith("DUAL"):
+            if is_dual:
                 cur_spk = "MOM"
             p = mom_prefix.sub("", p).strip()
-        elif vm.startswith("DUAL"):
+        elif is_dual:
             if son_greet.match(p):
                 cur_spk = "SON"
-            elif mom_greet.match(p) or any(p.startswith(h) for h in mom_heads):
+            elif mom_greet.match(p) or any(p.startswith(h) for h in _QA_HEADING_PREFIXES):
                 cur_spk = "MOM"
         if p:
             tagged.append((cur_spk, p))
 
     out: List[Tuple[str, str]] = []
+    joiner = "\n" if is_dual else " "
     for spk, p in tagged:
         pieces = split_text_for_tts(p, max_chars=max_chars)
         for pc in pieces:
-            if out and out[-1][0] == spk and len(out[-1][1]) + 1 + len(pc) <= max_chars:
-                out[-1] = (spk, out[-1][1] + " " + pc)
+            # In DUAL mode, never glue a new section heading onto the tail of the previous paragraph
+            starts_new_section = is_dual and _is_qa_heading(pc)
+            if (
+                out
+                and out[-1][0] == spk
+                and not starts_new_section
+                and len(out[-1][1]) + len(joiner) + len(pc) <= max_chars
+            ):
+                out[-1] = (spk, out[-1][1] + joiner + pc)
             else:
                 out.append((spk, pc))
     return out
@@ -1315,6 +1547,7 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
     if cfg.get("source_mode") != "BOOK_FILE":
         return _v124_orig_synth(segments, audio_dir, cfg, pure_engine)
 
+    is_dual_qa = _is_dual_qa_mode(cfg)
     # ใช้รายชื่อคู่ (speaker, text) ที่เก็บไว้ใน cfg["_qa_pairs"] ถ้ามี
     pairs: List[Tuple[str, str]] = cfg.get("_qa_pairs") or [("MOM" if not vm.startswith("SINGLE_MALE") else "MALE", s) for s in segments]
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1336,10 +1569,14 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
 
     for idx, (spk, raw_seg) in enumerate(pairs, start=1):
         g_voice, e_voice, hint = voice_map.get(spk, voice_map["MOM"])
-        tts_txt = pure_engine._normalize_dharma_tts_text(raw_seg)
+        tts_txt = _normalize_dual_qa_tts_text(raw_seg, pure_engine) if is_dual_qa else pure_engine._normalize_dharma_tts_text(raw_seg)
         out_wav = audio_dir / f"s{idx:03d}.wav"
         raw_wav = audio_dir / f"_raw_{idx:03d}.wav"
-        pad_tail = 1.25 if idx == len(pairs) else (0.75 if (idx < len(pairs) and pairs[idx][0] != spk) else 0.45)
+        pad_tail = (
+            _dual_qa_pad_tail(pairs, idx - 1)
+            if is_dual_qa else
+            (1.25 if idx == len(pairs) else (0.75 if (idx < len(pairs) and pairs[idx][0] != spk) else 0.45))
+        )
 
         use_gem = (tts_mode != "EDGE_FAST") and bool(keys) and (time.time() >= _TTS_PAUSE_UNTIL)
         ok_gem = False
@@ -1357,20 +1594,26 @@ def _synthesize_audiobook_segments(segments: List[str], audio_dir: Path, cfg: Di
 
         if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
             gem_hits += 1
-            af = (
-                "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
-                "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
-                f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
-                f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            )
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+            if is_dual_qa:
+                _postprocess_dual_qa_audio(raw_wav, out_wav, speed=speed, pad_tail=pad_tail, is_gemini=True)
+            else:
+                af = (
+                    "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-46dB:start_silence=0.04,"
+                    "areverse,silenceremove=start_periods=1:start_duration=0.04:start_threshold=-46dB:start_silence=0.14,areverse,"
+                    f"atempo={speed:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,"
+                    f"apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+                )
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
             raw_wav.unlink(missing_ok=True)
         else:
             edge_hits += 1
             edge_mp3 = audio_dir / f"_edge_{idx:03d}.mp3"
             subprocess.run([sys.executable, "-m", "edge_tts", "--voice", e_voice, f"--rate={edge_rate}", "--text", tts_txt, "--write-media", str(edge_mp3)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
-            af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+            if is_dual_qa:
+                _postprocess_dual_qa_audio(edge_mp3, out_wav, speed=speed, pad_tail=pad_tail, is_gemini=False)
+            else:
+                af_e = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_tail:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+                subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3), "-af", af_e, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)], check=True)
             edge_mp3.unlink(missing_ok=True)
 
         dur = pure_engine._probe_duration(out_wav)
