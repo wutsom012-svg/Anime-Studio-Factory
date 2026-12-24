@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import io
 import json
 import re
+import threading
 import time
 import wave
 from pathlib import Path
@@ -253,6 +254,8 @@ def _vision_inspect_grid(
     dead_pairs: set,
     batch_idx: int,
     rnd: int = 1,
+    state_lock: Optional[threading.Lock] = None,
+    model_fail_counts: Optional[Dict[str, int]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     b64_grid = _make_contact_sheet_b64(tile_items, is_landscape=is_landscape)
     shot_nums = [sn for sn, _ in tile_items]
@@ -304,19 +307,52 @@ def _vision_inspect_grid(
         f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<pure positive English wax-crayon storybook scene prompt>"}}'
     )
 
-    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    base_models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    if model_fail_counts is not None:
+        if state_lock is not None:
+            with state_lock:
+                models = tuple(sorted(base_models, key=lambda m: (model_fail_counts.get(m, 0) >= 2, base_models.index(m))))
+        else:
+            models = tuple(sorted(base_models, key=lambda m: (model_fail_counts.get(m, 0) >= 2, base_models.index(m))))
+    else:
+        models = base_models
     rot_keys = keys[batch_idx % len(keys):] + keys[:batch_idx % len(keys)] if keys else []
     if not rot_keys:
         return [], {"ok": False, "model": "", "error": "no_keys"}
+
+    def _is_dead(mdl_name: str, key_val: str) -> bool:
+        if state_lock is not None:
+            with state_lock:
+                return (mdl_name, key_val) in dead_pairs
+        return (mdl_name, key_val) in dead_pairs
+
+    def _mark_dead(mdl_name: str, key_vals: List[str]) -> None:
+        if state_lock is not None:
+            with state_lock:
+                for kv in key_vals:
+                    dead_pairs.add((mdl_name, kv))
+        else:
+            for kv in key_vals:
+                dead_pairs.add((mdl_name, kv))
+
+    def _bump_model_fail(mdl_name: str) -> None:
+        if model_fail_counts is None:
+            return
+        if state_lock is not None:
+            with state_lock:
+                model_fail_counts[mdl_name] = model_fail_counts.get(mdl_name, 0) + 1
+        else:
+            model_fail_counts[mdl_name] = model_fail_counts.get(mdl_name, 0) + 1
 
     last_err = "all_attempts_failed"
     for mdl in models:
         transient_fails = 0
         for key in rot_keys:
-            if (mdl, key) in dead_pairs:
+            if _is_dead(mdl, key):
                 continue
             if transient_fails >= 2:
                 last_err = f"{mdl}:transient_limit"
+                _bump_model_fail(mdl)
                 break
             try:
                 r = requests.post(
@@ -334,22 +370,22 @@ def _vision_inspect_grid(
                             "responseMimeType": "application/json",
                         },
                     },
-                    timeout=45,
+                    timeout=22,
                 )
                 if r.status_code == 404:
                     last_err = f"{mdl}:HTTP404"
-                    for k_all in keys:
-                        dead_pairs.add((mdl, k_all))
+                    _mark_dead(mdl, keys)
+                    _bump_model_fail(mdl)
                     break
                 if r.status_code in (429, 403):
                     last_err = f"{mdl}:HTTP{r.status_code}"
-                    dead_pairs.add((mdl, key))
-                    time.sleep(0.6)
+                    _mark_dead(mdl, [key])
+                    time.sleep(0.4)
                     continue
                 if r.status_code in (500, 502, 503, 504):
                     transient_fails += 1
                     last_err = f"{mdl}:HTTP{r.status_code}"
-                    time.sleep(0.6)
+                    time.sleep(0.4)
                     continue
                 if r.status_code != 200:
                     last_err = f"{mdl}:HTTP{r.status_code}"
@@ -438,6 +474,10 @@ def qc_and_repair_shots_vision(
 
     excerpts_by_shot = {i + 1: (buckets[i] if i < len(buckets) else "") for i in range(len(shot_jpgs))}
     dead_pairs: set = set()
+    state_lock = threading.Lock()
+    model_fail_counts: Dict[str, int] = {}
+    qc_t0 = time.monotonic()
+    max_qc_seconds = 480.0
     to_check = list(range(1, len(shot_jpgs) + 1))
     repaired_history: List[Dict[str, Any]] = []
     api_errors: List[str] = []
@@ -459,18 +499,22 @@ def qc_and_repair_shots_vision(
     for rnd in range(1, max_rounds + 1):
         if not to_check:
             break
+        if rnd > 1 and (time.monotonic() - qc_t0) >= max_qc_seconds:
+            print(f"⏱️ [Vision QC] ใช้เวลาครบงบ {int(max_qc_seconds)}s -> หยุดรอบ {rnd}/{max_rounds} เพื่อกันคิวเรนเดอร์ FFmpeg หมดเวลา", flush=True)
+            break
         grid_size = 4
         batches = [to_check[gi:gi + grid_size] for gi in range(0, len(to_check), grid_size)]
-        print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต ({len(batches)} กริด)...", flush=True)
+        qc_workers = min(3, len(batches), max(1, len(keys)))
+        print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต ({len(batches)} กริด, workers={qc_workers})...", flush=True)
         failed_by_shot: Dict[int, Dict[str, Any]] = {}
         rnd_ok = 0
         rnd_fail = 0
 
-        for b_i, batch_nums in enumerate(batches, start=1):
+        def _run_grid(b_i: int, batch_nums: List[int]) -> Tuple[int, List[int], List[Dict[str, Any]], Dict[str, Any]]:
             tiles = [(sn, shot_jpgs[sn - 1]) for sn in batch_nums if shot_jpgs[sn - 1].exists()]
             if not tiles:
-                continue
-            issues, meta = _vision_inspect_grid(
+                return b_i, batch_nums, [], {"ok": True, "model": "", "error": "", "skipped": True}
+            issues_r, meta_r = _vision_inspect_grid(
                 tiles,
                 excerpts_by_shot,
                 is_book=is_book,
@@ -479,7 +523,22 @@ def qc_and_repair_shots_vision(
                 dead_pairs=dead_pairs,
                 batch_idx=(rnd * 10 + (b_i - 1)),
                 rnd=rnd,
+                state_lock=state_lock,
+                model_fail_counts=model_fail_counts,
             )
+            return b_i, batch_nums, issues_r, meta_r
+
+        grid_results: Dict[int, Tuple[List[int], List[Dict[str, Any]], Dict[str, Any]]] = {}
+        with ThreadPoolExecutor(max_workers=qc_workers) as qpool:
+            qfuts = [qpool.submit(_run_grid, b_i, batch_nums) for b_i, batch_nums in enumerate(batches, start=1)]
+            for qf in as_completed(qfuts):
+                b_i, batch_nums, issues, meta = qf.result()
+                grid_results[b_i] = (batch_nums, issues, meta)
+
+        for b_i in sorted(grid_results.keys()):
+            batch_nums, issues, meta = grid_results[b_i]
+            if meta.get("skipped"):
+                continue
             if meta.get("ok"):
                 rnd_ok += 1
                 mdl = str(meta.get("model") or "")
