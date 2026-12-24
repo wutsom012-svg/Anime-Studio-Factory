@@ -659,5 +659,389 @@ class TestVoxCpm2ColabWorkerAndExternalAudio(unittest.TestCase):
             self.assertIn("External Master Audio", lbl)
 
 
+class TestTwoStageDraftFinalBrandingAndElevenLabs(unittest.TestCase):
+    def _make_memory_wav_bytes(self, dur_sec: float = 0.5, freq: float = 330.0, sr: int = 44100) -> bytes:
+        import io as _io
+
+        n = int(sr * dur_sec)
+        t = np.arange(n, dtype=np.float32) / float(sr)
+        pcm = (np.sin(2.0 * np.pi * freq * t) * 9000.0).astype(np.int16)
+        buf = _io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+        return buf.getvalue()
+
+    def test_draft_vs_final_flag_routing_and_iqc_grid_bypass(self):
+        import audiobook_qc_agent as qc_ag
+        import dharma_pure_60s_engine as pure_eng
+        import elevenlabs_tts as el_tts
+        import tripitaka_84000_engine as trip_eng
+
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if k not in (
+                "GITHUB_EVENT_PATH", "PIPELINE_MODE", "INPUT_MODE", "DRAFT_RUN_ID",
+                "AUDIO_SOURCE", "EXTERNAL_AUDIO_URL", "EXTERNAL_AUDIO_PATH", "ENABLE_AUDIOBOOK_QC",
+            )
+        }
+        clean_env["ENABLE_AUDIOBOOK_QC"] = "true"
+
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            draft_cfg = eng.resolve_runtime_cfg(["--mode", "DRAFT", "--branding-dir", "assets/branding"])
+            draft_plan = eng.build_pipeline_plan(draft_cfg)
+            self.assertEqual(draft_plan["pipeline_mode"], "DRAFT")
+            self.assertEqual(draft_plan["audio_source"], "free")
+            self.assertTrue(draft_plan["run_image_generation"])
+            self.assertTrue(draft_plan["run_iqc_grid"])
+            self.assertTrue(draft_plan["export_draft_bundle"])
+            self.assertFalse(draft_plan["require_draft_bundle"])
+            self.assertFalse(draft_plan["advance_book_cursor"])
+
+            final_cfg = eng.resolve_runtime_cfg([
+                "--mode", "FINAL",
+                "--draft-run-id", "778899",
+                "--audio-source", "elevenlabs",
+                "--branding-dir", "assets/branding",
+            ])
+            final_plan = eng.build_pipeline_plan(final_cfg)
+            self.assertEqual(final_plan["pipeline_mode"], "FINAL")
+            self.assertEqual(final_plan["audio_source"], "elevenlabs")
+            self.assertFalse(final_plan["run_image_generation"])
+            self.assertFalse(final_plan["run_iqc_grid"])
+            self.assertFalse(final_plan["run_audio_qc"])
+            self.assertFalse(final_plan["export_draft_bundle"])
+            self.assertTrue(final_plan["require_draft_bundle"])
+            self.assertTrue(final_plan["advance_book_cursor"])
+
+        # End-to-end orchestration check: DRAFT runs FLUX + IQC Grid and exports bundle; FINAL reuses bundle & skips FLUX + IQC Grid
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            books_dir = td_p / "books"
+            books_dir.mkdir(parents=True, exist_ok=True)
+            book_f = books_dir / "บทพูดแม่ลูก บทที่ 9.txt"
+            book_f.write_text(
+                "บทที่ 9 ความสงบในใจ\n\n"
+                "ลูก: แม่ครับ เวลาใจวุ่นวายควรเริ่มตรงไหนก่อนครับ\n\n"
+                "แม่: เริ่มจากรู้ลมหายใจเบาๆ แล้วค่อยวางเรื่องหนักลงทีละเรื่องนะลูก\n",
+                encoding="utf-8",
+            )
+            hf_dir = td_p / "_hf_project"
+            bundle_dir = hf_dir / "draft_bundle"
+            cursor_p = td_p / "cursor.json"
+            empty_brand_dir = td_p / "empty_branding"
+
+            def fake_synth_free(segs, a_dir, _cfg, _pe):
+                a_dir.mkdir(parents=True, exist_ok=True)
+                ws, ds = [], []
+                for idx, _ in enumerate(segs, start=1):
+                    wp = a_dir / f"seg_{idx:03d}.wav"
+                    _write_sine_wav(wp, 3.0, sr=44100)
+                    ws.append(wp)
+                    ds.append(3.0)
+                m_wav = a_dir / "episode_voice_master.wav"
+                _write_sine_wav(m_wav, 3.0 * len(ws), sr=44100)
+                return ws, ds, m_wav, "Free Mock TTS"
+
+            def fake_flux(prompt, out_p, size, idx, timeout, fb):
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                Image.new("RGB", size, (120, 140, 160)).save(out_p, format="JPEG")
+                return True
+
+            def fake_bgm(_hf, a_dir, total_d, bgm_vol=0.14):
+                out_m = a_dir / "master_mixed.wav"
+                _write_sine_wav(out_m, max(1.0, total_d), sr=44100)
+                return out_m
+
+            rendered_calls = []
+
+            def fake_render(segs, durs, shots, m_wav, out_mp4, _cfg, _pe, _wd, seg_wavs=None, branding=None):
+                rendered_calls.append({"shots": list(shots), "durs": list(durs), "segs": list(segs)})
+                out_mp4.write_bytes(b"\x00" * 150_000)
+                return out_mp4
+
+            draft_env = {
+                **clean_env,
+                "GITHUB_RUN_ID": "556677",
+                "SOURCE_MODE": "BOOK_FILE",
+                "BOOK_FILE": book_f.name,
+                "CLIP_LENGTH": "WHOLE_CHAPTER",
+            }
+            with mock.patch.dict(os.environ, draft_env, clear=True), \
+                    mock.patch.object(eng, "REPO_ROOT", td_p), \
+                    mock.patch.object(eng, "BOOKS_DIR", books_dir), \
+                    mock.patch.object(eng, "HF_PROJECT_DIR", hf_dir), \
+                    mock.patch.object(eng, "BOOK_CURSOR_PATH", cursor_p), \
+                    mock.patch.object(eng, "_synthesize_audiobook_segments", side_effect=fake_synth_free), \
+                    mock.patch.object(eng, "_v126_plan_scene_matched_prompts", return_value=["p1", "p2"]), \
+                    mock.patch.object(smc, "generate_flux_image_failfast", side_effect=fake_flux) as m_flux_draft, \
+                    mock.patch.object(qc_ag, "qc_and_repair_audio_segments", return_value={"total_segments": 3, "repaired": [], "still_bad": []}), \
+                    mock.patch.object(qc_ag, "qc_and_repair_shots_vision", return_value={"status": "PASS", "grids_ok": 1, "grids_total": 1, "checked": 2, "total_shots": 2, "repaired_count": 0, "still_bad": []}) as m_iqc_draft, \
+                    mock.patch.object(pure_eng, "_build_master_audio_wav", side_effect=fake_bgm), \
+                    mock.patch.object(pure_eng, "_log_to_dharma_sheet"), \
+                    mock.patch.object(eng, "_render_long_video_ffmpeg", side_effect=fake_render):
+                eng.run_tripitaka_audiobook_mode(
+                    pure_eng,
+                    trip_eng,
+                    cli_argv=[
+                        "--mode", "DRAFT",
+                        "--draft-assets-dir", str(bundle_dir),
+                        "--branding-dir", str(empty_brand_dir),
+                    ],
+                )
+
+            self.assertGreater(m_flux_draft.call_count, 0)
+            self.assertEqual(m_iqc_draft.call_count, 1)
+            self.assertTrue((bundle_dir / "storyboard.json").is_file())
+            self.assertFalse(cursor_p.exists(), "DRAFT must not advance book cursor prematurely")
+
+            # Now run FINAL mode pulling from bundle_dir with ElevenLabs TTS
+            def fake_elevenlabs_synth(script_or_pairs, out_dir, **kwargs):
+                out_dir = Path(out_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                w1 = out_dir / "turn_001_ajarn.wav"
+                w2 = out_dir / "turn_002_phipan.wav"
+                w3 = out_dir / "turn_003_ajarn.wav"
+                for wp, d in ((w1, 4.5), (w2, 5.5), (w3, 6.0)):
+                    _write_sine_wav(wp, d, sr=44100)
+                m_wav = out_dir / "episode_voice_master.wav"
+                _write_sine_wav(m_wav, 16.0, sr=44100)
+                return {
+                    "master_wav": m_wav,
+                    "episode_voice_master_wav": m_wav,
+                    "seg_wavs": [w1, w2, w3],
+                    "seg_durs": [4.5, 5.5, 6.0],
+                    "seg_texts": ["บทที่ 9 ความสงบในใจ", "แม่ครับ เวลาใจวุ่นวายควรเริ่มตรงไหนก่อนครับ", "เริ่มจากรู้ลมหายใจเบาๆ แล้วค่อยวางเรื่องหนักลงทีละเรื่องนะลูก"],
+                    "turns": [
+                        {"id": 1, "role": "MOM", "speaker": "ajarn", "text": "บทที่ 9 ความสงบในใจ"},
+                        {"id": 2, "role": "SON", "speaker": "phipan", "text": "แม่ครับ เวลาใจวุ่นวายควรเริ่มตรงไหนก่อนครับ"},
+                        {"id": 3, "role": "MOM", "speaker": "ajarn", "text": "เริ่มจากรู้ลมหายใจเบาๆ แล้วค่อยวางเรื่องหนักลงทีละเรื่องนะลูก"},
+                    ],
+                    "total_duration_sec": 16.0,
+                    "voice_label": "ElevenLabs Dual-Speaker Mock",
+                }
+
+            final_env = {
+                **draft_env,
+                "GITHUB_RUN_ID": "556688",
+                "ELEVENLABS_API_KEY": "el_test_key",
+                "ELEVENLABS_VOICE_AJARN": "voice_ajarn_test",
+                "ELEVENLABS_VOICE_PHIPAN": "voice_phipan_test",
+            }
+            rendered_calls.clear()
+            with mock.patch.dict(os.environ, final_env, clear=True), \
+                    mock.patch.object(eng, "REPO_ROOT", td_p), \
+                    mock.patch.object(eng, "BOOKS_DIR", books_dir), \
+                    mock.patch.object(eng, "HF_PROJECT_DIR", hf_dir), \
+                    mock.patch.object(eng, "BOOK_CURSOR_PATH", cursor_p), \
+                    mock.patch.object(el_tts, "synthesize_dual_speaker_audiobook", side_effect=fake_elevenlabs_synth) as m_el, \
+                    mock.patch.object(smc, "generate_flux_image_failfast", side_effect=fake_flux) as m_flux_final, \
+                    mock.patch.object(qc_ag, "qc_and_repair_shots_vision") as m_iqc_final, \
+                    mock.patch.object(qc_ag, "qc_and_repair_audio_segments") as m_aqc_final, \
+                    mock.patch.object(pure_eng, "_build_master_audio_wav", side_effect=fake_bgm), \
+                    mock.patch.object(pure_eng, "_log_to_dharma_sheet"), \
+                    mock.patch.object(eng, "_render_long_video_ffmpeg", side_effect=fake_render):
+                eng.run_tripitaka_audiobook_mode(
+                    pure_eng,
+                    trip_eng,
+                    cli_argv=[
+                        "--mode", "FINAL",
+                        "--draft-run-id", "556677",
+                        "--draft-assets-dir", str(bundle_dir),
+                        "--audio-source", "elevenlabs",
+                        "--branding-dir", str(empty_brand_dir),
+                    ],
+                )
+
+            self.assertEqual(m_flux_final.call_count, 0, "FINAL mode must completely skip image generation")
+            self.assertEqual(m_iqc_final.call_count, 0, "FINAL mode must completely skip IQC Grid Vision QC")
+            self.assertEqual(m_aqc_final.call_count, 0, "FINAL mode must skip draft Audio QC")
+            self.assertEqual(m_el.call_count, 1)
+            self.assertEqual(len(rendered_calls), 1)
+            self.assertEqual(rendered_calls[0]["durs"], [4.5, 5.5, 6.0])
+            self.assertTrue(cursor_p.exists(), "FINAL mode should save updated book cursor")
+
+    def test_final_mode_failfast_before_elevenlabs_when_draft_missing(self):
+        import dharma_pure_60s_engine as pure_eng
+        import elevenlabs_tts as el_tts
+        import tripitaka_84000_engine as trip_eng
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            env_vars = {
+                "ELEVENLABS_API_KEY": "el_test_key",
+                "ELEVENLABS_VOICE_AJARN": "voice_ajarn_id",
+                "ELEVENLABS_VOICE_PHIPAN": "voice_phipan_id",
+            }
+            with mock.patch.dict(os.environ, env_vars, clear=False), \
+                    mock.patch.object(eng, "REPO_ROOT", td_p), \
+                    mock.patch.object(eng, "HF_PROJECT_DIR", td_p / "_hf_project"), \
+                    mock.patch.object(el_tts, "synthesize_dual_speaker_audiobook") as m_el:
+                # Missing draft_run_id
+                with self.assertRaises(RuntimeError):
+                    eng.run_tripitaka_audiobook_mode(
+                        pure_eng,
+                        trip_eng,
+                        cli_argv=["--mode", "FINAL", "--audio-source", "elevenlabs"],
+                    )
+                self.assertEqual(m_el.call_count, 0)
+
+                # Missing draft_bundle directory
+                with self.assertRaises(RuntimeError):
+                    eng.run_tripitaka_audiobook_mode(
+                        pure_eng,
+                        trip_eng,
+                        cli_argv=[
+                            "--mode", "FINAL",
+                            "--draft-run-id", "123456",
+                            "--draft-assets-dir", str(td_p / "nonexistent_bundle"),
+                            "--audio-source", "elevenlabs",
+                        ],
+                    )
+                self.assertEqual(m_el.call_count, 0, "ElevenLabs must NEVER be called when draft assets are missing")
+
+    def test_branding_assets_graceful_fallback_and_presence(self):
+        import contextlib
+        import io as _io
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            missing_dir = td_p / "no_such_branding_dir"
+            work_dir = td_p / "work"
+
+            out_buf = _io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                res_missing = eng.resolve_branding_assets(missing_dir, work_dir=work_dir, width=1280, height=720)
+            logs = out_buf.getvalue()
+            self.assertIsNone(res_missing["intro_cover"])
+            self.assertIsNone(res_missing["prepared_intro_jpg"])
+            self.assertIsNone(res_missing["logo"])
+            self.assertIsNone(res_missing["prepared_logo_png"])
+            self.assertIn("+07:00]", logs)
+            self.assertIn("intro_cover.png", logs)
+            self.assertIn("logo_luktham_maetob.png", logs)
+
+            # Create valid RGBA branding assets and verify clean preparation
+            present_dir = td_p / "branding"
+            present_dir.mkdir(parents=True, exist_ok=True)
+            Image.new("RGBA", (1600, 900), (40, 60, 80, 255)).save(present_dir / "intro_cover.png", format="PNG")
+            logo_im = Image.new("RGBA", (400, 200), (0, 0, 0, 0))
+            for x in range(100, 300):
+                for y in range(50, 150):
+                    logo_im.putpixel((x, y), (255, 215, 0, 220))
+            logo_im.save(present_dir / "logo_luktham_maetob.png", format="PNG")
+
+            res_ok = eng.resolve_branding_assets(present_dir, work_dir=work_dir, width=1280, height=720)
+            self.assertIsNotNone(res_ok["prepared_intro_jpg"])
+            self.assertTrue(res_ok["prepared_intro_jpg"].is_file())
+            with Image.open(res_ok["prepared_intro_jpg"]) as im_intro:
+                self.assertEqual(im_intro.size, (1280, 720))
+                self.assertEqual(im_intro.mode, "RGB")
+
+            self.assertIsNotNone(res_ok["prepared_logo_png"])
+            self.assertTrue(res_ok["prepared_logo_png"].is_file())
+            with Image.open(res_ok["prepared_logo_png"]) as im_logo:
+                self.assertEqual(im_logo.mode, "RGBA")
+                self.assertEqual(im_logo.getpixel((0, 0))[3], 0, "Logo transparency must be preserved")
+
+    def test_elevenlabs_speaker_routing_and_mocked_http_retry(self):
+        import json
+        import elevenlabs_tts as el_tts
+
+        # Missing env secrets must raise RuntimeError (no hardcoded fallback)
+        with self.assertRaises(RuntimeError):
+            el_tts.load_elevenlabs_config_from_env(env={})
+
+        script_text = (
+            "บทที่ 1 ต้นไม้แห่งความเข้าใจ\n\n"
+            "ลูก: แม่ครับ ทำไมใจคนเราถึงเหนื่อยง่ายจัง\n\n"
+            "แม่: เพราะเราแบกสิ่งที่ยังมาไม่ถึงไว้ตลอดเวลาไงลูก\n\n"
+            "ลูกถาม: แล้วเราจะวางลงยังไงครับแม่\n\n"
+            "แม่ตอบ: หายใจเข้าลึกๆ แล้วกลับมาอยู่กับตรงนี้นะลูก\n"
+        )
+        turns = el_tts.parse_dialogue_turns(
+            script_text,
+            voice_ajarn="VOICE_ID_AJARN_ENV",
+            voice_phipan="VOICE_ID_PHIPAN_ENV",
+        )
+        self.assertEqual([t["speaker"] for t in turns], ["ajarn", "phipan", "ajarn", "phipan", "ajarn"])
+        self.assertEqual(
+            [t["voice_id"] for t in turns],
+            [
+                "VOICE_ID_AJARN_ENV",
+                "VOICE_ID_PHIPAN_ENV",
+                "VOICE_ID_AJARN_ENV",
+                "VOICE_ID_PHIPAN_ENV",
+                "VOICE_ID_AJARN_ENV",
+            ],
+        )
+        for t in turns:
+            self.assertFalse(t["text"].startswith(("แม่:", "ลูก:", "แม่ตอบ:", "ลูกถาม:")))
+
+        # Mock HTTP responses with transient 429 + 503 on first turn to verify retry + exponential backoff
+        wav_bytes = self._make_memory_wav_bytes(dur_sec=0.50)
+        http_calls = []
+        sleeps = []
+        attempt_counter = {"n": 0}
+
+        def fake_post(url, headers=None, params=None, json=None, timeout=None):
+            attempt_counter["n"] += 1
+            http_calls.append({"url": url, "headers": dict(headers or {}), "json": dict(json or {})})
+            if attempt_counter["n"] == 1:
+                return mock.Mock(status_code=429, text="rate_limited", headers={})
+            if attempt_counter["n"] == 2:
+                return mock.Mock(status_code=503, text="service_unavailable", headers={})
+            return mock.Mock(status_code=200, content=wav_bytes, text="", headers={})
+
+        env_mock = {
+            "ELEVENLABS_API_KEY": "xi_secret_env_only",
+            "ELEVENLABS_VOICE_AJARN": "VOICE_ID_AJARN_ENV",
+            "ELEVENLABS_VOICE_PHIPAN": "VOICE_ID_PHIPAN_ENV",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "el_audio"
+            res = el_tts.synthesize_dual_speaker_audiobook(
+                script_text,
+                out_dir,
+                turn_silence_sec=0.60,
+                base_backoff_sec=1.5,
+                env=env_mock,
+                post_fn=fake_post,
+                sleep_fn=lambda s: sleeps.append(s),
+            )
+            self.assertEqual(sleeps, [1.5, 3.0])
+            # 2 failed retries on turn 1 + 5 successful turns = 7 HTTP calls
+            self.assertEqual(len(http_calls), 7)
+            succ_urls = [http_calls[2]["url"], http_calls[3]["url"], http_calls[4]["url"], http_calls[5]["url"], http_calls[6]["url"]]
+            self.assertEqual(
+                succ_urls,
+                [
+                    "https://api.elevenlabs.io/v1/text-to-speech/VOICE_ID_AJARN_ENV",
+                    "https://api.elevenlabs.io/v1/text-to-speech/VOICE_ID_PHIPAN_ENV",
+                    "https://api.elevenlabs.io/v1/text-to-speech/VOICE_ID_AJARN_ENV",
+                    "https://api.elevenlabs.io/v1/text-to-speech/VOICE_ID_PHIPAN_ENV",
+                    "https://api.elevenlabs.io/v1/text-to-speech/VOICE_ID_AJARN_ENV",
+                ],
+            )
+            self.assertEqual(http_calls[2]["headers"]["xi-api-key"], "xi_secret_env_only")
+
+            master_wav = res["master_wav"]
+            self.assertTrue(master_wav.is_file())
+            self.assertEqual(master_wav.name, "master_audio.wav")
+            with wave.open(str(master_wav), "rb") as wf:
+                self.assertEqual(wf.getframerate(), 44100)
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                wav_dur = wf.getnframes() / float(wf.getframerate())
+            self.assertAlmostEqual(wav_dur, res["total_duration_sec"], delta=0.03)
+
+            ts_data = json.loads(res["timestamps_path"].read_text(encoding="utf-8"))
+            self.assertEqual(ts_data["total_turns"], 5)
+            self.assertIn("+07:00", ts_data["generated_at"])
+            self.assertAlmostEqual(ts_data["turns"][0]["silence_after_sec"], 0.60, places=2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

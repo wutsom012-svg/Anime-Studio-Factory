@@ -51,12 +51,25 @@ def main() -> None:
     assert mp4_cand.exists(), f"ไม่พบไฟล์ MP4 ที่เรนเดอร์แล้ว: {mp4_cand}"
     cfg = fetch_sheet_control_settings()
 
+    pipeline_mode = str(
+        meta.get("pipeline_mode")
+        or os.environ.get("PIPELINE_MODE")
+        or os.environ.get("INPUT_MODE")
+        or ""
+    ).strip().upper()
+    run_id = str(meta.get("run_id") or os.environ.get("GITHUB_RUN_ID") or "").strip()
+    draft_run_id = str(meta.get("draft_run_id") or os.environ.get("DRAFT_RUN_ID") or "").strip()
+    audio_source = str(meta.get("audio_source") or os.environ.get("AUDIO_SOURCE") or "").strip()
+    is_draft = pipeline_mode == "DRAFT"
+    is_final = pipeline_mode == "FINAL"
+
     drive_url = ""
     story_mode = str(meta.get("story_mode") or "TRIPITAKA_SERIES").strip()
     sub_folder = resolve_drive_subfolder(story_mode, ep_code)
+    drive_ep_code = f"{ep_code}_DRAFT_{run_id}" if (is_draft and run_id) else (f"{ep_code}_DRAFT" if is_draft else ep_code)
     if str(cfg.get("upload_drive_mode", "MP4_AND_IMAGES")).upper() != "OFF":
-        drive_url = upload_mp4_to_drive(ep_code, mp4_cand, story_mode=story_mode)
-        if drive_url:
+        drive_url = upload_mp4_to_drive(drive_ep_code, mp4_cand, story_mode=story_mode)
+        if drive_url and not is_draft:
             _update_sheet_mp4_link(ep_code, title, drive_url)
 
     # === [V12.4_TG_TARGET_ROUTE START] ===
@@ -82,13 +95,23 @@ def main() -> None:
         return
     # === [V12.4_TG_TARGET_ROUTE END] ===
 
-    lines = [f"📖 {title}", f"🪷 หลักธรรม: {principle[:220]}", f"📚 อ้างอิง: {sutta[:260]}"]
+    head_prefix = "📝 [DRAFT PREVIEW] " if is_draft else ("🎬 [FINAL] " if is_final else "")
+    lines = [f"{head_prefix}📖 {title}", f"🪷 หลักธรรม: {principle[:200]}", f"📚 อ้างอิง: {sutta[:240]}"]
+    if is_draft and run_id:
+        lines.append(f"🆔 Draft Run ID: {run_id}")
+        lines.append("▶️ นำเลข Run ID นี้ไปใส่ช่อง draft_run_id ในโหมด FINAL ได้เลย")
+    elif is_final:
+        if draft_run_id:
+            lines.append(f"🖼️ ภาพ QC จาก Draft Run ID: {draft_run_id}")
+        if audio_source:
+            lines.append(f"🎙️ Audio Source: {audio_source}")
     if drive_url:
         lines.append(f"☁️ Drive ({sub_folder}): {drive_url}")
     lines.append(str(meta.get("hashtags") or "#พระไตรปิฎก #สารคดีธรรมะ #SuttaCentral"))
     cap = "\n".join(lines)[:1000]
 
-    ok_tg = send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=f"{ep_code}.mp4", meta=meta, channel_label=channel_lbl)
+    tg_filename = f"{ep_code}_DRAFT_{run_id}.mp4" if (is_draft and run_id) else (f"{ep_code}_DRAFT.mp4" if is_draft else f"{ep_code}.mp4")
+    ok_tg = send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=tg_filename, meta=meta, channel_label=channel_lbl)
     if not ok_tg and bot_tok and chat_id:
         fallback_msg = cap + "\n\n⚠️ คลิปยาวอาจใหญ่เกินลิมิต Telegram (50 MB) — โหลดไฟล์เต็มได้จาก GitHub Actions Artifacts หรือ Google Drive ด้านบนครับ"
         try:

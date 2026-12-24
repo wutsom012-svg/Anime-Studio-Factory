@@ -42,7 +42,38 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
 
-DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 10, 'max_images_cap': 100, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE', 'external_audio_url': '', 'external_audio_path': ''}
+DEFAULT_CFG: Dict[str, Any] = {
+    'source_mode': 'BOOK_FILE',
+    'book_file': '',
+    'book_script_mode': 'VERBATIM',
+    'clip_length': 'LONG_10M',
+    'target_minutes': 10,
+    'chars_per_minute_th': 560,
+    'aspect_ratio': '16:9',
+    'resolution_16_9': '1280x720',
+    'resolution_9_16': '1080x1920',
+    'fps': 15,
+    'seconds_per_image': 10,
+    'max_images_cap': 100,
+    'max_tts_chunk_chars': 750,
+    'tts_engine_mode': 'GEMINI_FIRST',
+    'voice_name': 'Charon',
+    'voice_speed': 0.95,
+    'bgm_volume': 0.14,
+    'subtitles_enabled': True,
+    'sub_max_chars_16_9': 72,
+    'sub_max_chars_9_16': 44,
+    'tg_target': 'YOUTUBE',
+    'external_audio_url': '',
+    'external_audio_path': '',
+    'pipeline_mode': 'DRAFT',
+    'draft_run_id': '',
+    'draft_assets_dir': '_hf_project/draft_bundle',
+    'audio_source': 'free',
+    'branding_dir': 'assets/branding',
+}
+
+_CLI_OVERRIDES: Dict[str, str] = {}
 
 CLIP_LENGTH_MINUTES = {
     "SHORT": 0,
@@ -75,6 +106,11 @@ _TTS_FAIL_STREAK = 0
 _TTS_PAUSE_UNTIL = 0.0
 
 
+def _bkk_ts() -> str:
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    return _dt.now(_tz(_td(hours=7))).strftime("%Y-%m-%d %H:%M:%S+07:00")
+
+
 def _write_gh_env(k: str, v: str) -> None:
     gh_env = os.environ.get("GITHUB_ENV", "").strip()
     if gh_env:
@@ -82,7 +118,25 @@ def _write_gh_env(k: str, v: str) -> None:
             f.write(f"{k}={v}\n")
 
 
-def _read_input(name: str, *env_keys: str, default: str = "") -> str:
+def parse_engine_cli_args(argv: Optional[List[str]] = None) -> Dict[str, str]:
+    import argparse as _argparse
+
+    parser = _argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--branding-dir", dest="branding_dir", default="")
+    parser.add_argument("--mode", dest="pipeline_mode", default="")
+    parser.add_argument("--draft-run-id", dest="draft_run_id", default="")
+    parser.add_argument("--draft-assets-dir", dest="draft_assets_dir", default="")
+    parser.add_argument("--audio-source", dest="audio_source", default="")
+    parser.add_argument("--external-audio-url", dest="external_audio_url", default="")
+    parser.add_argument("--external-audio-path", dest="external_audio_path", default="")
+    ns, _ = parser.parse_known_args(list(argv) if argv is not None else [])
+    return {k: str(v).strip() for k, v in vars(ns).items() if v is not None and str(v).strip() != ""}
+
+
+def _read_input(name: str, *env_keys: str, default: str = "", overrides: Optional[Dict[str, str]] = None) -> str:
+    ovr = overrides if overrides is not None else _CLI_OVERRIDES
+    if name in ovr and str(ovr[name]).strip() != "":
+        return str(ovr[name]).strip()
     ev_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
     if ev_path and Path(ev_path).exists():
         try:
@@ -106,21 +160,24 @@ def _has_any_book_file() -> bool:
     return any(p.is_file() and p.suffix.lower() in exts and p.stat().st_size > 20 for p in BOOKS_DIR.iterdir())
 
 
-def resolve_runtime_cfg() -> Dict[str, Any]:
+def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
+    ovr = dict(_CLI_OVERRIDES)
+    if cli_argv is not None:
+        ovr.update(parse_engine_cli_args(cli_argv))
     cfg = dict(DEFAULT_CFG)
-    cfg["source_mode"] = _read_input("source_mode", "SOURCE_MODE", "INPUT_SOURCE_MODE", default=cfg["source_mode"]).upper()
-    cfg["book_file"] = _read_input("book_file", "BOOK_FILE", "INPUT_BOOK_FILE", default=cfg["book_file"])
-    cfg["clip_length"] = _read_input("clip_length", "CLIP_LENGTH", "INPUT_CLIP_LENGTH", default=cfg["clip_length"]).upper()
-    cfg["aspect_ratio"] = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"])
-    cfg["tg_target"] = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"]).upper()
-    cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"]).upper()
-    cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"]).upper()
-    cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"])
-    cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON").upper()
-    cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="")
-    cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="")
+    cfg["source_mode"] = _read_input("source_mode", "SOURCE_MODE", "INPUT_SOURCE_MODE", default=cfg["source_mode"], overrides=ovr).upper()
+    cfg["book_file"] = _read_input("book_file", "BOOK_FILE", "INPUT_BOOK_FILE", default=cfg["book_file"], overrides=ovr)
+    cfg["clip_length"] = _read_input("clip_length", "CLIP_LENGTH", "INPUT_CLIP_LENGTH", default=cfg["clip_length"], overrides=ovr).upper()
+    cfg["aspect_ratio"] = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"], overrides=ovr)
+    cfg["tg_target"] = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"], overrides=ovr).upper()
+    cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"], overrides=ovr).upper()
+    cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"], overrides=ovr).upper()
+    cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"], overrides=ovr)
+    cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON", overrides=ovr).upper()
+    cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="", overrides=ovr)
+    cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="", overrides=ovr)
     raw_stage_env = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "").strip()
-    raw_stage_in = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO")
+    raw_stage_in = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO", overrides=ovr)
     raw_stage = raw_stage_env or raw_stage_in
     if "เขียนบทอย่างเดียว" in raw_stage or "SCRIPT_ONLY" in raw_stage.upper():
         cfg["exec_stage"] = "SCRIPT_ONLY_REVIEW"
@@ -143,13 +200,13 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
             cfg["target_minutes"] = max(1, min(30, int(float(env_min))))
         except Exception:
             pass
-    env_spi = _read_input("seconds_per_image", "SECONDS_PER_IMAGE", "INPUT_SECONDS_PER_IMAGE", default="")
+    env_spi = _read_input("seconds_per_image", "SECONDS_PER_IMAGE", "INPUT_SECONDS_PER_IMAGE", default="", overrides=ovr)
     if env_spi:
         try:
             cfg["seconds_per_image"] = max(5, min(120, int(float(env_spi))))
         except Exception:
             pass
-    env_mic = _read_input("max_images_cap", "MAX_IMAGES_CAP", "INPUT_MAX_IMAGES_CAP", "image_count", "IMAGE_COUNT", default="")
+    env_mic = _read_input("max_images_cap", "MAX_IMAGES_CAP", "INPUT_MAX_IMAGES_CAP", "image_count", "IMAGE_COUNT", default="", overrides=ovr)
     if env_mic:
         try:
             cfg["max_images_cap"] = max(2, min(160, int(float(env_mic))))
@@ -163,9 +220,243 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
         cfg["subtitles_enabled"] = True
     elif env_sub in ("false", "0", "no", "off"):
         cfg["subtitles_enabled"] = False
-    cfg["external_audio_url"] = _read_input("external_audio_url", "EXTERNAL_AUDIO_URL", "INPUT_EXTERNAL_AUDIO_URL", default="")
-    cfg["external_audio_path"] = _read_input("external_audio_path", "EXTERNAL_AUDIO_PATH", "INPUT_EXTERNAL_AUDIO_PATH", default="")
+    cfg["external_audio_url"] = _read_input("external_audio_url", "EXTERNAL_AUDIO_URL", "INPUT_EXTERNAL_AUDIO_URL", default="", overrides=ovr)
+    cfg["external_audio_path"] = _read_input("external_audio_path", "EXTERNAL_AUDIO_PATH", "INPUT_EXTERNAL_AUDIO_PATH", default="", overrides=ovr)
+
+    raw_mode = ovr.get("pipeline_mode") or _read_input("mode", "PIPELINE_MODE", "INPUT_MODE", default="DRAFT", overrides=ovr)
+    norm_mode = str(raw_mode or "DRAFT").strip().upper()
+    cfg["pipeline_mode"] = "FINAL" if norm_mode == "FINAL" else "DRAFT"
+    cfg["draft_run_id"] = _read_input("draft_run_id", "DRAFT_RUN_ID", "INPUT_DRAFT_RUN_ID", default="", overrides=ovr)
+    cfg["draft_assets_dir"] = _read_input("draft_assets_dir", "DRAFT_ASSETS_DIR", default=cfg["draft_assets_dir"], overrides=ovr)
+
+    explicit_audio_src = ovr.get("audio_source") or _read_input("audio_source", "AUDIO_SOURCE", "INPUT_AUDIO_SOURCE", default="", overrides=ovr)
+    norm_audio_src = str(explicit_audio_src or "").strip().lower()
+    if norm_audio_src in ("elevenlabs", "external_url", "free"):
+        if norm_audio_src == "free" and (cfg["external_audio_url"] or cfg["external_audio_path"]) and not explicit_audio_src:
+            cfg["audio_source"] = "external_url"
+        elif norm_audio_src == "free" and (cfg["external_audio_url"] or cfg["external_audio_path"]) and str(os.environ.get("AUDIO_SOURCE", "")).strip() == "":
+            cfg["audio_source"] = "external_url"
+        else:
+            cfg["audio_source"] = norm_audio_src
+    elif cfg["external_audio_url"] or cfg["external_audio_path"]:
+        cfg["audio_source"] = "external_url"
+    else:
+        cfg["audio_source"] = "free"
+
+    cfg["branding_dir"] = ovr.get("branding_dir") or _read_input("branding_dir", "BRANDING_DIR", default=cfg["branding_dir"], overrides=ovr)
     return cfg
+
+
+def build_pipeline_plan(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute explicit stage execution flags for DRAFT vs FINAL pipeline routing."""
+    mode = "FINAL" if str(cfg.get("pipeline_mode") or "DRAFT").strip().upper() == "FINAL" else "DRAFT"
+    qc_env = os.environ.get("ENABLE_AUDIOBOOK_QC", "true").strip().lower() in ("1", "true", "yes", "on")
+    audio_src = str(cfg.get("audio_source") or "free").strip().lower()
+    if audio_src not in ("free", "elevenlabs", "external_url"):
+        audio_src = "external_url" if (cfg.get("external_audio_url") or cfg.get("external_audio_path")) else "free"
+    is_final = mode == "FINAL"
+    return {
+        "pipeline_mode": mode,
+        "audio_source": audio_src,
+        "require_draft_bundle": is_final,
+        "run_image_generation": not is_final,
+        "run_iqc_grid": (not is_final) and qc_env,
+        "run_audio_qc": (not is_final) and qc_env and (audio_src == "free"),
+        "export_draft_bundle": not is_final,
+        "advance_book_cursor": is_final,
+    }
+
+
+def resolve_branding_assets(
+    branding_dir: Any,
+    work_dir: Optional[Path] = None,
+    width: int = 1280,
+    height: int = 720,
+) -> Dict[str, Optional[Path]]:
+    """Locate and pre-scale fixed branding assets (`intro_cover.png`, `logo_luktham_maetob.png`).
+
+    If either file or directory is missing/unreadable, logs a UTC+7 warning and continues gracefully.
+    """
+    import shared_media_core as _smc
+
+    raw_dir = str(branding_dir or "").strip() or "assets/branding"
+    b_dir = Path(raw_dir).expanduser()
+    if not b_dir.is_absolute():
+        b_dir = (REPO_ROOT / b_dir).resolve()
+
+    result: Dict[str, Optional[Path]] = {
+        "branding_dir": b_dir,
+        "intro_cover": None,
+        "prepared_intro_jpg": None,
+        "logo": None,
+        "prepared_logo_png": None,
+    }
+
+    intro_p = b_dir / "intro_cover.png"
+    if intro_p.is_file() and intro_p.stat().st_size > 64:
+        try:
+            with Image.open(intro_p) as im_in:
+                if im_in.mode in ("RGBA", "LA") or (im_in.mode == "P" and "transparency" in im_in.info):
+                    rgba = im_in.convert("RGBA")
+                    bg = Image.new("RGBA", rgba.size, (18, 16, 14, 255))
+                    rgb = Image.alpha_composite(bg, rgba).convert("RGB")
+                else:
+                    rgb = im_in.convert("RGB")
+                result["intro_cover"] = intro_p
+                if work_dir is not None:
+                    work_dir = Path(work_dir)
+                    work_dir.mkdir(parents=True, exist_ok=True)
+                    fitted = _smc.fit_cover_image(rgb, width, height)
+                    out_intro = work_dir / "_branding_intro_cover.jpg"
+                    fitted.save(out_intro, format="JPEG", quality=94)
+                    result["prepared_intro_jpg"] = out_intro
+            print(f"[{_bkk_ts()}] 🖼️ [Branding] ใช้ภาพเปิดคลิปคงที่: {intro_p}", flush=True)
+        except Exception as ex:
+            print(f"[{_bkk_ts()}] ⚠️ [Branding] อ่านไฟล์ intro_cover.png ไม่สำเร็จ ({ex}) -> ข้ามภาพปกเปิดคลิป", flush=True)
+    else:
+        print(
+            f"[{_bkk_ts()}] ⚠️ [Branding] ไม่พบไฟล์ intro_cover.png ใน {b_dir} -> ข้ามภาพปกเปิดคลิปและทำงานต่อตามปกติ",
+            flush=True,
+        )
+
+    logo_p = b_dir / "logo_luktham_maetob.png"
+    if logo_p.is_file() and logo_p.stat().st_size > 64:
+        try:
+            with Image.open(logo_p) as im_lg:
+                rgba_lg = im_lg.convert("RGBA")
+                lw, lh = rgba_lg.size
+                if lw > 0 and lh > 0:
+                    result["logo"] = logo_p
+                    if work_dir is not None:
+                        work_dir = Path(work_dir)
+                        work_dir.mkdir(parents=True, exist_ok=True)
+                        target_w = max(84, min(280, int(round(width * 0.14))))
+                        max_h = max(64, int(round(height * 0.15)))
+                        scale = min(target_w / float(lw), max_h / float(lh))
+                        new_w = max(2, int(round(lw * scale)))
+                        new_h = max(2, int(round(lh * scale)))
+                        scaled = rgba_lg.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                        out_logo = work_dir / "_branding_logo_scaled.png"
+                        scaled.save(out_logo, format="PNG")
+                        result["prepared_logo_png"] = out_logo
+            print(f"[{_bkk_ts()}] 🏷️ [Branding] ใช้โลโก้มุมจอคงที่: {logo_p}", flush=True)
+        except Exception as ex:
+            print(f"[{_bkk_ts()}] ⚠️ [Branding] อ่านไฟล์ logo_luktham_maetob.png ไม่สำเร็จ ({ex}) -> ข้ามโลโก้มุมจอ", flush=True)
+    else:
+        print(
+            f"[{_bkk_ts()}] ⚠️ [Branding] ไม่พบไฟล์ logo_luktham_maetob.png ใน {b_dir} -> ข้ามโลโก้มุมจอและทำงานต่อตามปกติ",
+            flush=True,
+        )
+
+    return result
+
+
+def export_draft_bundle(
+    bundle_dir: Path,
+    storyboard: Dict[str, Any],
+    shot_jpgs: List[Path],
+) -> Path:
+    """Export QC-passed shot images + storyboard.json for 30-day GitHub Actions draft-assets artifact."""
+    import shutil as _shutil
+
+    bundle_dir = Path(bundle_dir)
+    if not bundle_dir.is_absolute():
+        bundle_dir = (REPO_ROOT / bundle_dir).resolve()
+    shots_out = bundle_dir / "shots"
+    if shots_out.exists():
+        _shutil.rmtree(shots_out)
+    shots_out.mkdir(parents=True, exist_ok=True)
+
+    rel_files: List[str] = []
+    for idx, src in enumerate(shot_jpgs, start=1):
+        ext = src.suffix.lower() if src.suffix.lower() in (".jpg", ".jpeg", ".png") else ".jpg"
+        dst_name = f"shot_{idx:03d}{ext}"
+        dst = shots_out / dst_name
+        _shutil.copy2(src, dst)
+        rel_files.append(f"shots/{dst_name}")
+
+    payload = dict(storyboard)
+    payload["shot_count"] = len(rel_files)
+    payload["shot_files"] = rel_files
+    payload["exported_at"] = _bkk_ts()
+
+    sb_path = bundle_dir / "storyboard.json"
+    sb_json = json.dumps(payload, ensure_ascii=False, indent=2)
+    sb_path.write_text(sb_json, encoding="utf-8")
+    try:
+        HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+        (HF_PROJECT_DIR / "storyboard.json").write_text(sb_json, encoding="utf-8")
+    except Exception:
+        pass
+    print(f"[{_bkk_ts()}] 📦 [DRAFT Bundle] บันทึก {len(rel_files)} ภาพที่ผ่าน IQC + storyboard.json -> {bundle_dir}", flush=True)
+    return sb_path
+
+
+def load_draft_bundle_failfast(
+    bundle_dir: Any,
+    draft_run_id: str,
+    target_shots_dir: Optional[Path] = None,
+) -> Tuple[Dict[str, Any], List[Path]]:
+    """Fail-fast loader for FINAL mode: validates draft_run_id, storyboard.json, and QC-passed images BEFORE calling ElevenLabs."""
+    import shutil as _shutil
+
+    run_id_clean = str(draft_run_id or "").strip()
+    if not run_id_clean:
+        raise RuntimeError("โหมด FINAL ต้องระบุ draft_run_id เพื่อดึงภาพจากรอบ DRAFT (Fail-Fast ก่อนเรียก ElevenLabs)")
+
+    b_dir = Path(str(bundle_dir or "_hf_project/draft_bundle")).expanduser()
+    if not b_dir.is_absolute():
+        b_dir = (REPO_ROOT / b_dir).resolve()
+    if not b_dir.exists():
+        raise RuntimeError(f"ไม่พบโฟลเดอร์ draft-assets-{run_id_clean} ที่ {b_dir} (Fail-Fast ก่อนเรียก ElevenLabs)")
+
+    sb_path = b_dir / "storyboard.json"
+    if not sb_path.is_file():
+        found_sbs = sorted(b_dir.rglob("storyboard.json"))
+        if not found_sbs:
+            raise RuntimeError(f"ไม่พบไฟล์ storyboard.json ใน artifact draft-assets-{run_id_clean} ({b_dir})")
+        sb_path = found_sbs[0]
+        b_dir = sb_path.parent
+
+    try:
+        storyboard = json.loads(sb_path.read_text(encoding="utf-8"))
+    except Exception as ex:
+        raise RuntimeError(f"ไฟล์ storyboard.json ใน draft-assets-{run_id_clean} เสียหาย: {ex}") from ex
+    if not isinstance(storyboard, dict):
+        raise RuntimeError(f"รูปแบบ storyboard.json ใน draft-assets-{run_id_clean} ไม่ถูกต้อง")
+
+    ordered_imgs: List[Path] = []
+    for rel in (storyboard.get("shot_files") or []):
+        cand = (b_dir / str(rel)).resolve()
+        if cand.is_file() and cand.stat().st_size > 100:
+            ordered_imgs.append(cand)
+    if not ordered_imgs:
+        shots_sub = b_dir / "shots"
+        search_root = shots_sub if shots_sub.is_dir() else b_dir
+        ordered_imgs = sorted(
+            p for p in search_root.iterdir()
+            if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png") and p.name != "storyboard.json" and p.stat().st_size > 100
+        )
+    if not ordered_imgs:
+        raise RuntimeError(f"ไม่พบไฟล์ภาพที่ผ่าน QC ใน draft-assets-{run_id_clean} (Fail-Fast ก่อนเรียก ElevenLabs)")
+
+    if target_shots_dir is not None:
+        target_shots_dir = Path(target_shots_dir)
+        target_shots_dir.mkdir(parents=True, exist_ok=True)
+        copied: List[Path] = []
+        for idx, src in enumerate(ordered_imgs, start=1):
+            dst = target_shots_dir / f"shot_{idx:03d}{src.suffix.lower() or '.jpg'}"
+            if src.resolve() != dst.resolve():
+                _shutil.copy2(src, dst)
+            copied.append(dst)
+        ordered_imgs = copied
+
+    print(
+        f"[{_bkk_ts()}] ✅ [FINAL Fail-Fast OK] โหลดภาพที่ผ่าน QC จำนวน {len(ordered_imgs)} ภาพ + storyboard.json "
+        f"จาก draft-assets-{run_id_clean} สำเร็จ",
+        flush=True,
+    )
+    return storyboard, ordered_imgs
 
 
 def should_handle_current_run() -> bool:
@@ -819,6 +1110,7 @@ def _render_long_video_ffmpeg(
     pure_engine: Any,
     work_dir: Path,
     seg_wavs: Optional[List[Path]] = None,
+    branding: Optional[Dict[str, Optional[Path]]] = None,
 ) -> Path:
     width, height = _parse_resolution(cfg)
     fps = int(cfg.get("fps") or 15)
@@ -828,6 +1120,17 @@ def _render_long_video_ffmpeg(
     sub_y = height - sub_h - ((54 if height >= 1000 else 34) if is_land else 440)
     max_cue_chars = int(cfg["sub_max_chars_16_9"] if is_land else cfg["sub_max_chars_9_16"])
     total_dur = sum(seg_durs)
+
+    brand_info = branding if branding is not None else resolve_branding_assets(
+        cfg.get("branding_dir", "assets/branding"),
+        work_dir=work_dir,
+        width=width,
+        height=height,
+    )
+    intro_jpg = brand_info.get("prepared_intro_jpg")
+    logo_png = brand_info.get("prepared_logo_png")
+    if intro_jpg is not None and intro_jpg.exists():
+        shot_jpgs = [intro_jpg] + [p for p in shot_jpgs if p.resolve() != intro_jpg.resolve()]
 
     vignette_png = _make_vignette_png(work_dir / "_vignette.png", width, height)
 
@@ -926,12 +1229,20 @@ def _render_long_video_ffmpeg(
         inputs = ["-i", str(prep_img), "-i", str(vignette_png)]
         fc_parts = [f"[0:v]{zp}{fade_tail}[vb]", "[vb][1:v]overlay=0:0[vv]"]
         last_lbl = "vv"
+        next_in_idx = 2
+        if logo_png is not None and logo_png.exists():
+            pad_x = 28 if is_land else 32
+            pad_y = 24 if is_land else 56
+            inputs.extend(["-i", str(logo_png)])
+            fc_parts.append(f"[{last_lbl}][{next_in_idx}:v]overlay=W-w-{pad_x}:{pad_y}:format=auto[vlogo]")
+            last_lbl = "vlogo"
+            next_in_idx += 1
         if sub_pngs and s_cues:
             for ci, (st_r, en_r, g_i) in enumerate(s_cues):
                 adj_st = max(0.0, min(exact_dur, st_r - frame_err))
                 adj_en = max(adj_st + 0.04, min(exact_dur, en_r - frame_err))
                 inputs.extend(["-i", str(sub_pngs[g_i])])
-                in_idx = ci + 2
+                in_idx = next_in_idx + ci
                 nxt_lbl = f"vs{ci}"
                 fc_parts.append(f"[{last_lbl}][{in_idx}:v]overlay=0:{sub_y}:enable='between(t,{adj_st:.3f},{adj_en:.3f})'[{nxt_lbl}]")
                 last_lbl = nxt_lbl
@@ -1139,10 +1450,15 @@ def _load_external_master_audio(
 
 # -------------------- Main Orchestrator --------------------
 
-def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
+def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Optional[List[str]] = None) -> None:
     import shared_media_core as smc
 
-    cfg = resolve_runtime_cfg()
+    cfg = resolve_runtime_cfg(cli_argv=cli_argv)
+    plan = build_pipeline_plan(cfg)
+    pipeline_mode = plan["pipeline_mode"]
+    audio_source = plan["audio_source"]
+    run_id_env = str(os.environ.get("GITHUB_RUN_ID") or "").strip()
+
     width, height = _parse_resolution(cfg)
     is_land = width >= height
     max_chars = int(max(1200, int(cfg["target_minutes"]) * int(cfg["chars_per_minute_th"])))
@@ -1150,14 +1466,65 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         max_chars = 0
 
     print(
-        f"📚 [V12.4-v3 Audiobook/Verbatim] source={cfg['source_mode']} | length={cfg['clip_length']} "
-        f"(~{cfg['target_minutes']}m, cap={max_chars or 'WHOLE'} chars) | {width}x{height}@{cfg['fps']}fps | "
-        f"tts={cfg['tts_engine_mode']} ({cfg['voice_name']}) | tg={cfg['tg_target']}",
+        f"[{_bkk_ts()}] 📚 [V14.0 Audiobook {pipeline_mode}] source={cfg['source_mode']} | audio={audio_source} | "
+        f"length={cfg['clip_length']} (~{cfg['target_minutes']}m, cap={max_chars or 'WHOLE'} chars) | "
+        f"{width}x{height}@{cfg['fps']}fps | branding={cfg['branding_dir']} | tg={cfg['tg_target']}",
         flush=True,
     )
 
-    if cfg["source_mode"] == "BOOK_FILE":
+    # Step 0 (FINAL Fail-Fast): Validate and load approved DRAFT storyboard & images BEFORE any ElevenLabs / TTS call!
+    draft_storyboard: Optional[Dict[str, Any]] = None
+    draft_shot_jpgs: List[Path] = []
+    if plan["require_draft_bundle"]:
+        HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
+        draft_storyboard, draft_shot_jpgs = load_draft_bundle_failfast(
+            cfg["draft_assets_dir"],
+            cfg["draft_run_id"],
+            target_shots_dir=HF_PROJECT_DIR / "shots",
+        )
+        if audio_source == "elevenlabs":
+            import elevenlabs_tts as _el_precheck
+            _el_precheck.load_elevenlabs_config_from_env()
+
+    cur_data: Dict[str, Any] = {}
+    book_name_recorded = ""
+    part_idx = 1
+    total_parts = 1
+
+    if draft_storyboard and str(draft_storyboard.get("narration_text") or "").strip():
+        narration_text = str(draft_storyboard["narration_text"])
+        ep_code = str(draft_storyboard.get("episode_id") or "BOOK-FINAL")
+        title = str(draft_storyboard.get("title") or ep_code)
+        sutta_ref = str(draft_storyboard.get("sutta_ref") or "")
+        principle = str(draft_storyboard.get("principle") or "")
+        cfg["source_mode"] = str(draft_storyboard.get("source_mode") or cfg["source_mode"]).upper()
+        book_name_recorded = str(draft_storyboard.get("book_file") or cfg.get("book_file") or "")
+        part_idx = int(draft_storyboard.get("part_idx") or 1)
+        total_parts = int(draft_storyboard.get("total_parts") or 1)
+        next_label = str(draft_storyboard.get("next_label") or ep_code)
+        if cfg["source_mode"] == "BOOK_FILE" and book_name_recorded:
+            try:
+                cur_data = _load_book_cursor()
+                b_state = dict(cur_data.get("books", {}).get(book_name_recorded, {}))
+                ep_no = int(b_state.get("episode_no", 1))
+                nxt_part = part_idx + 1 if part_idx < total_parts else 1
+                cur_data["active_book"] = book_name_recorded
+                cur_data.setdefault("books", {})[book_name_recorded] = {
+                    "part_idx": nxt_part,
+                    "total_parts": total_parts,
+                    "episode_no": ep_no + 1,
+                    "max_chars": max_chars,
+                    "source_hash": str(draft_storyboard.get("source_hash") or b_state.get("source_hash") or ""),
+                    "last_episode_id": ep_code,
+                    "last_title": title,
+                    "completed": (part_idx >= total_parts),
+                }
+                next_label = f"{book_name_recorded} (ตอนที่ {nxt_part}/{total_parts})"
+            except Exception:
+                pass
+    elif cfg["source_mode"] == "BOOK_FILE":
         book_path = _find_book_file(cfg["book_file"])
+        book_name_recorded = book_path.name
         full_text = extract_book_text(book_path)
         if len(full_text) < 40:
             raise RuntimeError(f"เนื้อหาในไฟล์ {book_path.name} สั้นเกินไปหรือว่างเปล่า")
@@ -1261,216 +1628,323 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         print(f"⏸️ [SCRIPT_ONLY_REVIEW] ส่งร่าง {ep_code} ({len(narration_text):,} ตัวอักษร) ลงชีตแล้ว ไม่เรนเดอร์", flush=True)
         return
 
-    # 1) เจนเสียงพากย์แยกท่อน (Gemini AI Studio Free API Key น้ำเสียงพระไตรปิฎก + Fallback Edge-TTS)
+    # 1) เตรียมท่อนเสียงตาม audio_source (free / elevenlabs / external_url)
     HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
     audio_dir = HF_PROJECT_DIR / "audio"
+    qa_chunk_cap = min(int(cfg["max_tts_chunk_chars"]), 480) if _is_dual_qa_mode(cfg) else int(cfg["max_tts_chunk_chars"])
     if cfg["source_mode"] == "BOOK_FILE":
-        qa_chunk_cap = min(int(cfg["max_tts_chunk_chars"]), 480) if _is_dual_qa_mode(cfg) else int(cfg["max_tts_chunk_chars"])
         _qa_pairs = _v125_split_qa_segments(narration_text, voice_mode=cfg.get("voice_mode", "DUAL_MOM_SON"), max_chars=qa_chunk_cap)
         cfg["_qa_pairs"] = _qa_pairs
         segments = [t for _, t in _qa_pairs]
     else:
+        _qa_pairs = []
         segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
-    print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง", flush=True)
+    print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง (audio_source={audio_source})", flush=True)
+
     ext_audio_url = str(cfg.get("external_audio_url") or "").strip()
     ext_audio_path = str(cfg.get("external_audio_path") or "").strip()
-    using_external_audio = bool(ext_audio_url or ext_audio_path)
-    if using_external_audio:
+
+    if audio_source == "elevenlabs":
+        import elevenlabs_tts as _el_tts
+
+        _norm_fn = (
+            (lambda s: _normalize_dual_qa_tts_text(s, pure_engine))
+            if _is_dual_qa_mode(cfg) else
+            pure_engine._normalize_dharma_tts_text
+        )
+        el_out = _el_tts.synthesize_dual_speaker_audiobook(
+            _qa_pairs if (cfg["source_mode"] == "BOOK_FILE" and _qa_pairs) else narration_text,
+            audio_dir,
+            turn_silence_sec=0.60,
+            max_chars=qa_chunk_cap,
+            text_normalizer=_norm_fn,
+        )
+        seg_wavs = list(el_out["seg_wavs"])
+        seg_durs = list(el_out["seg_durs"])
+        segments = list(el_out["seg_texts"])
+        cfg["_qa_pairs"] = [(str(t["role"]), str(t["text"])) for t in el_out["turns"]]
+        voice_master_wav = Path(el_out["episode_voice_master_wav"])
+        voice_lbl = str(el_out["voice_label"])
+        using_external_audio = True
+    elif audio_source == "external_url" or bool(ext_audio_url or ext_audio_path):
         seg_wavs, seg_durs, voice_master_wav, voice_lbl = _load_external_master_audio(
             ext_audio_url, ext_audio_path, segments, audio_dir, pure_engine
         )
+        using_external_audio = True
     else:
         seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
+        using_external_audio = False
+
     total_dur = round(sum(seg_durs), 3)
 
-    # 2) คำนวณจำนวนภาพผูกกับความยาวเสียงจริง -> สั่ง Gemini API คิดพรอมพ์ทีละ batch -> เจนภาพด้วย CF FLUX (+ Retry 1 รอบ)
-    sec_per_img = max(5.0, float(cfg["seconds_per_image"]))
-    n_needed = max(2, int(np.ceil(total_dur / sec_per_img)))
-    n_images = min(int(cfg["max_images_cap"]), n_needed)
-    print(
-        f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ (ทุก ~{total_dur / max(1, n_images):.1f}s | ตั้งเป้า {sec_per_img:.0f}s/ภาพ, cap={cfg['max_images_cap']}) "
-        f"({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...",
-        flush=True,
-    )
-    prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
-    shots_dir = HF_PROJECT_DIR / "shots"
-    shots_dir.mkdir(parents=True, exist_ok=True)
-    _fb_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
-    safe_fallback_p = (
-        f"flat hand-drawn soft muted warm wax crayon and oil pastel storybook illustration on visible textured cream cotton sketchbook paper, "
-        f"gentle smudged chalky pastel strokes and matte grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
-        f"cozy muted earthy honey-amber and sage-green pastel palette, {_fb_frame}, no text, no watermark, no letters"
-        if cfg["source_mode"] == "BOOK_FILE" else (
-            f"flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on visible textured cream cotton sketchbook paper, "
-            f"gentle smudged chalky pastel strokes and matte grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
-            f"glowing honey-amber earthen oil lamp, soft muted dusty-indigo twilight sky, {_fb_frame}, no text, no watermark, no letters"
-        )
-    )
-    ok_map: Dict[int, Path] = {}
-
-    def _run_flux_batch(indices: List[int], workers: int, req_timeout: int) -> None:
-        with ThreadPoolExecutor(max_workers=min(workers, max(1, len(indices)))) as pool:
-            futs = {
-                pool.submit(
-                    smc.generate_flux_image_failfast,
-                    prompts[i - 1],
-                    shots_dir / f"shot_{i:02d}.jpg",
-                    (width, height),
-                    i,
-                    req_timeout,
-                    safe_fallback_p,
-                ): i
-                for i in indices
-            }
-            for fut in as_completed(futs):
-                idx_s = futs[fut]
-                try:
-                    if fut.result() and (shots_dir / f"shot_{idx_s:02d}.jpg").exists():
-                        ok_map[idx_s] = shots_dir / f"shot_{idx_s:02d}.jpg"
-                except Exception as ex:
-                    print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
-
-    _run_flux_batch(list(range(1, n_images + 1)), workers=6, req_timeout=35)
-    missing_shots = [i for i in range(1, n_images + 1) if i not in ok_map]
-    if missing_shots:
-        print(f"🔁 [CF FLUX Retry] เหลือ {len(missing_shots)} ภาพที่ยังไม่สำเร็จ -> รอ 2s แล้วลองใหม่ (2 workers)", flush=True)
-        time.sleep(2.0)
-        _run_flux_batch(missing_shots, workers=2, req_timeout=45)
-
-    shot_jpgs = [ok_map[k] for k in sorted(ok_map.keys())]
-    if not shot_jpgs:
-        shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
-    print(f"✅ เจนภาพสำเร็จ {len(ok_map)}/{n_images} ภาพ", flush=True)
-
-    # 2.5) V13.7 Pre-Render AI QC Agent (ตรวจเสียง WAV + Edge fallback + ตรวจภาพ Vision จริง ไม่หลอกว่าผ่าน!)
+    # 2) Stage Routing: DRAFT = เจนภาพ CF FLUX + IQC Grid + Export draft-assets | FINAL = ข้ามเจนภาพ & ข้าม IQC Grid 100%
     _qc_audio_lbl = "DISABLED"
     _qc_vis_lbl = "DISABLED"
-    if os.environ.get("ENABLE_AUDIOBOOK_QC", "true").strip().lower() in ("1", "true", "yes", "on"):
-        try:
-            import audiobook_qc_agent as _qc_ag
-            _qc_keys = list(pure_engine._get_gemini_keys() or [])
-            _qc_pairs = cfg.get("_qa_pairs") or [("MALE", s) for s in segments]
-            _qc_is_book = (cfg["source_mode"] == "BOOK_FILE")
-            _qc_vn = str(cfg.get("voice_name") or "Charon").strip()
-            _qc_is_fem = _qc_vn.lower() in ("aoede", "kore", "leda", "zephyr")
-            _qc_vmap = {
-                "MOM": ("Vindemiatrix", "th-TH-PremwadeeNeural", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
-                "SON": ("Orus", "th-TH-NiwatNeural", "Polite, earnest young Thai man asking his mother a heartfelt question"),
-                "MALE": (_qc_vn if not _qc_is_book else "Charon", "th-TH-AcharaNeural" if (not _qc_is_book and _qc_is_fem) else "th-TH-NiwatNeural", "Warm, calm, grounded Thai narrator speaking steadily"),
-            }
-            _qc_is_dual_qa = _is_dual_qa_mode(cfg)
-            def _qc_resynth_one(seg_i: int):
-                spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
-                gv_i, ev_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
-                tts_txt_q = _normalize_dual_qa_tts_text(txt_i, pure_engine) if _qc_is_dual_qa else pure_engine._normalize_dharma_tts_text(txt_i)
-                out_w = seg_wavs[seg_i]
-                sp_v = float(cfg.get("voice_speed") or 0.95)
-                pad_q = (
-                    _dual_qa_pad_tail(_qc_pairs, seg_i)
-                    if _qc_is_dual_qa else
-                    (1.25 if seg_i == len(segments) - 1 else (0.75 if (seg_i + 1 < len(_qc_pairs) and _qc_pairs[seg_i + 1][0] != spk_i) else 0.45))
-                )
-                raw_w = out_w.with_name(f"_qc_raw_{seg_i + 1:03d}.wav")
-                ok_q = False
-                if _qc_keys and (time.time() >= _TTS_PAUSE_UNTIL):
-                    rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)]
-                    if pure_engine._try_gemini_tts_chunk(tts_txt_q, gv_i, rot_k, raw_w, hint_i) and raw_w.exists() and raw_w.stat().st_size > 2000:
-                        if _qc_is_dual_qa:
-                            _postprocess_dual_qa_audio(raw_w, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=True)
-                        else:
-                            af_q = smc.build_thai_tts_audio_filter(trim_silence=True, speed=sp_v, pad_tail=pad_q)
-                            smc.postprocess_tts_to_wav(raw_w, out_w, af_filter=af_q)
-                        raw_w.unlink(missing_ok=True)
-                        ok_q = True
-                if not ok_q:
-                    raw_w.unlink(missing_ok=True)
-                    pct_q = int(round((sp_v - 1.0) * 100))
-                    edge_mp3_q = out_w.with_name(f"_qc_edge_{seg_i + 1:03d}.mp3")
-                    subprocess.run(
-                        [sys.executable, "-m", "edge_tts", "--voice", ev_i, f"--rate={pct_q:+d}%", "--text", tts_txt_q, "--write-media", str(edge_mp3_q)],
-                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
-                    )
-                    if _qc_is_dual_qa:
-                        _postprocess_dual_qa_audio(edge_mp3_q, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=False)
-                    else:
-                        af_qe = smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_q)
-                        smc.postprocess_tts_to_wav(edge_mp3_q, out_w, af_filter=af_qe)
-                    edge_mp3_q.unlink(missing_ok=True)
-                return out_w, pure_engine._probe_duration(out_w)
+    prompts: List[str] = []
 
-            if using_external_audio:
-                _qc_audio = {
-                    "skipped": True,
-                    "reason": "external_audio",
-                    "total_segments": len(seg_wavs),
-                    "initial_failed": 0,
-                    "repaired": [],
-                    "still_bad": [],
+    if not plan["run_image_generation"]:
+        shot_jpgs = list(draft_shot_jpgs)
+        n_images = len(shot_jpgs)
+        ok_count = len(shot_jpgs)
+        _qc_audio_lbl = f"SKIPPED (FINAL/{audio_source})"
+        _qc_vis_lbl = f"SKIPPED (Reused DRAFT #{cfg['draft_run_id']}, {ok_count} QC-passed shots)"
+        print(
+            f"[{_bkk_ts()}] ⏭️ [FINAL Mode] ใช้ภาพที่ผ่าน QC จาก Draft Run #{cfg['draft_run_id']} ({ok_count} ภาพ | "
+            f"คำนวณจังหวะภาพใหม่ ~{total_dur / max(1, ok_count):.1f}s/ภาพ สำหรับเสียงจริง {total_dur:.1f}s) "
+            f"— ข้ามการเจนภาพและข้าม IQC Grid 100%",
+            flush=True,
+        )
+        (HF_PROJECT_DIR / "qc_report.json").write_text(
+            json.dumps(
+                {
+                    "pipeline_mode": "FINAL",
+                    "draft_run_id": cfg["draft_run_id"],
+                    "audio_source": audio_source,
+                    "audio_qc": {"skipped": True, "reason": f"FINAL_{audio_source}"},
+                    "vision_qc": {"skipped": True, "reason": "FINAL_REUSED_DRAFT_ASSETS", "reused_shots": ok_count},
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    else:
+        sec_per_img = max(5.0, float(cfg["seconds_per_image"]))
+        n_needed = max(2, int(np.ceil(total_dur / sec_per_img)))
+        n_images = min(int(cfg["max_images_cap"]), n_needed)
+        print(
+            f"🎨 เจนภาพประกอบ CF FLUX {n_images} ภาพ (ทุก ~{total_dur / max(1, n_images):.1f}s | ตั้งเป้า {sec_per_img:.0f}s/ภาพ, cap={cfg['max_images_cap']}) "
+            f"({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...",
+            flush=True,
+        )
+        prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
+        shots_dir = HF_PROJECT_DIR / "shots"
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        _fb_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
+        safe_fallback_p = (
+            f"flat hand-drawn soft muted warm wax crayon and oil pastel storybook illustration on visible textured cream cotton sketchbook paper, "
+            f"gentle smudged chalky pastel strokes and matte grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
+            f"cozy muted earthy honey-amber and sage-green pastel palette, {_fb_frame}, no text, no watermark, no letters"
+            if cfg["source_mode"] == "BOOK_FILE" else (
+                f"flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on visible textured cream cotton sketchbook paper, "
+                f"gentle smudged chalky pastel strokes and matte grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
+                f"glowing honey-amber earthen oil lamp, soft muted dusty-indigo twilight sky, {_fb_frame}, no text, no watermark, no letters"
+            )
+        )
+        ok_map: Dict[int, Path] = {}
+
+        def _run_flux_batch(indices: List[int], workers: int, req_timeout: int) -> None:
+            with ThreadPoolExecutor(max_workers=min(workers, max(1, len(indices)))) as pool:
+                futs = {
+                    pool.submit(
+                        smc.generate_flux_image_failfast,
+                        prompts[i - 1],
+                        shots_dir / f"shot_{i:02d}.jpg",
+                        (width, height),
+                        i,
+                        req_timeout,
+                        safe_fallback_p,
+                    ): i
+                    for i in indices
                 }
-                print("ℹ️ [Audio QC] ข้ามการเจนซ่อมเสียง (ใช้ไฟล์เสียงภายนอก EXTERNAL_AUDIO_URL/PATH โดยตรง)", flush=True)
-            else:
-                _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
-                if _qc_audio.get("repaired"):
-                    smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
-                    total_dur = round(sum(seg_durs), 3)
+                for fut in as_completed(futs):
+                    idx_s = futs[fut]
+                    try:
+                        if fut.result() and (shots_dir / f"shot_{idx_s:02d}.jpg").exists():
+                            ok_map[idx_s] = shots_dir / f"shot_{idx_s:02d}.jpg"
+                    except Exception as ex:
+                        print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
 
-            _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
-            _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
-            _qc_style = (
-                f"chalky matte pastel crayon strokes, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark, no letters"
-                if _qc_is_book else
-                f"chalky matte pastel crayon strokes, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark, no letters"
-            )
-            _qc_fb = (
-                f"flat hand-drawn soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}, no text, no watermark, no letters"
-                if _qc_is_book else safe_fallback_p
-            )
-            _qc_vis = _qc_ag.qc_and_repair_shots_vision(
-                shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
-                is_book=_qc_is_book,
-                width=width, height=height,
-                keys=_qc_keys, smc=smc, max_rounds=3, max_repairs_per_round=15,
-            )
-            (HF_PROJECT_DIR / "qc_report.json").write_text(
-                json.dumps({"audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            _qc_audio_lbl = (
-                "SKIPPED (External Audio)"
-                if using_external_audio else
-                f"ตรวจ {_qc_audio.get('total_segments', 0)} ท่อน | ซ่อมผ่าน {len(_qc_audio.get('repaired') or [])} | ค้างเสีย {len(_qc_audio.get('still_bad') or [])}"
-            )
-            _qc_errs = "; ".join(_qc_vis.get("api_errors") or [])[:120]
-            _qc_vis_lbl = (
-                f"{_qc_vis.get('status', 'UNKNOWN')} | กริด {_qc_vis.get('grids_ok', 0)}/{_qc_vis.get('grids_total', 0)} "
-                f"| ตรวจจริง {_qc_vis.get('checked', 0)}/{_qc_vis.get('total_shots', len(shot_jpgs))} ภาพ "
-                f"| เจนซ่อม {_qc_vis.get('repaired_count', 0)} | ค้างไม่ผ่าน {len(_qc_vis.get('still_bad') or [])}"
-                + (f" | err={_qc_errs}" if _qc_errs else "")
-            )
-        except Exception as _qce:
-            _err_msg = f"{type(_qce).__name__}: {str(_qce)[:160]}"
-            _qc_audio_lbl = f"ERROR ({_err_msg[:80]})"
-            _qc_vis_lbl = f"ERROR ({_err_msg[:80]})"
-            print(f"⚠️ [V13.5 AI QC Error] {_err_msg}", flush=True)
+        _run_flux_batch(list(range(1, n_images + 1)), workers=6, req_timeout=35)
+        missing_shots = [i for i in range(1, n_images + 1) if i not in ok_map]
+        if missing_shots:
+            print(f"🔁 [CF FLUX Retry] เหลือ {len(missing_shots)} ภาพที่ยังไม่สำเร็จ -> รอ 2s แล้วลองใหม่ (2 workers)", flush=True)
+            time.sleep(2.0)
+            _run_flux_batch(missing_shots, workers=2, req_timeout=45)
+
+        shot_jpgs = [ok_map[k] for k in sorted(ok_map.keys())]
+        if not shot_jpgs:
+            shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
+        ok_count = len(ok_map)
+        print(f"✅ เจนภาพสำเร็จ {ok_count}/{n_images} ภาพ", flush=True)
+
+        # 2.5) V13.7 Pre-Render AI QC Agent (IQC Grid Vision QC — ทำงานเต็มระบบในโหมด DRAFT)
+        if plan["run_iqc_grid"]:
             try:
-                (HF_PROJECT_DIR / "qc_report.json").write_text(json.dumps({"error": _err_msg}, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+                import audiobook_qc_agent as _qc_ag
+                _qc_keys = list(pure_engine._get_gemini_keys() or [])
+                _qc_pairs = cfg.get("_qa_pairs") or [("MALE", s) for s in segments]
+                _qc_is_book = (cfg["source_mode"] == "BOOK_FILE")
+                _qc_vn = str(cfg.get("voice_name") or "Charon").strip()
+                _qc_is_fem = _qc_vn.lower() in ("aoede", "kore", "leda", "zephyr")
+                _qc_vmap = {
+                    "MOM": ("Vindemiatrix", "th-TH-PremwadeeNeural", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
+                    "SON": ("Orus", "th-TH-NiwatNeural", "Polite, earnest young Thai man asking his mother a heartfelt question"),
+                    "MALE": (_qc_vn if not _qc_is_book else "Charon", "th-TH-AcharaNeural" if (not _qc_is_book and _qc_is_fem) else "th-TH-NiwatNeural", "Warm, calm, grounded Thai narrator speaking steadily"),
+                }
+                _qc_is_dual_qa = _is_dual_qa_mode(cfg)
+
+                def _qc_resynth_one(seg_i: int):
+                    spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
+                    gv_i, ev_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
+                    tts_txt_q = _normalize_dual_qa_tts_text(txt_i, pure_engine) if _qc_is_dual_qa else pure_engine._normalize_dharma_tts_text(txt_i)
+                    out_w = seg_wavs[seg_i]
+                    sp_v = float(cfg.get("voice_speed") or 0.95)
+                    pad_q = (
+                        _dual_qa_pad_tail(_qc_pairs, seg_i)
+                        if _qc_is_dual_qa else
+                        (1.25 if seg_i == len(segments) - 1 else (0.75 if (seg_i + 1 < len(_qc_pairs) and _qc_pairs[seg_i + 1][0] != spk_i) else 0.45))
+                    )
+                    raw_w = out_w.with_name(f"_qc_raw_{seg_i + 1:03d}.wav")
+                    ok_q = False
+                    if _qc_keys and (time.time() >= _TTS_PAUSE_UNTIL):
+                        rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)]
+                        if pure_engine._try_gemini_tts_chunk(tts_txt_q, gv_i, rot_k, raw_w, hint_i) and raw_w.exists() and raw_w.stat().st_size > 2000:
+                            if _qc_is_dual_qa:
+                                _postprocess_dual_qa_audio(raw_w, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=True)
+                            else:
+                                af_q = smc.build_thai_tts_audio_filter(trim_silence=True, speed=sp_v, pad_tail=pad_q)
+                                smc.postprocess_tts_to_wav(raw_w, out_w, af_filter=af_q)
+                            raw_w.unlink(missing_ok=True)
+                            ok_q = True
+                    if not ok_q:
+                        raw_w.unlink(missing_ok=True)
+                        pct_q = int(round((sp_v - 1.0) * 100))
+                        edge_mp3_q = out_w.with_name(f"_qc_edge_{seg_i + 1:03d}.mp3")
+                        subprocess.run(
+                            [sys.executable, "-m", "edge_tts", "--voice", ev_i, f"--rate={pct_q:+d}%", "--text", tts_txt_q, "--write-media", str(edge_mp3_q)],
+                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
+                        )
+                        if _qc_is_dual_qa:
+                            _postprocess_dual_qa_audio(edge_mp3_q, out_w, speed=sp_v, pad_tail=pad_q, is_gemini=False)
+                        else:
+                            af_qe = smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_q)
+                            smc.postprocess_tts_to_wav(edge_mp3_q, out_w, af_filter=af_qe)
+                        edge_mp3_q.unlink(missing_ok=True)
+                    return out_w, pure_engine._probe_duration(out_w)
+
+                if using_external_audio or not plan["run_audio_qc"]:
+                    _qc_audio = {
+                        "skipped": True,
+                        "reason": audio_source,
+                        "total_segments": len(seg_wavs),
+                        "initial_failed": 0,
+                        "repaired": [],
+                        "still_bad": [],
+                    }
+                    print(f"ℹ️ [Audio QC] ข้ามการเจนซ่อมเสียง (audio_source={audio_source})", flush=True)
+                else:
+                    _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
+                    if _qc_audio.get("repaired"):
+                        smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
+                        total_dur = round(sum(seg_durs), 3)
+
+                _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
+                _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
+                _qc_style = (
+                    f"chalky matte pastel crayon strokes, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark, no letters"
+                    if _qc_is_book else
+                    f"chalky matte pastel crayon strokes, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark, no letters"
+                )
+                _qc_fb = (
+                    f"flat hand-drawn soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}, no text, no watermark, no letters"
+                    if _qc_is_book else safe_fallback_p
+                )
+                _qc_vis = _qc_ag.qc_and_repair_shots_vision(
+                    shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
+                    is_book=_qc_is_book,
+                    width=width, height=height,
+                    keys=_qc_keys, smc=smc, max_rounds=3, max_repairs_per_round=15,
+                )
+                (HF_PROJECT_DIR / "qc_report.json").write_text(
+                    json.dumps({"pipeline_mode": pipeline_mode, "audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                _qc_audio_lbl = (
+                    f"SKIPPED ({audio_source})"
+                    if (using_external_audio or not plan["run_audio_qc"]) else
+                    f"ตรวจ {_qc_audio.get('total_segments', 0)} ท่อน | ซ่อมผ่าน {len(_qc_audio.get('repaired') or [])} | ค้างเสีย {len(_qc_audio.get('still_bad') or [])}"
+                )
+                _qc_errs = "; ".join(_qc_vis.get("api_errors") or [])[:120]
+                _qc_vis_lbl = (
+                    f"{_qc_vis.get('status', 'UNKNOWN')} | กริด {_qc_vis.get('grids_ok', 0)}/{_qc_vis.get('grids_total', 0)} "
+                    f"| ตรวจจริง {_qc_vis.get('checked', 0)}/{_qc_vis.get('total_shots', len(shot_jpgs))} ภาพ "
+                    f"| เจนซ่อม {_qc_vis.get('repaired_count', 0)} | ค้างไม่ผ่าน {len(_qc_vis.get('still_bad') or [])}"
+                    + (f" | err={_qc_errs}" if _qc_errs else "")
+                )
+            except Exception as _qce:
+                _err_msg = f"{type(_qce).__name__}: {str(_qce)[:160]}"
+                _qc_audio_lbl = f"ERROR ({_err_msg[:80]})"
+                _qc_vis_lbl = f"ERROR ({_err_msg[:80]})"
+                print(f"⚠️ [V13.5 AI QC Error] {_err_msg}", flush=True)
+                try:
+                    (HF_PROJECT_DIR / "qc_report.json").write_text(json.dumps({"error": _err_msg}, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+
+        # 2.8) Export QC-passed images + storyboard.json for 30-day GitHub Actions Artifact (`draft-assets-<run_id>`)
+        if plan["export_draft_bundle"]:
+            storyboard_payload = {
+                "pipeline_mode": "DRAFT",
+                "draft_run_id": run_id_env,
+                "episode_id": ep_code,
+                "title": title,
+                "sutta_ref": sutta_ref,
+                "principle": principle,
+                "source_mode": cfg["source_mode"],
+                "book_file": book_name_recorded,
+                "part_idx": part_idx,
+                "total_parts": total_parts,
+                "next_label": next_label,
+                "aspect_ratio": cfg["aspect_ratio"],
+                "width": width,
+                "height": height,
+                "draft_duration_sec": total_dur,
+                "narration_text": narration_text,
+                "segments": segments,
+                "prompts": prompts,
+                "qc_vision_summary": _qc_vis_lbl,
+            }
+            export_draft_bundle(Path(cfg["draft_assets_dir"]), storyboard_payload, shot_jpgs)
 
     # 3) มิกซ์เสียงพากย์ + เพลงคลอ
     master_audio_wav = pure_engine._build_master_audio_wav(
         HF_PROJECT_DIR, audio_dir, total_dur, bgm_vol=float(cfg["bgm_volume"])
     )
 
-    # 4) เรนเดอร์ MP4 คลิปยาวด้วย Fast FFmpeg + ซับ Chromium (ซิงก์ซับตามคลื่นเสียง WAV จริง + เฟรมเป๊ะไม่เหลื่อม)
+    # 4) เรนเดอร์ MP4 คลิปยาว + Branding (`intro_cover.png` / `logo_luktham_maetob.png`) + ซับซิงก์ตามคลื่นเสียงจริง
+    branding_assets = resolve_branding_assets(
+        cfg.get("branding_dir", "assets/branding"),
+        work_dir=HF_PROJECT_DIR,
+        width=width,
+        height=height,
+    )
     final_mp4 = REPO_ROOT / f"tripitaka_{ep_code.lower()}.mp4"
     _render_long_video_ffmpeg(
-        segments, seg_durs, shot_jpgs, master_audio_wav, final_mp4, cfg, pure_engine, HF_PROJECT_DIR, seg_wavs=seg_wavs
+        segments,
+        seg_durs,
+        shot_jpgs,
+        master_audio_wav,
+        final_mp4,
+        cfg,
+        pure_engine,
+        HF_PROJECT_DIR,
+        seg_wavs=seg_wavs,
+        branding=branding_assets,
     )
     mb = final_mp4.stat().st_size / (1024 * 1024)
-    print(f"🎉 [V12.4-v3 Done] {final_mp4.name} | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) | {mb:.1f} MB | {width}x{height}@{cfg['fps']}fps", flush=True)
+    print(
+        f"[{_bkk_ts()}] 🎉 [V14.0 {pipeline_mode} Done] {final_mp4.name} | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) "
+        f"| {mb:.1f} MB | {width}x{height}@{cfg['fps']}fps",
+        flush=True,
+    )
 
     # 5) เขียน meta.json + SKIP_HF_RENDER=true เพื่อให้ deliver_tripitaka_clip.py ส่ง Telegram/Drive ต่อทันที
     meta_obj = {
+        "pipeline_mode": pipeline_mode,
+        "run_id": run_id_env,
+        "draft_run_id": cfg.get("draft_run_id", ""),
+        "audio_source": audio_source,
         "episode_id": ep_code,
         "episode_code": ep_code,
         "title": title,
@@ -1492,28 +1966,34 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     (HF_PROJECT_DIR / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_gh_env("SKIP_HF_RENDER", "true")
 
-    # 6) บันทึก Cursor แยกตามโหมด
-    if cfg["source_mode"] == "BOOK_FILE":
-        _save_book_cursor(cur_data)
+    # 6) บันทึก Cursor เฉพาะรอบ FINAL (รอบ DRAFT ยังไม่เลื่อนตอน เพื่อให้ FINAL รันตอนเดิมได้เป๊ะ)
+    if plan["advance_book_cursor"]:
+        if cfg["source_mode"] == "BOOK_FILE":
+            if cur_data:
+                _save_book_cursor(cur_data)
+        else:
+            if cur_data:
+                trip_mod.save_cursor(cur_data)
     else:
-        trip_mod.save_cursor(cur_data)
+        print(f"[{_bkk_ts()}] ⏸️ [DRAFT Mode] ยังไม่เลื่อน Book Cursor เพื่อรอเรนเดอร์ FINAL ของตอน {ep_code}", flush=True)
 
-    pure_engine._log_to_dharma_sheet(script_obj, voice_lbl)
+    pure_engine._log_to_dharma_sheet(script_obj, f"[{pipeline_mode}] {voice_lbl}")
 
     gh_sum = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if gh_sum:
         try:
             lines = [
-                "## 🎧 สรุปการผลิตหนังสือเสียง / อ่านตรงฉบับ (Tripitaka V12.4-v3)",
+                f"## 🎧 สรุปการผลิตหนังสือเสียง ({pipeline_mode} Mode — V14.0)",
                 "| รายการ | ข้อมูล |",
                 "| :--- | :--- |",
+                f"| **โหมด / Run ID** | `{pipeline_mode}` (Run ID: `{run_id_env or '-'}` / Draft Source: `{cfg.get('draft_run_id') or '-'}`) |",
                 f"| **รหัสตอน / ชื่อเรื่อง** | `{ep_code}` — {title} |",
                 f"| **แหล่งข้อมูล** | `{cfg['source_mode']}` (VERBATIM 100%) |",
                 f"| **ความยาว / ขนาดไฟล์** | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) / {mb:.1f} MB |",
-                f"| **สัดส่วนภาพ / เฟรมเรต** | {width}x{height} @ {cfg['fps']} fps ({len(ok_map)}/{n_images} ภาพ CF FLUX) |",
-                f"| **เสียงพากย์** | {voice_lbl} |",
-                f"| **Audio QC (Step 4)** | {_qc_audio_lbl} |",
-                f"| **Vision QC (Step 4)** | {_qc_vis_lbl} |",
+                f"| **สัดส่วนภาพ / เฟรมเรต** | {width}x{height} @ {cfg['fps']} fps ({ok_count}/{n_images} ภาพ) |",
+                f"| **เสียงพากย์ (`{audio_source}`)** | {voice_lbl} |",
+                f"| **Audio QC** | {_qc_audio_lbl} |",
+                f"| **Vision QC (IQC Grid)** | {_qc_vis_lbl} |",
                 f"| **⏭️ รอบถัดไป** | `{next_label}` |",
                 "",
             ]
@@ -2117,4 +2597,5 @@ def _v126_plan_scene_matched_prompts(
 if __name__ == "__main__":
     import dharma_pure_60s_engine as _pure_eng
     import tripitaka_84000_engine as _trip_eng
-    run_tripitaka_audiobook_mode(_pure_eng, _trip_eng)
+    _CLI_OVERRIDES.update(parse_engine_cli_args(sys.argv[1:]))
+    run_tripitaka_audiobook_mode(_pure_eng, _trip_eng, cli_argv=sys.argv[1:])

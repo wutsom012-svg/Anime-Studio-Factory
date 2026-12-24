@@ -9,6 +9,28 @@ on:
       - 'episodes/tripitaka_books/*.md'
   workflow_dispatch:
     inputs:
+      mode:
+        description: '0. โหมดการผลิต (DRAFT = เจนภาพ+ตรวจ IQC Grid+คลิปตัวอย่างฟรี, FINAL = ดึงภาพ DRAFT+พากย์เสียงจริง)'
+        type: choice
+        required: false
+        default: 'DRAFT'
+        options:
+          - 'DRAFT'
+          - 'FINAL'
+      draft_run_id:
+        description: '0.1 Draft Run ID ต้นทาง (บังคับใส่เมื่อเลือกโหมด FINAL เพื่อดึงภาพที่ผ่าน IQC แล้ว)'
+        type: string
+        required: false
+        default: ''
+      audio_source:
+        description: '0.2 แหล่งเสียงพากย์ (free = Gemini/Edge ฟรี, elevenlabs = ElevenLabs คู่แม่-ลูก, external_url = ลิงก์ WAV ภายนอก)'
+        type: choice
+        required: false
+        default: 'free'
+        options:
+          - 'free'
+          - 'elevenlabs'
+          - 'external_url'
       book_file:
         description: '1. ชื่อไฟล์ใน episodes/tripitaka_books/ (เว้นว่าง = อ่านไฟล์ล่าสุดอัตโนมัติ)'
         type: string
@@ -59,13 +81,14 @@ on:
         required: false
         default: '100'
       external_audio_url:
-        description: '8. ลิงก์ไฟล์เสียงพากย์ภายนอก master_audio.wav (เช่น จาก Colab VoxCPM2; เว้นว่าง = ใช้ TTS ในระบบ)'
+        description: '8. ลิงก์ไฟล์เสียงพากย์ภายนอก master_audio.wav (เช่น จาก Colab VoxCPM2; เว้นว่าง = ใช้ตาม audio_source)'
         type: string
         required: false
         default: ''
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   audiobook-render:
@@ -76,6 +99,55 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
+
+      - name: Validate FINAL Mode Inputs (Fail-Fast before TTS)
+        if: inputs.mode == 'FINAL'
+        env:
+          DRAFT_ID: ${{ inputs.draft_run_id }}
+          AUDIO_SRC: ${{ inputs.audio_source || 'free' }}
+          EXT_URL: ${{ inputs.external_audio_url }}
+          EL_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          EL_AJARN: ${{ secrets.ELEVENLABS_VOICE_AJARN }}
+          EL_PHIPAN: ${{ secrets.ELEVENLABS_VOICE_PHIPAN }}
+        run: |
+          if [ -z "${DRAFT_ID}" ] || ! echo "${DRAFT_ID}" | grep -Eq '^[0-9]+$'; then
+            echo "::error::โหมด FINAL ต้องระบุ draft_run_id (ตัวเลข GitHub Run ID จากรอบ DRAFT) ก่อนรันเสมอ"
+            exit 1
+          fi
+          if [ "${AUDIO_SRC}" = "external_url" ] && [ -z "${EXT_URL}" ]; then
+            echo "::error::เลือก audio_source=external_url แต่ไม่ได้ใส่ external_audio_url"
+            exit 1
+          fi
+          if [ "${AUDIO_SRC}" = "elevenlabs" ]; then
+            if [ -z "${EL_KEY}" ] || [ -z "${EL_AJARN}" ] || [ -z "${EL_PHIPAN}" ]; then
+              echo "::error::ขาด GitHub Secrets สำหรับ ElevenLabs (ELEVENLABS_API_KEY / ELEVENLABS_VOICE_AJARN / ELEVENLABS_VOICE_PHIPAN)"
+              exit 1
+            fi
+          fi
+          echo "✅ ตรวจสอบพารามิเตอร์โหมด FINAL ผ่าน (draft_run_id=${DRAFT_ID}, audio_source=${AUDIO_SRC})"
+
+      - name: Download Approved Draft Assets (Fail-Fast before ElevenLabs)
+        if: inputs.mode == 'FINAL'
+        uses: actions/download-artifact@v4
+        with:
+          name: draft-assets-${{ inputs.draft_run_id }}
+          run-id: ${{ inputs.draft_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: _hf_project/draft_bundle
+
+      - name: Verify Downloaded Draft Storyboard & Images
+        if: inputs.mode == 'FINAL'
+        run: |
+          if [ ! -s "_hf_project/draft_bundle/storyboard.json" ]; then
+            echo "::error::ไม่พบไฟล์ storyboard.json ใน artifact draft-assets-${{ inputs.draft_run_id }}"
+            exit 1
+          fi
+          SHOT_COUNT=$(find _hf_project/draft_bundle/shots -maxdepth 1 -type f \( -name '*.jpg' -o -name '*.jpeg' -o -name '*.png' \) 2>/dev/null | wc -l | tr -d ' ')
+          if [ "${SHOT_COUNT:-0}" -lt 1 ]; then
+            echo "::error::ไม่พบไฟล์ภาพที่ผ่าน QC ใน _hf_project/draft_bundle/shots/"
+            exit 1
+          fi
+          echo "✅ ดึงภาพ DRAFT สำเร็จ (${SHOT_COUNT} ภาพ + storyboard.json) — ข้ามการเจนภาพและข้าม IQC Grid 100%"
 
       - name: Setup Python 3.11 & Node 20
         uses: actions/setup-python@v5
@@ -107,8 +179,13 @@ jobs:
           echo "book_file=${BOOK_IN}" >> "$GITHUB_OUTPUT"
           echo "📚 Target Book: ${BOOK_IN:-<auto-first>}"
 
-      - name: Render Audiobook MP4 (Verbatim 100% + Dual Voice + CF FLUX)
+      - name: Render Audiobook MP4 (DRAFT / FINAL Pipeline)
         env:
+          PIPELINE_MODE: ${{ inputs.mode || 'DRAFT' }}
+          DRAFT_RUN_ID: ${{ inputs.draft_run_id || '' }}
+          DRAFT_ASSETS_DIR: _hf_project/draft_bundle
+          AUDIO_SOURCE: ${{ inputs.audio_source || 'free' }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           SOURCE_MODE: BOOK_FILE
           BOOK_FILE: ${{ steps.detect.outputs.book_file }}
           ASPECT_RATIO: ${{ inputs.aspect_ratio || '16:9' }}
@@ -124,10 +201,22 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_AJARN: ${{ secrets.ELEVENLABS_VOICE_AJARN }}
+          ELEVENLABS_VOICE_PHIPAN: ${{ secrets.ELEVENLABS_VOICE_PHIPAN }}
           SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '10' }}
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '100' }}
           EXTERNAL_AUDIO_URL: ${{ inputs.external_audio_url || '' }}
-        run: python scripts/tripitaka_audiobook_engine.py
+        run: python scripts/tripitaka_audiobook_engine.py --branding-dir assets/branding
+
+      - name: Upload QC-Passed Draft Assets Artifact (30d)
+        if: (inputs.mode || 'DRAFT') == 'DRAFT'
+        uses: actions/upload-artifact@v4
+        with:
+          name: draft-assets-${{ github.run_id }}
+          path: _hf_project/draft_bundle/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Backup Audiobook MP4 Artifact (7d)
         if: always()
@@ -142,6 +231,10 @@ jobs:
 
       - name: Upload to Google Drive & Send Telegram
         env:
+          PIPELINE_MODE: ${{ inputs.mode || 'DRAFT' }}
+          DRAFT_RUN_ID: ${{ inputs.draft_run_id || '' }}
+          AUDIO_SOURCE: ${{ inputs.audio_source || 'free' }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
           TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           DRIVE_SUBFOLDER: 08_หนังสือเสียง_Audiobook
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
@@ -154,6 +247,7 @@ jobs:
         run: python scripts/deliver_tripitaka_clip.py
 
       - name: Save Book Cursor
+        if: inputs.mode == 'FINAL'
         run: |
           if [ -n "$(git status --porcelain episodes/tripitaka_book_cursor.json)" ]; then
             git config user.name "github-actions[bot]"
