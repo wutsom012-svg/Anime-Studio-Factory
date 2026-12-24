@@ -150,18 +150,73 @@ def _make_contact_sheet_b64(tile_items: List[Tuple[int, Path]], is_landscape: bo
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _extract_json_payload(raw_t: str) -> Any:
-    txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw_t or "").strip(), flags=re.IGNORECASE).strip()
+def _extract_candidate_text(payload: Dict[str, Any]) -> Tuple[str, str]:
+    cands = payload.get("candidates") or []
+    if not cands:
+        fb = payload.get("promptFeedback") or {}
+        br = str(fb.get("blockReason") or "").strip()
+        return "", (f"blocked:{br}" if br else "empty_candidates")
+    c0 = cands[0] or {}
+    finish = str(c0.get("finishReason") or "").strip()
+    parts = (c0.get("content") or {}).get("parts") or []
+    texts: List[str] = []
+    for pt in parts:
+        if not isinstance(pt, dict):
+            continue
+        if pt.get("thought") is True:
+            continue
+        t = pt.get("text")
+        if isinstance(t, str) and t.strip():
+            texts.append(t)
+    return "\n".join(texts).strip(), finish
+
+
+def _parse_json_strict(raw_t: str) -> Tuple[Any, bool]:
+    txt = str(raw_t or "").strip()
+    if not txt:
+        return None, False
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
     try:
-        return json.loads(txt)
+        return json.loads(cleaned), True
     except Exception:
-        m = re.search(r"(\[[\s\S]*\]|\{[\s\S]*\})", txt)
-        if m:
-            try:
-                return json.loads(m.group(1))
-            except Exception:
-                return []
-    return []
+        pass
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"[\[{]", cleaned):
+        try:
+            obj, _end = dec.raw_decode(cleaned[m.start():])
+            if isinstance(obj, (list, dict)):
+                return obj, True
+        except Exception:
+            continue
+    return None, False
+
+
+def _extract_json_payload(raw_t: str) -> Any:
+    obj, ok = _parse_json_strict(raw_t)
+    return obj if ok else []
+
+
+def _compose_flux_prompt(base_fix: str, attire_guard: str, style_suffix: str, max_len: int = 910) -> str:
+    clean_base = re.sub(r"\s+", " ", str(base_fix or "")).strip(" ,.")
+    clean_att = re.sub(r"\s+", " ", str(attire_guard or "")).strip(" ,.")
+    clean_sty = re.sub(r"\s+", " ", str(style_suffix or "")).strip(" ,.")
+    tail_parts = [p for p in (clean_att, clean_sty) if p]
+    if "no text" not in clean_sty.lower():
+        tail_parts.append("no text, no watermark")
+    tail = ", ".join(tail_parts)
+    if len(tail) >= max_len - 40:
+        tail = tail[:max_len - 40].rsplit(" ", 1)[0].strip(" ,.")
+    budget = max(40, max_len - len(tail) - 2)
+    if len(clean_base) > budget:
+        clean_base = clean_base[:budget].rsplit(" ", 1)[0].strip(" ,.")
+    return f"{clean_base}, {tail}"[:max_len].strip(" ,.")
+
+
+def _redact_err(msg: Any) -> str:
+    s = str(msg or "")
+    s = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", s)
+    s = re.sub(r"AIza[A-Za-z0-9_-]{20,}", "AIza***", s)
+    return s[:120]
 
 
 def _vision_inspect_grid(
@@ -172,7 +227,7 @@ def _vision_inspect_grid(
     keys: List[str],
     dead_pairs: set,
     batch_idx: int,
-) -> List[Dict[str, Any]]:
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     b64_grid = _make_contact_sheet_b64(tile_items, is_landscape=is_landscape)
     shot_nums = [sn for sn, _ in tile_items]
     ctx_lines = "\n".join(
@@ -183,14 +238,16 @@ def _vision_inspect_grid(
         style_rule = (
             "1) STYLE: Must look like a soft warm muted wax-crayon / oil-pastel storybook illustration on textured cream paper. "
             "REJECT if it looks like a real photograph, photorealistic human photo, glossy 3D CGI, dark horror, or harsh neon.\n"
-            "2) MODESTY & ANATOMY: REJECT if any person has bare back, bare shoulders, strapless/revealing clothes, melted/distorted faces, extra fingers, or weird close-up hands.\n"
+            "2) PEOPLE, MODESTY & ANATOMY: People are ALLOWED when they fit the narration. "
+            "REJECT only if a person has bare back, bare shoulders, strapless/revealing clothes, melted/distorted faces, extra fingers, or awkward close-up hands.\n"
         )
     else:
         style_rule = (
             "1) STYLE: Must look like a soft warm muted wax-crayon / oil-pastel storybook illustration of a serene ancient Buddhist setting "
             "(Indian/Thai forest monastery, Bodhi tree, sandstone stupa, lotus pond, clay oil lamps) on textured cream paper. "
             "REJECT if it looks like a real photograph, photorealistic CGI, glossy digital art, Chinese red lanterns, modern clothes, dark horror, or harsh neon.\n"
-            "2) MODESTY & ANATOMY: REJECT if distorted faces, extra limbs/fingers, weird close-up hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
+            "2) PEOPLE, MODESTY & ANATOMY: People/monks are ALLOWED when fitting the narration. "
+            "REJECT only if distorted faces, extra limbs/fingers, awkward close-up hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
         )
 
     prompt = (
@@ -200,18 +257,25 @@ def _vision_inspect_grid(
         f"3) CLEANLINESS: REJECT if there is garbled text, gibberish letters, logos, or watermarks.\n"
         f"4) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n\n"
         f"Thai narration per shot:\n{ctx_lines}\n\n"
-        f"Return ONLY a JSON array for shots that FAILED (return [] if ALL shots pass!).\n"
+        f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass!).\n"
         f"Each failed item must be:\n"
-        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English wax-crayon storybook scene prompt that fixes the issue completely, modest full-coverage attire, no revealing clothes, no close-up hands>"}}'
+        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<better English warm wax-crayon storybook scene prompt; people allowed if dressed modestly in full-coverage attire, calm medium/wide framing>"}}'
     )
 
     models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
     rot_keys = keys[batch_idx % len(keys):] + keys[:batch_idx % len(keys)] if keys else []
+    if not rot_keys:
+        return [], {"ok": False, "model": "", "error": "no_keys"}
 
+    last_err = "all_attempts_failed"
     for mdl in models:
+        transient_fails = 0
         for key in rot_keys:
             if (mdl, key) in dead_pairs:
                 continue
+            if transient_fails >= 2:
+                last_err = f"{mdl}:transient_limit"
+                break
             try:
                 r = requests.post(
                     f"{API_BASE_GEMINI}/{mdl}:generateContent?key={key}",
@@ -222,44 +286,82 @@ def _vision_inspect_grid(
                                 {"inlineData": {"mimeType": "image/jpeg", "data": b64_grid}},
                             ]
                         }],
-                        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
+                        "generationConfig": {
+                            "temperature": 0.2,
+                            "maxOutputTokens": 4096,
+                            "responseMimeType": "application/json",
+                        },
                     },
-                    timeout=50,
+                    timeout=45,
                 )
                 if r.status_code == 404:
+                    last_err = f"{mdl}:HTTP404"
                     for k_all in keys:
                         dead_pairs.add((mdl, k_all))
                     break
-                if r.status_code == 429:
+                if r.status_code in (429, 403):
+                    last_err = f"{mdl}:HTTP{r.status_code}"
                     dead_pairs.add((mdl, key))
-                    time.sleep(0.8)
+                    time.sleep(0.6)
+                    continue
+                if r.status_code in (500, 502, 503, 504):
+                    transient_fails += 1
+                    last_err = f"{mdl}:HTTP{r.status_code}"
+                    time.sleep(0.6)
                     continue
                 if r.status_code != 200:
+                    last_err = f"{mdl}:HTTP{r.status_code}"
                     continue
-                raw_t = (((r.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text", "")
-                parsed = _extract_json_payload(raw_t)
+
+                raw_t, finish = _extract_candidate_text(r.json())
+                if not raw_t:
+                    last_err = f"{mdl}:{finish or 'empty_text'}"
+                    continue
+                if finish == "MAX_TOKENS":
+                    last_err = f"{mdl}:MAX_TOKENS"
+                    continue
+                parsed, parse_ok = _parse_json_strict(raw_t)
+                if not parse_ok:
+                    last_err = f"{mdl}:bad_json"
+                    continue
                 if isinstance(parsed, dict):
-                    parsed = parsed.get("failed") or parsed.get("issues") or parsed.get("shots") or []
-                if isinstance(parsed, list):
-                    valid_set = set(shot_nums)
-                    cleaned = []
-                    for it in parsed:
-                        if not isinstance(it, dict):
+                    if "shot" in parsed:
+                        parsed = [parsed]
+                    else:
+                        extracted = None
+                        for dk in ("failed", "issues", "shots", "panels"):
+                            if isinstance(parsed.get(dk), list):
+                                extracted = parsed[dk]
+                                break
+                        if extracted is None:
+                            last_err = f"{mdl}:unexpected_dict_keys"
                             continue
-                        try:
-                            sn = int(re.sub(r"[^\d]", "", str(it.get("shot", ""))))
-                        except Exception:
-                            continue
-                        if sn in valid_set:
-                            cleaned.append({
-                                "shot": sn,
-                                "reason": str(it.get("reason") or "QC rejected")[:120],
-                                "fix_prompt": str(it.get("fix_prompt") or "").strip(),
-                            })
-                    return cleaned
-            except Exception:
+                        parsed = extracted
+                if not isinstance(parsed, list):
+                    last_err = f"{mdl}:non_list_json"
+                    continue
+
+                valid_set = set(shot_nums)
+                cleaned: List[Dict[str, Any]] = []
+                for it in parsed:
+                    if not isinstance(it, dict):
+                        continue
+                    try:
+                        sn = int(re.sub(r"[^\d]", "", str(it.get("shot", ""))))
+                    except Exception:
+                        continue
+                    if sn in valid_set:
+                        cleaned.append({
+                            "shot": sn,
+                            "reason": str(it.get("reason") or "QC rejected")[:120],
+                            "fix_prompt": str(it.get("fix_prompt") or "").strip(),
+                        })
+                return cleaned, {"ok": True, "model": mdl, "error": ""}
+            except Exception as ex:
+                transient_fails += 1
+                last_err = f"{mdl}:{type(ex).__name__}:{_redact_err(ex)}"
                 continue
-    return []
+    return [], {"ok": False, "model": "", "error": last_err}
 
 
 def qc_and_repair_shots_vision(
@@ -277,50 +379,116 @@ def qc_and_repair_shots_vision(
 ) -> Dict[str, Any]:
     if not keys or not shot_jpgs:
         print("ℹ️ [Vision QC] ข้าม (ไม่มี Gemini Key หรือไม่มีภาพ)", flush=True)
-        return {"enabled": False, "checked": 0, "repaired_count": 0, "repaired_shots": []}
+        return {
+            "enabled": False,
+            "status": "SKIPPED",
+            "checked": 0,
+            "grids_total": 0,
+            "grids_ok": 0,
+            "grids_failed": 0,
+            "repaired_count": 0,
+            "repaired_shots": [],
+            "uninspected_shots": [],
+            "still_bad": [],
+            "api_errors": [],
+            "models_used": [],
+        }
 
-    is_land = width >= height
     excerpts_by_shot = {i + 1: (buckets[i] if i < len(buckets) else "") for i in range(len(shot_jpgs))}
     dead_pairs: set = set()
     to_check = list(range(1, len(shot_jpgs) + 1))
     repaired_history: List[Dict[str, Any]] = []
+    api_errors: List[str] = []
+    models_used: List[str] = []
+    uninspected_shots: List[int] = []
+    still_bad: List[Dict[str, Any]] = []
+    init_grids_total = 0
+    init_grids_ok = 0
+    init_grids_failed = 0
+    recheck_grids_ok = 0
+    recheck_grids_failed = 0
 
     for rnd in range(1, max_rounds + 1):
         if not to_check:
             break
-        print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต (กริดละ 6 ภาพ)...", flush=True)
+        batches = [to_check[gi:gi + 6] for gi in range(0, len(to_check), 6)]
+        print(f"👁️ [Vision QC รอบ {rnd}/{max_rounds}] ตรวจภาพ {len(to_check)} ช็อต ({len(batches)} กริด)...", flush=True)
         failed_all: List[Dict[str, Any]] = []
-        for gi in range(0, len(to_check), 6):
-            batch_nums = to_check[gi : gi + 6]
+        rnd_ok = 0
+        rnd_fail = 0
+
+        for b_i, batch_nums in enumerate(batches, start=1):
             tiles = [(sn, shot_jpgs[sn - 1]) for sn in batch_nums if shot_jpgs[sn - 1].exists()]
             if not tiles:
                 continue
-            issues = _vision_inspect_grid(
-                tiles, excerpts_by_shot, is_book=is_book, is_landscape=is_land, keys=keys, dead_pairs=dead_pairs, batch_idx=(rnd * 10 + gi)
+            issues, meta = _vision_inspect_grid(
+                tiles,
+                excerpts_by_shot,
+                is_book=is_book,
+                is_landscape=(width >= height),
+                keys=keys,
+                dead_pairs=dead_pairs,
+                batch_idx=(rnd * 10 + (b_i - 1) * 6),
             )
-            failed_all.extend(issues)
+            if meta.get("ok"):
+                rnd_ok += 1
+                mdl = str(meta.get("model") or "")
+                if mdl and mdl not in models_used:
+                    models_used.append(mdl)
+                if issues:
+                    print(f"🚨 [Vision QC R{rnd} Grid {b_i}/{len(batches)} {batch_nums}] {mdl} -> พบไม่ผ่าน {len(issues)} ภาพ", flush=True)
+                    failed_all.extend(issues)
+                else:
+                    print(f"✅ [Vision QC R{rnd} Grid {b_i}/{len(batches)} {batch_nums}] {mdl} -> ผ่านครบ", flush=True)
+            else:
+                rnd_fail += 1
+                err_txt = str(meta.get("error") or "unknown")
+                api_errors.append(f"R{rnd}G{b_i}:{err_txt}")
+                print(f"⚠️ [Vision QC R{rnd} Grid {b_i}/{len(batches)} {batch_nums}] API ล้มเหลว ({err_txt}) — ไม่นับว่าผ่าน!", flush=True)
+                if rnd == 1:
+                    uninspected_shots.extend(batch_nums)
 
+        if rnd == 1:
+            init_grids_total = len(batches)
+            init_grids_ok = rnd_ok
+            init_grids_failed = rnd_fail
+        else:
+            recheck_grids_ok += rnd_ok
+            recheck_grids_failed += rnd_fail
+
+        if rnd_ok == 0 and rnd_fail > 0:
+            print(f"❌ [Vision QC รอบ {rnd}] ตรวจไม่สำเร็จทุกกริด ({rnd_fail}/{len(batches)}) -> หยุดรอบนี้ (ไม่ถือว่าผ่าน QC)", flush=True)
+            break
         if not failed_all:
-            print(f"✅ [Vision QC รอบ {rnd}] ผ่านครบทุกช็อตที่ตรวจ! (0 ภาพพัง)", flush=True)
+            if rnd_fail == 0:
+                print(f"✅ [Vision QC รอบ {rnd}] ผ่านครบทุกช็อตที่ตรวจจริง! ({rnd_ok}/{len(batches)} กริด)", flush=True)
+            else:
+                print(f"⚠️ [Vision QC รอบ {rnd}] ไม่พบภาพพังในกริดที่ตรวจได้ ({rnd_ok}/{len(batches)} กริด), แต่มี {rnd_fail} กริดตรวจไม่สำเร็จ", flush=True)
+            break
+
+        if rnd == max_rounds:
+            still_bad = list(failed_all)
             break
 
         failed_capped = failed_all[:max_repairs_per_round]
-        print(f"🚨 [Vision QC รอบ {rnd}] พบภาพไม่ผ่าน {len(failed_all)} ช็อต -> เจนซ่อมใหม่เฉพาะ {len(failed_capped)} ช็อตนี้!", flush=True)
+        if len(failed_all) > max_repairs_per_round:
+            still_bad = list(failed_all[max_repairs_per_round:])
+        print(f"🔧 [Vision QC รอบ {rnd}] พบภาพไม่ผ่าน {len(failed_all)} ช็อต -> เจนซ่อมใหม่ {len(failed_capped)} ช็อต", flush=True)
         for it in failed_capped:
-            print(f"   • Shot #{it['shot']:02d}: {it['reason']}", flush=True)
+            print(f"  • Shot #{it['shot']:02d}: {it['reason']}", flush=True)
 
         next_check: List[int] = []
+        attire_guard = (
+            "if people appear they wear modest comfortable full-sleeve casual clothing, natural medium or wide framing"
+            if is_book else
+            "if people appear they wear modest full-coverage traditional robes, natural medium or wide framing"
+        )
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(failed_capped)))) as pool:
             futs = {}
             for it in failed_capped:
                 sn = it["shot"]
                 base_fix = it["fix_prompt"] or safe_fallback_p
-                _attire_guard = (
-                    "modest comfortable full-sleeve casual clothing, NO bare back, NO bare shoulders, NO close-up hands"
-                    if is_book else
-                    "modest full-coverage traditional robes if people appear, NO revealing clothes, NO close-up hands"
-                )
-                full_fix = f"{base_fix}, {_attire_guard}, {style_suffix}"
+                full_fix = _compose_flux_prompt(base_fix, attire_guard, style_suffix, max_len=910)
                 out_p = shot_jpgs[sn - 1]
                 futs[pool.submit(smc.generate_flux_image_failfast, full_fix, out_p, (width, height), sn + rnd * 100, 40, safe_fallback_p)] = (sn, it["reason"])
             for fut in as_completed(futs):
@@ -331,14 +499,37 @@ def qc_and_repair_shots_vision(
                     if ok_reg:
                         next_check.append(sn)
                 except Exception as ex:
-                    print(f"⚠️ [Vision QC Repair #{sn:02d}] เจนใหม่ไม่สำเร็จ: {str(ex)[:70]}", flush=True)
-        to_check = sorted(next_check)
+                    print(f"⚠️ [Vision QC Repair #{sn:02d}] เจนใหม่ไม่สำเร็จ: {_redact_err(ex)}", flush=True)
+        to_check = sorted(set(next_check))
+
+    if init_grids_ok == 0:
+        status = "API_FAILED"
+    elif init_grids_failed > 0 or recheck_grids_failed > 0:
+        status = "PARTIAL"
+    else:
+        status = "OK"
 
     summary = {
         "enabled": True,
-        "checked": len(shot_jpgs),
+        "status": status,
+        "checked": len(shot_jpgs) - len(set(uninspected_shots)),
+        "total_shots": len(shot_jpgs),
+        "grids_total": init_grids_total,
+        "grids_ok": init_grids_ok,
+        "grids_failed": init_grids_failed,
+        "recheck_grids_ok": recheck_grids_ok,
+        "recheck_grids_failed": recheck_grids_failed,
         "repaired_count": len(repaired_history),
         "repaired_shots": repaired_history,
+        "uninspected_shots": sorted(set(uninspected_shots)),
+        "still_bad": still_bad,
+        "models_used": models_used,
+        "api_errors": api_errors[:10],
     }
-    print(f"👁️ [Vision QC Summary] ตรวจทั้งหมด {len(shot_jpgs)} ภาพ | สั่งเจนซ่อมเฉพาะจุด {len(repaired_history)} ครั้ง", flush=True)
+    print(
+        f"👁️ [Vision QC Summary] status={status} | กริดรอบแรก {init_grids_ok}/{init_grids_total} "
+        f"| ตรวจจริง {summary['checked']}/{len(shot_jpgs)} ภาพ | เจนซ่อม {len(repaired_history)} ครั้ง "
+        f"| ค้างตรวจไม่ได้ {len(summary['uninspected_shots'])} ภาพ | โมเดล {models_used or 'none'}",
+        flush=True,
+    )
     return summary

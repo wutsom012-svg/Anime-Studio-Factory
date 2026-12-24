@@ -1056,63 +1056,99 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         shot_jpgs = [_make_gradient_fallback_jpg(shots_dir / "fallback_01.jpg", width, height, seed=1)]
     print(f"✅ เจนภาพสำเร็จ {len(ok_map)}/{n_images} ภาพ", flush=True)
 
-    # 2.5) V13.1 Pre-Render AI QC Agent (ตรวจเสียง WAV + ซ่อมเฉพาะท่อนพัง + ตรวจภาพ Gemini Vision กริด 6 ช็อต -> เจนใหม่เฉพาะภาพพัง!)
+    # 2.5) V13.5 Pre-Render AI QC Agent (ตรวจเสียง WAV + Edge fallback + ตรวจภาพ Vision จริง ไม่หลอกว่าผ่าน!)
+    _qc_audio_lbl = "DISABLED"
+    _qc_vis_lbl = "DISABLED"
     if os.environ.get("ENABLE_AUDIOBOOK_QC", "true").strip().lower() in ("1", "true", "yes", "on"):
         try:
             import audiobook_qc_agent as _qc_ag
             _qc_keys = list(pure_engine._get_gemini_keys() or [])
             _qc_pairs = cfg.get("_qa_pairs") or [("MALE", s) for s in segments]
+            _qc_is_book = (cfg["source_mode"] == "BOOK_FILE")
+            _qc_vn = str(cfg.get("voice_name") or "Charon").strip()
+            _qc_is_fem = _qc_vn.lower() in ("aoede", "kore", "leda", "zephyr")
             _qc_vmap = {
-                "MOM": ("Vindemiatrix", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
-                "SON": ("Orus", "Polite, earnest young Thai man asking his mother a heartfelt question"),
-                "MALE": ("Charon", "Warm, calm, grounded Thai male Tripitaka documentary narrator speaking steadily"),
+                "MOM": ("Vindemiatrix", "th-TH-PremwadeeNeural", "Warm, gentle, loving Thai mother speaking softly and clearly to her child"),
+                "SON": ("Orus", "th-TH-NiwatNeural", "Polite, earnest young Thai man asking his mother a heartfelt question"),
+                "MALE": (_qc_vn if not _qc_is_book else "Charon", "th-TH-AcharaNeural" if (not _qc_is_book and _qc_is_fem) else "th-TH-NiwatNeural", "Warm, calm, grounded Thai narrator speaking steadily"),
             }
             def _qc_resynth_one(seg_i: int):
                 spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
-                gv_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
+                gv_i, ev_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
+                tts_txt_q = pure_engine._normalize_dharma_tts_text(txt_i)
                 out_w = seg_wavs[seg_i]
+                sp_v = float(cfg.get("voice_speed") or 0.95)
+                pad_q = 1.25 if seg_i == len(segments) - 1 else (0.75 if (seg_i + 1 < len(_qc_pairs) and _qc_pairs[seg_i + 1][0] != spk_i) else 0.45)
                 raw_w = out_w.with_name(f"_qc_raw_{seg_i + 1:03d}.wav")
-                rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)] if _qc_keys else []
-                if rot_k and pure_engine._try_gemini_tts_chunk(pure_engine._normalize_dharma_tts_text(txt_i), gv_i, rot_k, raw_w, hint_i):
-                    if raw_w.exists() and raw_w.stat().st_size > 2000:
-                        sp_v = float(cfg.get("voice_speed") or 0.95)
+                ok_q = False
+                if _qc_keys and (time.time() >= _TTS_PAUSE_UNTIL):
+                    rot_k = _qc_keys[(seg_i + 2) % len(_qc_keys):] + _qc_keys[:(seg_i + 2) % len(_qc_keys)]
+                    if pure_engine._try_gemini_tts_chunk(tts_txt_q, gv_i, rot_k, raw_w, hint_i) and raw_w.exists() and raw_w.stat().st_size > 2000:
                         af_q = (
                             "silenceremove=start_periods=1:start_duration=0.02:start_threshold=-44dB:start_silence=0.03,"
                             "areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,areverse,"
-                            f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur=0.50,loudnorm=I=-15:TP=-1.5:LRA=11"
+                            f"atempo={sp_v:.2f},highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
                         )
                         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_w), "-af", af_q, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
                         raw_w.unlink(missing_ok=True)
-                        return out_w, pure_engine._probe_duration(out_w)
-                return out_w, seg_durs[seg_i]
+                        ok_q = True
+                if not ok_q:
+                    raw_w.unlink(missing_ok=True)
+                    pct_q = int(round((sp_v - 1.0) * 100))
+                    edge_mp3_q = out_w.with_name(f"_qc_edge_{seg_i + 1:03d}.mp3")
+                    subprocess.run(
+                        [sys.executable, "-m", "edge_tts", "--voice", ev_i, f"--rate={pct_q:+d}%", "--text", tts_txt_q, "--write-media", str(edge_mp3_q)],
+                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90,
+                    )
+                    af_qe = f"highpass=f=80,afade=t=in:st=0:d=0.015,apad=pad_dur={pad_q:.2f},loudnorm=I=-15:TP=-1.5:LRA=11"
+                    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(edge_mp3_q), "-af", af_qe, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_w)], check=True)
+                    edge_mp3_q.unlink(missing_ok=True)
+                return out_w, pure_engine._probe_duration(out_w)
+
             _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
             if _qc_audio.get("repaired"):
                 _ct_p = audio_dir / "_concat_voice.txt"
                 _ct_p.write_text("\n".join(f"file '{p.resolve()}'" for p in seg_wavs), encoding="utf-8")
                 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(_ct_p), "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(voice_master_wav)], check=True)
                 total_dur = round(sum(seg_durs), 3)
+
             _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
-            _qc_frame = "wide 16:9 horizontal landscape composition" if is_land else "vertical 9:16 portrait composition"
+            _qc_frame = "wide 16:9 horizontal storybook illustration" if is_land else "vertical 9:16 portrait storybook illustration"
             _qc_style = (
-                f"soft warm muted wax crayon and oil pastel storybook illustration, textured cream paper grain, cozy earthy pastel tones, modest full-sleeve casual clothes, NO real photograph, NO bare back, NO close-up hands, NO text, {_qc_frame}"
-                if cfg["source_mode"] == "BOOK_FILE" else
-                f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, visible textured cream cotton sketchbook paper, gentle smudged waxy pastel strokes and soft grainy edges, ancient Indian forest monastery and Bodhi tree atmosphere, warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, modest traditional robes if people appear, NO real photograph, NO photorealism, NO 3D CGI, NO revealing clothes, NO close-up hands, NO text, NO watermark, {_qc_frame}"
+                f"soft warm muted wax crayon and oil pastel storybook illustration, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark"
+                if _qc_is_book else
+                f"hand-drawn warm wax crayon and soft oil pastel picture-book illustration, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark"
             )
             _qc_fb = (
                 f"soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}"
-                if cfg["source_mode"] == "BOOK_FILE" else safe_fallback_p
+                if _qc_is_book else safe_fallback_p
             )
             _qc_vis = _qc_ag.qc_and_repair_shots_vision(
                 shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
-                is_book=(cfg["source_mode"] == "BOOK_FILE"),
+                is_book=_qc_is_book,
                 width=width, height=height,
                 keys=_qc_keys, smc=smc, max_rounds=2, max_repairs_per_round=12,
             )
             (HF_PROJECT_DIR / "qc_report.json").write_text(
                 json.dumps({"audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2), encoding="utf-8"
             )
+            _qc_audio_lbl = f"ตรวจ {_qc_audio.get('total_segments', 0)} ท่อน | ซ่อมผ่าน {len(_qc_audio.get('repaired') or [])} | ค้างเสีย {len(_qc_audio.get('still_bad') or [])}"
+            _qc_errs = "; ".join(_qc_vis.get("api_errors") or [])[:120]
+            _qc_vis_lbl = (
+                f"{_qc_vis.get('status', 'UNKNOWN')} | กริด {_qc_vis.get('grids_ok', 0)}/{_qc_vis.get('grids_total', 0)} "
+                f"| ตรวจจริง {_qc_vis.get('checked', 0)}/{_qc_vis.get('total_shots', len(shot_jpgs))} ภาพ "
+                f"| เจนซ่อม {_qc_vis.get('repaired_count', 0)}"
+                + (f" | err={_qc_errs}" if _qc_errs else "")
+            )
         except Exception as _qce:
-            print(f"⚠️ [V13.1 AI QC Skip] {str(_qce)[:100]}", flush=True)
+            _err_msg = f"{type(_qce).__name__}: {str(_qce)[:160]}"
+            _qc_audio_lbl = f"ERROR ({_err_msg[:80]})"
+            _qc_vis_lbl = f"ERROR ({_err_msg[:80]})"
+            print(f"⚠️ [V13.5 AI QC Error] {_err_msg}", flush=True)
+            try:
+                (HF_PROJECT_DIR / "qc_report.json").write_text(json.dumps({"error": _err_msg}, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
 
     # 3) มิกซ์เสียงพากย์ + เพลงคลอ
     master_audio_wav = pure_engine._build_master_audio_wav(
@@ -1170,6 +1206,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 f"| **ความยาว / ขนาดไฟล์** | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) / {mb:.1f} MB |",
                 f"| **สัดส่วนภาพ / เฟรมเรต** | {width}x{height} @ {cfg['fps']} fps ({len(ok_map)}/{n_images} ภาพ CF FLUX) |",
                 f"| **เสียงพากย์** | {voice_lbl} |",
+                f"| **Audio QC (Step 4)** | {_qc_audio_lbl} |",
+                f"| **Vision QC (Step 4)** | {_qc_vis_lbl} |",
                 f"| **⏭️ รอบถัดไป** | `{next_label}` |",
                 "",
             ]
