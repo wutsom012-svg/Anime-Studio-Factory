@@ -1,0 +1,40 @@
+name: CI Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'tests/**'
+      - 'prompts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Minimal Dependencies
+        run: pip install -q pyyaml pillow numpy requests
+
+      - name: Compile Python Sources
+        run: python3 -m py_compile scripts/*.py tests/test_smoke.py
+
+      - name: Validate Workflow YAML
+        run: |
+          python3 -c "import glob, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sorted(glob.glob('.github/workflows/*.yml'))]; print('YAML OK')"
+
+      - name: Run Offline Smoke Tests
+        run: python3 -m unittest discover -s tests -v
