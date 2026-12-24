@@ -49,15 +49,15 @@ on:
           - 'YOUTUBE'
           - 'TRIPITAKA'
       seconds_per_image:
-        description: '6. จำนวนวินาทีต่อ 1 ภาพ CF FLUX (ค่าเริ่มต้น 15, ขั้นต่ำ 10)'
+        description: '6. จำนวนวินาทีต่อ 1 ภาพ CF FLUX (ค่าเริ่มต้น 10, ขั้นต่ำ 5)'
         type: string
         required: false
-        default: '15'
+        default: '10'
       max_images_cap:
-        description: '7. เพดานจำนวนภาพ CF FLUX สูงสุดต่อคลิป (ค่าเริ่มต้น 50)'
+        description: '7. เพดานจำนวนภาพ CF FLUX สูงสุดต่อคลิป (ค่าเริ่มต้น 100)'
         type: string
         required: false
-        default: '50'
+        default: '100'
 
 permissions:
   contents: write
@@ -119,8 +119,8 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
-          SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
-          MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
+          SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '10' }}
+          MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '100' }}
         run: python scripts/tripitaka_audiobook_engine.py
 
       - name: Backup Audiobook MP4 Artifact (7d)

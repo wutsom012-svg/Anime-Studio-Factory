@@ -435,5 +435,48 @@ class TestSharedAudioAndCoverHelpers(unittest.TestCase):
         self.assertEqual(out_9x16.size, (720, 1280))
 
 
+class TestAudiobookSubtitleSyncAndImageDefaults(unittest.TestCase):
+    def test_align_segment_cues_trims_silence_and_snaps_to_valley(self):
+        import dharma_pure_60s_engine as pure_eng
+
+        sr = 22050
+        def _tone(sec: float, amp: float) -> bytes:
+            n = int(sec * sr)
+            return b"".join(
+                struct.pack("<h", int(amp * 32767 * math.sin(2 * math.pi * 220.0 * i / sr))) for i in range(n)
+            )
+
+        # Layout: 0.4s lead silence | 2.0s speech A | 0.8s mid pause | 2.0s speech B | 1.0s tail silence (total 6.2s)
+        pcm = _tone(0.4, 0.0) + _tone(2.0, 0.4) + _tone(0.8, 0.0) + _tone(2.0, 0.4) + _tone(1.0, 0.0)
+        with tempfile.TemporaryDirectory() as td:
+            wav_p = Path(td) / "seg.wav"
+            with wave.open(str(wav_p), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sr)
+                wf.writeframes(pcm)
+            cues = ["ประโยคแรกของแม่พูดให้ลูกฟัง", "ประโยคที่สองของแม่พูดต่อให้จบ"]
+            spans = eng._align_segment_cues_to_wav(cues, 6.2, pure_eng, wav_path=wav_p)
+
+        self.assertEqual(len(spans), 2)
+        (s0, e0), (s1, e1) = spans
+        # Subtitle starts near 0.4s (not 0.0s) and ends near 5.34s (not 6.2s trailing silence)
+        self.assertGreaterEqual(s0, 0.32)
+        self.assertLessEqual(s0, 0.45)
+        self.assertLessEqual(e1, 5.45)
+        self.assertGreaterEqual(e1, 5.15)
+        # Internal boundary snaps inside the 2.4s..3.2s pause valley
+        self.assertAlmostEqual(e0, s1, places=3)
+        self.assertGreaterEqual(e0, 2.35)
+        self.assertLessEqual(e0, 3.25)
+
+    def test_increased_image_defaults(self):
+        base = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "SECONDS_PER_IMAGE", "INPUT_SECONDS_PER_IMAGE", "MAX_IMAGES_CAP", "INPUT_MAX_IMAGES_CAP", "IMAGE_COUNT")}
+        with mock.patch.dict(os.environ, base, clear=True):
+            cfg = eng.resolve_runtime_cfg()
+        self.assertEqual(cfg["seconds_per_image"], 10)
+        self.assertEqual(cfg["max_images_cap"], 100)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

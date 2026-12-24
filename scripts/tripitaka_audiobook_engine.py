@@ -42,7 +42,7 @@ HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
 
-DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 15, 'max_images_cap': 50, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
+DEFAULT_CFG: Dict[str, Any] = {'source_mode': 'BOOK_FILE', 'book_file': '', 'book_script_mode': 'VERBATIM', 'clip_length': 'LONG_10M', 'target_minutes': 10, 'chars_per_minute_th': 560, 'aspect_ratio': '16:9', 'resolution_16_9': '1280x720', 'resolution_9_16': '1080x1920', 'fps': 15, 'seconds_per_image': 10, 'max_images_cap': 100, 'max_tts_chunk_chars': 750, 'tts_engine_mode': 'GEMINI_FIRST', 'voice_name': 'Charon', 'voice_speed': 0.95, 'bgm_volume': 0.14, 'subtitles_enabled': True, 'sub_max_chars_16_9': 72, 'sub_max_chars_9_16': 44, 'tg_target': 'YOUTUBE'}
 
 CLIP_LENGTH_MINUTES = {
     "SHORT": 0,
@@ -152,7 +152,7 @@ def resolve_runtime_cfg() -> Dict[str, Any]:
     env_mic = _read_input("max_images_cap", "MAX_IMAGES_CAP", "INPUT_MAX_IMAGES_CAP", "image_count", "IMAGE_COUNT", default="")
     if env_mic:
         try:
-            cfg["max_images_cap"] = max(2, min(120, int(float(env_mic))))
+            cfg["max_images_cap"] = max(2, min(160, int(float(env_mic))))
         except Exception:
             pass
     env_fps = os.environ.get("TRIPITAKA_FPS", "").strip()
@@ -692,6 +692,121 @@ html, body { width: ${W}px; height: ${H}px; background: transparent; overflow: h
     return []
 
 
+def _align_segment_cues_to_wav(
+    cues: List[str],
+    seg_dur: float,
+    pure_engine: Any,
+    wav_path: Optional[Path] = None,
+) -> List[Tuple[float, float]]:
+    """Align subtitle cues to the actual spoken window & RMS silence valleys of a segment WAV."""
+    if not cues:
+        return []
+    seg_dur = max(0.2, float(seg_dur))
+    weights = [max(1.0, float(pure_engine._thai_spoken_weight(c))) for c in cues]
+    tot_w = sum(weights) or 1.0
+
+    speak_s = 0.0
+    speak_e = seg_dur
+    rms_smooth = None
+    hop_sec = 0.02
+
+    if wav_path is not None and Path(wav_path).exists():
+        try:
+            import wave as _wave
+
+            with _wave.open(str(wav_path), "rb") as wf:
+                sr = wf.getframerate() or 44100
+                sw = wf.getsampwidth()
+                ch = wf.getnchannels() or 1
+                raw = wf.readframes(wf.getnframes())
+            if sw == 2 and raw:
+                y = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                if ch > 1:
+                    y = y.reshape(-1, ch).mean(axis=1)
+                hop = max(1, int(round(sr * hop_sec)))
+                nf = len(y) // hop
+                if nf >= 8:
+                    blk = y[: nf * hop].reshape(nf, hop)
+                    raw_rms = np.sqrt(np.mean(blk * blk, axis=1) + 1e-12)
+                    if nf >= 5:
+                        rms_smooth = np.convolve(raw_rms, np.ones(5, dtype=np.float32) / 5.0, mode="same")
+                    else:
+                        rms_smooth = raw_rms
+                    peak = float(np.percentile(raw_rms, 95)) or 0.05
+                    thr = max(0.004, peak * 0.06)
+                    act_idx = np.where(raw_rms > thr)[0]
+                    if len(act_idx) >= 3:
+                        cand_s = max(0.0, float(act_idx[0]) * hop_sec - 0.03)
+                        cand_e = min(seg_dur, float(act_idx[-1] + 1) * hop_sec + 0.14)
+                        if (cand_e - cand_s) >= 0.35:
+                            speak_s, speak_e = cand_s, cand_e
+        except Exception:
+            rms_smooth = None
+
+    if len(cues) == 1:
+        return [(round(speak_s, 3), round(speak_e, 3))]
+
+    active_span = max(0.35, speak_e - speak_s)
+    min_cue = min(0.55, active_span / float(len(cues) * 1.8))
+
+    # Build cumulative active-speech curve so paragraph pauses in the WAV don't skew cue proportions
+    cum_act = None
+    act_lo_f = 0
+    med_active = 0.02
+    if rms_smooth is not None and len(rms_smooth) >= 12:
+        act_lo_f = max(0, min(len(rms_smooth) - 2, int(round(speak_s / hop_sec))))
+        act_hi_f = max(act_lo_f + 2, min(len(rms_smooth), int(round(speak_e / hop_sec))))
+        sub_rms = rms_smooth[act_lo_f:act_hi_f]
+        pos_rms = sub_rms[sub_rms > 0.004]
+        if len(pos_rms) >= 3:
+            med_active = max(0.006, float(np.median(pos_rms)))
+        # Active frames advance speech clock at 1.0; silence pauses advance at 0.08 so cues wait across pauses
+        speech_rate = np.where(sub_rms > med_active * 0.22, 1.0, 0.08).astype(np.float64)
+        cum_act = np.cumsum(speech_rate)
+        if cum_act[-1] <= 0:
+            cum_act = None
+
+    internal_cuts: List[float] = []
+    prev_cut = speak_s
+    acc_w = 0.0
+    for ci, w in enumerate(weights[:-1]):
+        acc_w += w
+        frac = acc_w / tot_w
+        if cum_act is not None:
+            target_act = frac * float(cum_act[-1])
+            rel_f = int(np.searchsorted(cum_act, target_act))
+            raw_t = (act_lo_f + rel_f) * hop_sec
+        else:
+            raw_t = speak_s + active_span * frac
+
+        rem_cues = len(cues) - 1 - ci
+        lo_t = prev_cut + min_cue
+        hi_t = max(lo_t, speak_e - min_cue * rem_cues)
+        best_t = max(lo_t, min(hi_t, raw_t))
+
+        if rms_smooth is not None and len(rms_smooth) > 15:
+            win_lo_t = max(lo_t, raw_t - 1.15)
+            win_hi_t = min(hi_t, raw_t + 1.15)
+            lo_f = max(0, int(round(win_lo_t / hop_sec)))
+            hi_f = min(len(rms_smooth) - 1, int(round(win_hi_t / hop_sec)))
+            if hi_f > lo_f:
+                win = rms_smooth[lo_f : hi_f + 1]
+                # Score each candidate frame: prefer deep RMS valleys close to raw_t
+                idxs = np.arange(lo_f, hi_f + 1)
+                dist_pen = np.abs(idxs * hop_sec - raw_t) / 1.15
+                scores = (win / max(0.006, med_active)) + 0.35 * dist_pen
+                best_rel = int(np.argmin(scores))
+                if float(win[best_rel]) < med_active * 0.60:
+                    best_t = float((lo_f + best_rel) * hop_sec)
+
+        best_t = max(lo_t, min(hi_t, best_t))
+        internal_cuts.append(best_t)
+        prev_cut = best_t
+
+    bounds = [speak_s] + internal_cuts + [speak_e]
+    return [(round(a, 3), round(b, 3)) for a, b in zip(bounds[:-1], bounds[1:])]
+
+
 def _render_long_video_ffmpeg(
     seg_texts: List[str],
     seg_durs: List[float],
@@ -701,6 +816,7 @@ def _render_long_video_ffmpeg(
     cfg: Dict[str, Any],
     pure_engine: Any,
     work_dir: Path,
+    seg_wavs: Optional[List[Path]] = None,
 ) -> Path:
     width, height = _parse_resolution(cfg)
     fps = int(cfg.get("fps") or 15)
@@ -716,17 +832,14 @@ def _render_long_video_ffmpeg(
     cue_plan: List[List[Tuple[float, float, int]]] = []
     cue_html_all: List[str] = []
     if cfg.get("subtitles_enabled", True):
-        for txt, dur in zip(seg_texts, seg_durs):
+        for s_idx, (txt, dur) in enumerate(zip(seg_texts, seg_durs)):
             cues = _split_sub_cues(txt, max_cue_chars, pure_engine)
-            weights = [pure_engine._thai_spoken_weight(c) for c in cues]
-            tot_w = sum(weights) or 1.0
-            cur_t = 0.0
+            wav_p = seg_wavs[s_idx] if (seg_wavs and s_idx < len(seg_wavs)) else None
+            spans = _align_segment_cues_to_wav(cues, dur, pure_engine, wav_path=wav_p)
             seg_cues: List[Tuple[float, float, int]] = []
-            for ci, (c_txt, w) in enumerate(zip(cues, weights)):
-                c_dur = (dur - cur_t) if ci == len(cues) - 1 else dur * (w / tot_w)
+            for c_txt, (st_c, en_c) in zip(cues, spans):
                 cue_html_all.append(_format_sub_two_lines(c_txt, is_land, pure_engine))
-                seg_cues.append((cur_t, cur_t + c_dur, len(cue_html_all) - 1))
-                cur_t += c_dur
+                seg_cues.append((st_c, en_c, len(cue_html_all) - 1))
             cue_plan.append(seg_cues)
     sub_pngs = _render_subtitle_pngs_chromium(cue_html_all, work_dir / "_subs", width, sub_h, is_land) if cue_html_all else []
 
@@ -775,6 +888,7 @@ def _render_long_video_ffmpeg(
     seg_mp4s: List[Path] = []
     shown_imgs = set()
     cum_t = 0.0
+    rendered_frames = 0
     for r_idx, (dur, img_idx, s_cues) in enumerate(render_items):
         src_img = shot_jpgs[img_idx]
         shown_imgs.add(img_idx)
@@ -782,7 +896,14 @@ def _render_long_video_ffmpeg(
             prep_cache[src_img] = _prep_2x_cover_jpg(src_img, work_dir / f"_prep_{len(prep_cache):03d}.jpg", width * 2, height * 2)
         prep_img = prep_cache[src_img]
 
-        n_fr = max(2, int(round(dur * fps)))
+        # Zero-drift cumulative frame accumulator: keeps video locked within ±0.5 frame of master WAV across 100+ clips
+        video_start_t = rendered_frames / float(fps)
+        frame_err = video_start_t - cum_t
+        target_end_t = cum_t + dur
+        target_end_fr = max(rendered_frames + 2, int(round(target_end_t * fps)))
+        n_fr = target_end_fr - rendered_frames
+        exact_dur = n_fr / float(fps)
+
         mo = motions[img_idx % 4]
         if mo == "zoom_in":
             zp = f"zoompan=z='1.0+0.10*on/{n_fr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n_fr}:s={width}x{height}:fps={fps}"
@@ -797,7 +918,7 @@ def _render_long_video_ffmpeg(
         if r_idx == 0:
             fade_tail = ",fade=t=in:st=0:d=0.6"
         if r_idx == len(render_items) - 1:
-            fo_st = max(0.2, dur - 1.0)
+            fo_st = max(0.2, exact_dur - 1.0)
             fade_tail += f",fade=t=out:st={fo_st:.2f}:d=1.0"
 
         inputs = ["-i", str(prep_img), "-i", str(vignette_png)]
@@ -805,10 +926,12 @@ def _render_long_video_ffmpeg(
         last_lbl = "vv"
         if sub_pngs and s_cues:
             for ci, (st_r, en_r, g_i) in enumerate(s_cues):
+                adj_st = max(0.0, min(exact_dur, st_r - frame_err))
+                adj_en = max(adj_st + 0.04, min(exact_dur, en_r - frame_err))
                 inputs.extend(["-i", str(sub_pngs[g_i])])
                 in_idx = ci + 2
                 nxt_lbl = f"vs{ci}"
-                fc_parts.append(f"[{last_lbl}][{in_idx}:v]overlay=0:{sub_y}:enable='between(t,{st_r:.3f},{en_r:.3f})'[{nxt_lbl}]")
+                fc_parts.append(f"[{last_lbl}][{in_idx}:v]overlay=0:{sub_y}:enable='between(t,{adj_st:.3f},{adj_en:.3f})'[{nxt_lbl}]")
                 last_lbl = nxt_lbl
         fc_parts.append(f"[{last_lbl}]format=yuv420p,setsar=1,setdar={dar}[vout]")
 
@@ -818,7 +941,7 @@ def _render_long_video_ffmpeg(
             *inputs,
             "-filter_complex", ";".join(fc_parts),
             "-map", "[vout]",
-            "-t", f"{dur:.3f}",
+            "-frames:v", str(n_fr),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
             "-pix_fmt", "yuv420p", "-r", str(fps), "-an",
             str(seg_mp4),
@@ -827,7 +950,8 @@ def _render_long_video_ffmpeg(
         if not seg_mp4.exists() or seg_mp4.stat().st_size < 1000:
             raise RuntimeError(f"เรนเดอร์ท่อน {r_idx + 1} ไม่สำเร็จ: {seg_mp4}")
         seg_mp4s.append(seg_mp4)
-        cum_t += dur
+        rendered_frames = target_end_fr
+        cum_t = target_end_t
         if (r_idx + 1) % 5 == 0 or r_idx == len(render_items) - 1:
             print(f"🎞️ [FFmpeg Clip {r_idx + 1}/{len(render_items)}] ใช้ภาพ {len(shown_imgs)}/{n_shots} ({cum_t:.1f}/{total_dur:.1f}s)", flush=True)
 
@@ -985,7 +1109,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
     HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
     audio_dir = HF_PROJECT_DIR / "audio"
     if cfg["source_mode"] == "BOOK_FILE":
-        _qa_pairs = _v125_split_qa_segments(narration_text, voice_mode=cfg.get("voice_mode", "DUAL_MOM_SON"), max_chars=int(cfg["max_tts_chunk_chars"]))
+        qa_chunk_cap = min(int(cfg["max_tts_chunk_chars"]), 480) if _is_dual_qa_mode(cfg) else int(cfg["max_tts_chunk_chars"])
+        _qa_pairs = _v125_split_qa_segments(narration_text, voice_mode=cfg.get("voice_mode", "DUAL_MOM_SON"), max_chars=qa_chunk_cap)
         cfg["_qa_pairs"] = _qa_pairs
         segments = [t for _, t in _qa_pairs]
     else:
@@ -1041,7 +1166,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
                 except Exception as ex:
                     print(f"⚠️ [Shot #{idx_s}] {str(ex)[:70]}", flush=True)
 
-    _run_flux_batch(list(range(1, n_images + 1)), workers=4, req_timeout=35)
+    _run_flux_batch(list(range(1, n_images + 1)), workers=6, req_timeout=35)
     missing_shots = [i for i in range(1, n_images + 1) if i not in ok_map]
     if missing_shots:
         print(f"🔁 [CF FLUX Retry] เหลือ {len(missing_shots)} ภาพที่ยังไม่สำเร็จ -> รอ 2s แล้วลองใหม่ (2 workers)", flush=True)
@@ -1157,10 +1282,10 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any) -> None:
         HF_PROJECT_DIR, audio_dir, total_dur, bgm_vol=float(cfg["bgm_volume"])
     )
 
-    # 4) เรนเดอร์ MP4 คลิปยาวด้วย Fast FFmpeg + ซับ Chromium
+    # 4) เรนเดอร์ MP4 คลิปยาวด้วย Fast FFmpeg + ซับ Chromium (ซิงก์ซับตามคลื่นเสียง WAV จริง + เฟรมเป๊ะไม่เหลื่อม)
     final_mp4 = REPO_ROOT / f"tripitaka_{ep_code.lower()}.mp4"
     _render_long_video_ffmpeg(
-        segments, seg_durs, shot_jpgs, master_audio_wav, final_mp4, cfg, pure_engine, HF_PROJECT_DIR
+        segments, seg_durs, shot_jpgs, master_audio_wav, final_mp4, cfg, pure_engine, HF_PROJECT_DIR, seg_wavs=seg_wavs
     )
     mb = final_mp4.stat().st_size / (1024 * 1024)
     print(f"🎉 [V12.4-v3 Done] {final_mp4.name} | {total_dur / 60.0:.2f} นาที ({total_dur:.1f}s) | {mb:.1f} MB | {width}x{height}@{cfg['fps']}fps", flush=True)
