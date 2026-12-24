@@ -1,5 +1,5 @@
 {
-  "active_book": "เล่ม1 - บทที่ 1 - 12 หน้า - 23สค69.docx",
+  "active_book": "บทพูดแม่ลูก บทที่ 1_4.docx",
   "books": {
     "เล่ม1 - บทที่ 1 - 12 หน้า - 23สค69.docx": {
       "part_idx": 1,
@@ -9,6 +9,16 @@
       "source_hash": "6bde349314ba",
       "last_episode_id": "BOOK-V1_CH1-P1",
       "last_title": "เล่ม1 - บทที่ 1 - 12 หน้า - 23สค69 (ตอนที่ 1/1)",
+      "completed": true
+    },
+    "บทพูดแม่ลูก บทที่ 1_4.docx": {
+      "part_idx": 1,
+      "total_parts": 1,
+      "episode_no": 2,
+      "max_chars": 0,
+      "source_hash": "eaeb7e0998cc",
+      "last_episode_id": "BOOK-CH1-P1",
+      "last_title": "บทพูดแม่ลูก บทที่ 1_4 (ตอนที่ 1/1)",
       "completed": true
     }
   }
