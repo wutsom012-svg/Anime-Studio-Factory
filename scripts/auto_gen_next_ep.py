@@ -265,11 +265,12 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
     is_morning = True  # V12.0: Helium-First 24 ชม.
     tag = "Pass 2 Judge" if for_judge else "Pass 1 Storyboard"
     if for_judge:
-        p1, p2 = _pick(0), _pick(1)
-        used_items = [p1, p2]
+        p1, p2, p3 = _pick(0), _pick(1), _pick(2)
+        used_items = [p1, p2, p3]
         race_plan = [
             ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
-            ("gemini-3.8-flash", p2[0], p2[1], 2, min(2.0, _V896_FLASH_DELAY_SEC)),
+            ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
+            ("gemini-3.1-flash-lite", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
         ]
         wait_cap = 16.0
     else:
@@ -310,7 +311,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
                     return
         if stop_race.is_set():
             return
-        req_timeout = 38 if prio < last_p else 45
+        req_timeout = (25 if prio < last_p else 28) if for_judge else (38 if prio < last_p else 45)
         try:
             resp = requests.post(
                 f"{api_base}/{mdl}:generateContent?key={api_key}",
@@ -362,8 +363,8 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
                 if 1 in results:
                     chosen = results[1]
                     break
-                # 2) 4-helium ตอบผ่าน -> ถ้า hydrogen พังไปแล้วเอาทันที ไม่งั้นให้เวลา hydrogen แซงอีก 2.5 วิ
-                if is_morning and not for_judge and 2 in results:
+                # 2) gemini-3.8-flash ตอบผ่าน -> ถ้าตัวท็อปพังไปแล้วเอาทันที ไม่งั้นให้เวลาตัวท็อปแซงอีก helium_grace วิ
+                if is_morning and 2 in results:
                     if 1 in errors:
                         chosen = results[2]
                         break
@@ -372,7 +373,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
                     if (elapsed - helium_ready_at) >= helium_grace or elapsed >= wait_cap:
                         chosen = results[2]
                         break
-                # 3) ตัวประกัน (2.5-flash ตอนเช้า / 3.1-flash-lite ตอนดึก) เสร็จรอในกระเป๋าแล้ว:
+                # 3) ตัวประกัน (3.1-flash-lite) เสร็จรอในกระเป๋าแล้ว:
                 if last_p in results:
                     all_heavy_failed = all(p in errors for p in heavy_prios)
                     if all_heavy_failed or elapsed >= wait_cap:
@@ -381,8 +382,8 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
                 # 4) พังครบทุกเธรด -> ออกไปใช้คีย์ที่เหลืออีก 5 คีย์
                 if len(errors) >= len(race_plan):
                     break
-                # 5) กันรอเกินเพดานรวม (wait_cap + 20s)
-                if elapsed >= wait_cap + 20.0:
+                # 5) กันรอเกินเพดานรวม (Judge ไม่เกิน 26s = wait_cap 16 + 10; Pass 1 = wait_cap + 20)
+                if elapsed >= wait_cap + (10.0 if for_judge else 20.0):
                     if results:
                         chosen = results[min(results.keys())]
                     break
@@ -449,6 +450,7 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
             _j_race['voice_script'] = '\n'.join(str(_s.get('narration') or '').strip() for _s in _j_race['scenes'] if str(_s.get('narration') or '').strip())  # [V8.9.6 HOOK_PASS2]
             return _j_race  # [V8.9.6 HOOK_PASS2]
         for mdl in _get_time_aware_models(MODEL_NAME, for_judge=True):
+            consec_slow = 0
             for idx, key in enumerate(keys, start=1):
                 try:
                     url = f"{api_base}/{mdl}:generateContent?key={key}"
@@ -458,9 +460,10 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
                             "contents": [{"parts": [{"text": polish_prompt}]}],
                             "generationConfig": {"temperature": 0.65, "responseMimeType": "application/json"},
                         },
-                        timeout=55,
+                        timeout=25,
                     )
                     if r.status_code == 200:
+                        consec_slow = 0
                         raw = _extract_gemini_non_thought_text(r.json())
                         upgraded = json.loads(clean_json_text(raw))
                         up_scenes = upgraded.get("scenes") if isinstance(upgraded, dict) else None
@@ -472,9 +475,25 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
                             avg_c = tot_c / max(1, len(up_scenes))
                             print(f"✨ [Fast-Cut Judge สำเร็จด้วย {mdl} key #{idx}] ซอยเป็น {len(up_scenes)} ซีน, รวม {tot_c} ตัวอักษร (เฉลี่ย {avg_c:.0f} ตัว/ซีน)!", flush=True)
                             return upgraded
+                    elif r.status_code == 503:
+                        consec_slow += 1
+                        print(f"⚠️ Judge {mdl} key #{idx}: HTTP 503 ({consec_slow}/2)", flush=True)
+                        if consec_slow >= 2:
+                            print(f"⏭️ [Fast-Cut Judge] {mdl} ติด HTTP 503/timeout ครบ 2 คีย์ติด -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
+                            break
+                    else:
+                        consec_slow = 0
                 except Exception as ex:
                     safe_ex = re.sub(r"key=[A-Za-z0-9._-]+", "key=***", str(ex))
                     print(f"⚠️ Judge {mdl} key #{idx}: {safe_ex[:90]}", flush=True)
+                    low_ex = safe_ex.lower()
+                    if isinstance(ex, requests.exceptions.Timeout) or "read timed out" in low_ex or "timed out" in low_ex or "503" in low_ex:
+                        consec_slow += 1
+                        if consec_slow >= 2:
+                            print(f"⏭️ [Fast-Cut Judge] {mdl} ติด HTTP 503/timeout ครบ 2 คีย์ติด -> ข้ามไปโมเดลถัดไปทันที!", flush=True)
+                            break
+                    else:
+                        consec_slow = 0
     except Exception as e:
         print(f"⚠️ [Fast-Cut Judge ข้ามไปใช้ร่าง Pass 1]: {str(e)[:110]}", flush=True)
     return result_json
