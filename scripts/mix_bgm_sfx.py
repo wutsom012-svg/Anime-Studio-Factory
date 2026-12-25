@@ -412,7 +412,7 @@ def main():
     has_sfx = build_sfx_track(theme, total_dur, scene_cuts, sfx_wav, tmp_dir)
 
     # 3. มิกซ์เสียงลง MP4 (Auto-Ducking ด้วย sidechaincompress + ไม่เรนเดอร์ภาพซ้ำด้วย -c:v copy)
-    bgm_vol = 0.16 if used_lyria else 0.24
+    bgm_vol = 0.26 if theme == "DHARMA_GOLD" else 0.34
     sfx_vol = 0.26
     fade_out_st = max(0.0, total_dur - 2.2)
 
@@ -422,7 +422,7 @@ def main():
             f"[0:a]asplit=2[v_main][v_sc];"
             f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d=1.4,afade=t=out:st={fade_out_st:.3f}:d=2.2,volume={bgm_vol:.3f}[bgm_pre];"
-            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.03:ratio=4:attack=25:release=350[bgm_duck];"
+            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.05:ratio=2.2:attack=20:release=180[bgm_duck];"
             f"[2:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume={sfx_vol:.3f}[sfx_lvl];"
             f"[v_main][bgm_duck][sfx_lvl]amix=inputs=3:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]"
         )
@@ -430,7 +430,7 @@ def main():
             f"[0:a]asplit=2[v_main][v_sc];"
             f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d=1.4,afade=t=out:st={fade_out_st:.3f}:d=2.2,volume={bgm_vol:.3f}[bgm_pre];"
-            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.03:ratio=4:attack=25:release=350[bgm_duck];"
+            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.05:ratio=2.2:attack=20:release=180[bgm_duck];"
             f"[2:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume={sfx_vol:.3f}[sfx_lvl];"
             f"[v_main][bgm_duck][sfx_lvl]amix=inputs=3:duration=first:dropout_transition=2,volume=2.4,alimiter=limit=0.95[aout]"
         )
@@ -445,7 +445,7 @@ def main():
             f"[0:a]asplit=2[v_main][v_sc];"
             f"[1:a]atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d=1.4,afade=t=out:st={fade_out_st:.3f}:d=2.2,volume={bgm_vol:.3f}[bgm_pre];"
-            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.03:ratio=4:attack=25:release=350[bgm_duck];"
+            f"[bgm_pre][v_sc]sidechaincompress=threshold=0.05:ratio=2.2:attack=20:release=180[bgm_duck];"
             f"[v_main][bgm_duck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]"
         )
         fc_v2 = fc_v1.replace(":normalize=0", ",volume=1.8")
