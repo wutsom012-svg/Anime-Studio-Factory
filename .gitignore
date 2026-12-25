@@ -4,6 +4,7 @@
 *.wav
 *.mp3
 !assets/bgm/**
+!assets/broll/**
 !assets/sfx/**
 episodes/*/audio/
 episodes/*/qa_frames/

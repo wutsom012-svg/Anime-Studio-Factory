@@ -1,0 +1,106 @@
+name: '91 📥 โหลดคลังภาพ/เสียงฟรี (Pixabay + Freesound)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'แหล่งสื่อที่ต้องการโหลด (both / pixabay / freesound)'
+        required: true
+        type: choice
+        options:
+          - both
+          - pixabay
+          - freesound
+        default: both
+      pixabay_query:
+        description: 'คำค้นหาภาพ/วิดีโอจาก Pixabay (ภาษาอังกฤษ)'
+        required: false
+        type: string
+        default: 'serene nature forest temple'
+      pixabay_type:
+        description: 'ประเภทสื่อจาก Pixabay (photo / video)'
+        required: true
+        type: choice
+        options:
+          - photo
+          - video
+        default: photo
+      freesound_query:
+        description: 'คำค้นหาเสียง CC0 จาก Freesound (ภาษาอังกฤษ)'
+        required: false
+        type: string
+        default: 'rain wind temple bell ambient'
+      limit:
+        description: 'จำนวนไฟล์สูงสุดต่อแหล่ง (เช่น 5)'
+        required: false
+        type: string
+        default: '5'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-free-media:
+    name: Fetch Free Media Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch Free Media from Pixabay and Freesound
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+          SOURCE: ${{ inputs.source }}
+          PIXABAY_QUERY: ${{ inputs.pixabay_query }}
+          PIXABAY_TYPE: ${{ inputs.pixabay_type }}
+          FREESOUND_QUERY: ${{ inputs.freesound_query }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          LIMIT_VAL="${LIMIT:-5}"
+
+          if [ "$SOURCE" = "both" ] || [ "$SOURCE" = "pixabay" ]; then
+            python3 scripts/fetch_free_media_assets.py \
+              --source pixabay \
+              --type "$PIXABAY_TYPE" \
+              --query "$PIXABAY_QUERY" \
+              --limit "$LIMIT_VAL" \
+              --out assets/broll
+          fi
+
+          if [ "$SOURCE" = "both" ] || [ "$SOURCE" = "freesound" ]; then
+            python3 scripts/fetch_free_media_assets.py \
+              --source freesound \
+              --query "$FREESOUND_QUERY" \
+              --limit "$LIMIT_VAL" \
+              --out assets/sfx
+          fi
+
+      - name: Commit and Push New Media Assets
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+
+          if [ -d assets/broll ]; then
+            git add assets/broll/
+          fi
+          if [ -d assets/sfx ]; then
+            git add assets/sfx/
+          fi
+
+          if git diff --cached --quiet; then
+            echo "No new files in assets/broll/ or assets/sfx/ to commit."
+            exit 0
+          fi
+
+          git commit -m "assets: fetch free media from Pixabay/Freesound"
+          git pull --rebase origin main
+          git push origin main
