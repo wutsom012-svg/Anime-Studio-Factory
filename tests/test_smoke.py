@@ -1463,5 +1463,35 @@ class TestRound2Channels(unittest.TestCase):
             yaml.safe_load(txt)
 
 
+class Round3Tests(unittest.TestCase):
+    def test_chapters(self):
+        import auto_compile_longform as acl
+        self.assertEqual(acl.format_chapter_timestamp(0), "00:00:00")
+        self.assertEqual(acl.format_chapter_timestamp(3725), "01:02:05")
+        txt = acl.build_chapters_text([("A", 65.0), ("B", 3600.0), ("C", 10)])
+        self.assertEqual(txt.splitlines(), ["00:00:00 A", "00:01:05 B", "01:01:05 C"])
+
+    def test_filter_compatible(self):
+        import auto_compile_longform as acl
+        p = {"vcodec": "h264", "width": 1280, "height": 720, "fps": 30.0, "acodec": "aac", "sample_rate": "44100", "duration": 5}
+        bad_fps = dict(p, fps=24.0)
+        bad_res = dict(p, width=720, height=1280)
+        kept, skipped = acl.filter_compatible_clips([("a", p), ("b", bad_fps), ("c", dict(p)), ("d", bad_res), ("e", None)])
+        self.assertEqual([n for n, _ in kept], ["a", "c"])
+        self.assertEqual(sorted(skipped), ["b", "d", "e"])
+
+    def test_sync_filter_and_skip(self):
+        import subprocess
+        import sync_repo_to_drive as srd
+        self.assertTrue(srd.is_syncable("scripts/x.py", 100))
+        self.assertFalse(srd.is_syncable("a/b.mp4", 100))
+        self.assertFalse(srd.is_syncable("a/b.wav"))
+        self.assertFalse(srd.is_syncable("node_modules/x.js"))
+        self.assertFalse(srd.is_syncable("big.json", 2 * 1024 * 1024))
+        env = {k: v for k, v in os.environ.items() if k != "SYNC_DRIVE_GAS_URL"}
+        r = subprocess.run([sys.executable, str(SCRIPTS / "sync_repo_to_drive.py")], env=env, capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(r.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,64 @@
+name: Auto Long-Form Compilation
+on:
+  workflow_dispatch:
+    inputs:
+      channel_folder:
+        description: ช่อง (โฟลเดอร์ Drive)
+        type: choice
+        required: true
+        default: 02_พระไตรปิฎก_SuttaCentral
+        options:
+        - 02_พระไตรปิฎก_SuttaCentral
+        - 05_ประวัติศาสตร์_ยาว_YT
+        - 06_English_Dialogue_YT
+      min_clips:
+        description: จำนวนคลิปขั้นต่ำ
+        required: false
+        default: '5'
+        type: string
+      max_clips:
+        description: จำนวนคลิปสูงสุด
+        required: false
+        default: '10'
+        type: string
+      compilation_title:
+        description: ชื่อคลิปรวม (เว้นว่าง = อัตโนมัติ)
+        required: false
+        default: ''
+        type: string
+  schedule:
+  - cron: '0 20 * * 0'
+permissions:
+  contents: write
+jobs:
+  compile:
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_AUTO_COMPILATION == 'true') }}
+    runs-on: ubuntu-latest
+    env:
+      CHANNEL_FOLDER: ${{ github.event.inputs.channel_folder || '02_พระไตรปิฎก_SuttaCentral' }}
+      DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - run: pip install requests
+    - name: Install ffmpeg
+      run: sudo apt-get update -y && sudo apt-get install -y ffmpeg
+    - name: Compile (ffprobe check + concat -c copy + upload)
+      run: |
+        python scripts/auto_compile_longform.py --drive \
+          --channel "$CHANNEL_FOLDER" \
+          --min-clips "${{ github.event.inputs.min_clips || '5' }}" \
+          --max-clips "${{ github.event.inputs.max_clips || '10' }}" \
+          --title "${{ github.event.inputs.compilation_title || '' }}"
+    - name: Commit compilation history
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "bot@localhost"
+        git add episodes/compilation_history.json
+        if ! git diff --cached --quiet; then
+          git commit -m "chore: update compilation history"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push
+        fi

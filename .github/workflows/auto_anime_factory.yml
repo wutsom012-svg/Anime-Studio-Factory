@@ -64,6 +64,14 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         type: boolean
         required: false
         default: true
+      story_preset:
+        description: 🎭 พรีเซ็ตเนื้อเรื่อง (ไม่เลือก = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/นิทานพื้นบ้าน/ปริศนาโลกต้นฉบับ ปลอดลิขสิทธิ์ AdSense-safe)
+        required: false
+        type: choice
+        default: DEFAULT
+        options:
+        - DEFAULT
+        - ANIME_MYSTERY_LEGEND
       style_blueprint:
         description: JSON ปรับตำแหน่ง/ขนาดซับเอง (เว้นว่าง = ใช้ค่า TikTok Safe-Zone อัตโนมัติ)
         type: string
@@ -155,6 +163,7 @@ jobs:
         GEMINI_MODEL: gemini-4-hydrogen
         EP_OVERRIDE: ${{ github.event.inputs.ep_number || '' }}
         CUSTOM_CONTENT: ${{ github.event.inputs.custom_content || '' }}
+        STORY_PRESET: ${{ github.event.inputs.story_preset || 'DEFAULT' }}
         TARGET_DURATION: ${{ env.EFF_TARGET_DURATION }}
         DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
         KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}

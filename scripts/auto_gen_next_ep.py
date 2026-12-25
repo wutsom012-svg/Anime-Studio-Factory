@@ -482,6 +482,13 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
 
 def main():
     VENDOR_DIRECTOR_RULES = _load_anime_vendor_prompt_pack()
+    if os.getenv("STORY_PRESET", "").strip().upper() == "ANIME_MYSTERY_LEGEND":
+        VENDOR_DIRECTOR_RULES += (
+            "\n\n## PRESET: ANIME_MYSTERY_LEGEND (ลิขสิทธิ์ปลอดภัย / AdSense-safe)\n"
+            "เล่าเรื่องต้นฉบับจากตำนาน เทพนิยายพื้นบ้าน และปริศนาจริงของโลกในสไตล์อนิเมะ "
+            "ห้ามหยิบตัวละคร ฉาก หรือพล็อตจากนิยาย/การ์ตูน/เกมที่มีลิขสิทธิ์มาเล่าซ้ำ "
+            "ใช้ตัวละครและเหตุการณ์ที่สร้างขึ้นเองหรืออยู่ใน public domain เท่านั้น\n"
+        )
     assert GAS_URL, "❌ Missing GAS_URL secret"
     keys = [k.strip() for k in RAW_KEYS.split(",") if k.strip()]
     assert keys, "❌ Missing GEMINI_API_KEYS secret"

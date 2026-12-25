@@ -1,0 +1,31 @@
+name: Sync Repo to Drive
+on:
+  push:
+    branches: [main]
+    paths:
+    - 'scripts/**'
+    - '.github/workflows/**'
+    - 'config/**'
+    - 'tests/**'
+    - 'episodes/*.json'
+    - 'AGENTS.md'
+    - 'factory_defaults.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - run: pip install requests
+    - name: Sync changed files to Drive
+      env:
+        SYNC_DRIVE_GAS_URL: ${{ secrets.SYNC_DRIVE_GAS_URL }}
+        SYNC_DRIVE_TOKEN: ${{ secrets.SYNC_DRIVE_TOKEN }}
+      run: python scripts/sync_repo_to_drive.py
