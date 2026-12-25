@@ -23,6 +23,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from gemini_client import (  # noqa: E402
     API_BASE_GEMINI,
+    TIER_VISION_QC,
     extract_gemini_text,
     generate_content_with_rotation,
     parse_json_lenient,
@@ -30,9 +31,11 @@ from gemini_client import (  # noqa: E402
 )
 
 
-def _analyze_wav_health(wav_path: Path, text: str) -> Tuple[bool, str, float]:
+def _analyze_wav_health(wav_path: Path, text: str, qc_profile: str = "") -> Tuple[bool, str, float]:
     if not wav_path.exists() or wav_path.stat().st_size < 2500:
         return False, "ไฟล์เสียงหายหรือเล็กเกินไป", 0.0
+    prof = str(qc_profile or "").strip().upper()
+    is_en = prof == "ENGLISH_DIALOGUE"
     try:
         with wave.open(str(wav_path), "rb") as wf:
             fr = wf.getframerate() or 44100
@@ -57,13 +60,20 @@ def _analyze_wav_health(wav_path: Path, text: str) -> Tuple[bool, str, float]:
                 blk = samples[: n_win * frame_sz].reshape(n_win, frame_sz)
                 blk_rms = np.sqrt(np.mean(blk * blk, axis=1) + 1e-12)
                 silent_ratio = float(np.mean(blk_rms < 0.004))
-                if silent_ratio > 0.72 and dur > 3.0:
+                max_sil_ratio = 0.80 if is_en else 0.72
+                min_sil_dur = 4.0 if is_en else 3.0
+                if silent_ratio > max_sil_ratio and dur > min_sil_dur:
                     return False, f"ช่วงเงียบเกิน {silent_ratio * 100:.0f}% ({dur:.1f}s)", dur
 
         clean_len = len(re.sub(r"\s+", "", str(text or "")))
         if clean_len >= 25:
-            min_exp = max(1.0, clean_len / 30.0)
-            max_exp = max(25.0, clean_len / 1.8)
+            if is_en:
+                # Spoken English averages ~11-22 non-space letters/sec (plus trailing turn pause)
+                min_exp = max(0.75, clean_len / 42.0)
+                max_exp = max(28.0, clean_len / 1.35)
+            else:
+                min_exp = max(1.0, clean_len / 30.0)
+                max_exp = max(25.0, clean_len / 1.8)
             if dur < min_exp:
                 return False, f"เสียงอ่านขาดห้วน ({dur:.1f}s จาก {clean_len} ตัวอักษร)", dur
             if dur > max_exp:
@@ -79,6 +89,7 @@ def qc_and_repair_audio_segments(
     seg_texts: List[str],
     resynth_fn: Optional[Callable[[int], Tuple[Path, float]]] = None,
     max_retries: int = 2,
+    qc_profile: str = "",
 ) -> Dict[str, Any]:
     total = len(seg_wavs)
     failed_initial = []
@@ -86,7 +97,7 @@ def qc_and_repair_audio_segments(
     still_bad = []
 
     for i in range(total):
-        ok, reason, _ = _analyze_wav_health(seg_wavs[i], seg_texts[i] if i < len(seg_texts) else "")
+        ok, reason, _ = _analyze_wav_health(seg_wavs[i], seg_texts[i] if i < len(seg_texts) else "", qc_profile=qc_profile)
         if ok:
             continue
         failed_initial.append({"idx": i + 1, "reason": reason})
@@ -97,7 +108,7 @@ def qc_and_repair_audio_segments(
                 try:
                     print(f"🔧 [Audio QC Repair] ซ่อมเสียงท่อน #{i + 1:03d} รอบ {att}/{max_retries}...", flush=True)
                     new_wav, new_dur = resynth_fn(i)
-                    ok2, reason2, _ = _analyze_wav_health(new_wav, seg_texts[i] if i < len(seg_texts) else "")
+                    ok2, reason2, _ = _analyze_wav_health(new_wav, seg_texts[i] if i < len(seg_texts) else "", qc_profile=qc_profile)
                     seg_wavs[i] = new_wav
                     seg_durs[i] = new_dur
                     if ok2:
@@ -231,6 +242,7 @@ def _vision_inspect_grid(
     state_lock: Optional[threading.Lock] = None,
     model_fail_counts: Optional[Dict[str, int]] = None,
     is_luktham_nature: bool = False,
+    qc_profile: str = "",
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     b64_grid = _make_contact_sheet_b64(tile_items, is_landscape=is_landscape)
     shot_nums = [sn for sn, _ in tile_items]
@@ -238,7 +250,37 @@ def _vision_inspect_grid(
         f"- Shot #{sn}: {excerpts_by_shot.get(sn, '(calm ambient transition)')[:160]}"
         for sn in shot_nums
     )
-    if is_luktham_nature:
+    prof = str(qc_profile or "").strip().upper()
+    if prof == "HISTORY":
+        style_rule = (
+            "1) HISTORICAL ILLUSTRATION STYLE: Must look like an atmospheric historical documentary / storybook illustration "
+            "in warm oil pastel, soft wax crayon, and painterly oil-painting texture (visible expressive brushstrokes, dramatic period lighting, "
+            "authentic historical architecture, ships, ancient cities, palaces, maps, artifacts, or landscapes). "
+            "Non-Buddhist world & Thai historical settings (European palaces, ancient Rome, Silk Road, Ayutthaya, samurai Japan, sailing ships, period attire/armor) are EXPECTED and ALLOWED. "
+            "REJECT if it looks like a modern smartphone photograph, harsh plastic 3D CGI, sci-fi neon, or severely distorted image.\n"
+            "2) PERIOD AUTHENTICITY & ANATOMY: Period-dressed historical figures, diplomats, scholars, soldiers, or crowds are ALLOWED (pure historical architecture/landscapes without people are ALSO ALLOWED — DO NOT fail images for lacking characters). "
+            "REJECT obvious modern anachronisms (smartphones, modern cars, modern streetwear) unless matched to modern narration, and REJECT melted faces, extra/missing limbs, or deformed hands.\n"
+        )
+        retry_hint = (
+            "\nRETRY ROUND GUIDANCE: These shots failed earlier. For any shot that still fails, write a SIMPLER, wide panoramic historical landscape, period architecture, antique map, or sailing ship oil-pastel/oil-painting scene with generous headroom so figure/limb errors cannot recur.\n"
+            if rnd >= 2 else ""
+        )
+        prompt = (
+            f"You are a strict Historical Art Director QA inspecting a high-detail labeled contact sheet containing shots {shot_nums} (each shot number is in the header strip directly above its image).\n"
+            f"Check EVERY numbered panel carefully against ALL rules:\n"
+            f"{style_rule}"
+            f"3) COMPOSITION & PERSPECTIVE: REJECT meaningless/floating blobs, broken perspective, or awkwardly cropped heads.\n"
+            f"4) CLEANLINESS: REJECT readable text, garbled text, gibberish letters, logos, or watermarks.\n"
+            f"5) HISTORICAL RELEVANCE: PASS atmospheric historical illustrations that fit the era/mood of the narration excerpt below.\n"
+            f"{retry_hint}\n"
+            f"Historical narration per shot:\n{ctx_lines}\n\n"
+            f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
+            f"IMPORTANT for fix_prompt: Describe ONLY positive historical visual details in English oil pastel and painterly oil painting style with wide scenic framing and generous headroom.\n"
+            f"Each failed item must be:\n"
+            f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<positive English historical oil-pastel and oil-painting scene prompt>"}}'
+        )
+    elif is_luktham_nature or prof == "ENGLISH_DIALOGUE":
+        nar_lbl = "English dialogue" if prof == "ENGLISH_DIALOGUE" else "Thai narration"
         style_rule = (
             "1) STYLE: Must be a clean, peaceful nature/scenery illustration in oil pastel, soft crayon, and warm oil painting illustration style "
             "(visible gentle brushstrokes, warm comforting storybook atmosphere, soft natural lighting). "
@@ -259,9 +301,9 @@ def _vision_inspect_grid(
             f"{style_rule}"
             f"3) COMPOSITION & DISTORTION: REJECT severely distorted scenery, meaningless/floating blobs, broken perspective, or awkward artifacts.\n"
             f"4) CLEANLINESS: REJECT any readable text, garbled text, gibberish letters, logos, or watermarks.\n"
-            f"5) MOOD HARMONY: PASS peaceful nature/scenery illustrations in oil pastel, crayon, or warm oil painting style that harmonize with the gentle mood of the Thai narration below (NEVER fail an image for lacking characters).\n"
+            f"5) MOOD HARMONY: PASS peaceful nature/scenery illustrations in oil pastel, crayon, or warm oil painting style that harmonize with the gentle mood of the {nar_lbl} below (NEVER fail an image for lacking characters).\n"
             f"{retry_hint}\n"
-            f"Thai narration mood reference per shot:\n{ctx_lines}\n\n"
+            f"{nar_lbl} mood reference per shot:\n{ctx_lines}\n\n"
             f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
             f"IMPORTANT for fix_prompt: Describe ONLY pure peaceful empty nature scenery in English oil pastel, soft crayon, and warm oil painting illustration style. "
             f"NEVER include people, human figures, silhouettes, hands, faces, clothing, animals, birds, pets, or insects in fix_prompt.\n"
@@ -358,7 +400,7 @@ def _vision_inspect_grid(
             {"text": prompt},
             {"inlineData": {"mimeType": "image/jpeg", "data": b64_grid}},
         ],
-        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        models=TIER_VISION_QC,
         keys=keys,
         temperature=0.2,
         max_output_tokens=4096,
@@ -391,6 +433,7 @@ def qc_and_repair_shots_vision(
     max_rounds: int = 2,
     max_repairs_per_round: int = 12,
     is_luktham_nature: bool = False,
+    qc_profile: str = "",
 ) -> Dict[str, Any]:
     if not keys or not shot_jpgs:
         print("ℹ️ [Vision QC] ข้าม (ไม่มี Gemini Key หรือไม่มีภาพ)", flush=True)
@@ -427,7 +470,13 @@ def qc_and_repair_shots_vision(
     recheck_grids_ok = 0
     recheck_grids_failed = 0
 
-    if is_luktham_nature:
+    prof = str(qc_profile or "").strip().upper()
+    if prof == "HISTORY":
+        style_prefix = (
+            "warm painterly oil pastel and historical oil painting illustration on textured canvas, "
+            "soft crayon grain, visible expressive brushstrokes, authentic historical atmosphere"
+        )
+    elif is_luktham_nature or prof == "ENGLISH_DIALOGUE":
         style_prefix = "oil pastel and oil painting illustration, soft crayon texture, visible gentle brushstrokes, warm comforting storybook atmosphere, soft natural lighting"
     elif is_book:
         style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
@@ -464,6 +513,7 @@ def qc_and_repair_shots_vision(
                 state_lock=state_lock,
                 model_fail_counts=model_fail_counts,
                 is_luktham_nature=is_luktham_nature,
+                qc_profile=qc_profile,
             )
             return b_i, batch_nums, issues_r, meta_r
 
@@ -538,7 +588,12 @@ def qc_and_repair_shots_vision(
             print(f"  • Shot #{it['shot']:02d}: {it['reason']}", flush=True)
 
         next_check: List[int] = []
-        if is_luktham_nature:
+        if prof == "HISTORY":
+            attire_guard = (
+                "wide scenic historical framing with generous headroom above distant figures in the middle horizontal band, "
+                "authentic period architecture and period-accurate historical clothing, natural relaxed posture"
+            )
+        elif is_luktham_nature or prof == "ENGLISH_DIALOGUE":
             attire_guard = (
                 "pure peaceful ambient nature scenery only, serene empty landscape with balanced horizon, "
                 "no people, no human figures, no silhouettes, no hands, no faces, no animals, no birds, no cats, no dogs, no insects"

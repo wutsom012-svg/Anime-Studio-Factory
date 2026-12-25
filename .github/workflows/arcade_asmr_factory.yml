@@ -1,5 +1,7 @@
 name: 🎮 Arcade & ASMR Factory (Math + Physics + Cooking)
 on:
+  schedule:
+  - cron: '30 16 * * *'
   workflow_dispatch:
     inputs:
       niche_mode:
@@ -139,10 +141,10 @@ jobs:
     - name: Resolve & Save Physics Defaults
       env:
         DEFAULT_PROFILE: physics
-        IN_GAME_STYLE: ${{ github.event.inputs.game_style || '' }}
-        IN_DURATION_SEC: ${{ github.event.inputs.duration_sec || '' }}
-        IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '' }}
-        IN_TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || '' }}
+        IN_GAME_STYLE: ${{ github.event.inputs.game_style || 'RANDOM_VIRAL' }}
+        IN_DURATION_SEC: ${{ github.event.inputs.duration_sec || '30' }}
+        IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
+        IN_TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}
         IN_DEFAULT_ACTION: ${{ github.event.inputs.default_action || 'RUN_ONLY' }}
       run: python scripts/resolve_defaults.py
     - name: Commit Updated Physics Defaults
@@ -172,7 +174,7 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
-    if: ${{ github.event.inputs.niche_mode == 'PHYSICS_GAME' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.niche_mode == 'PHYSICS_GAME') || (github.event_name == 'schedule' && vars.MASTER_ENABLED == 'true' && vars.ENABLE_ARCADE_ASMR == 'true') }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
       KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}

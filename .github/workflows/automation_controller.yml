@@ -1,0 +1,85 @@
+name: 🎛️ Automation Controller (Master / Channel Switch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'ENABLE_ALL / DISABLE_ALL (เปิด-ปิด MASTER_ENABLED + ทุกช่อง) หรือ TOGGLE_SINGLE (เฉพาะช่องที่เลือก)'
+        type: choice
+        required: true
+        default: TOGGLE_SINGLE
+        options:
+          - ENABLE_ALL
+          - DISABLE_ALL
+          - TOGGLE_SINGLE
+      channel:
+        description: 'ช่อง (ใช้เมื่อ TOGGLE_SINGLE)'
+        type: choice
+        required: false
+        default: ENABLE_TRIPITAKA_UD
+        options:
+          - ENABLE_TRIPITAKA_UD
+          - ENABLE_HISTORY_LONGFORM
+          - ENABLE_ENGLISH_DIALOGUE_AB
+          - ENABLE_ARCADE_ASMR
+          - ENABLE_PSYCH_COMEDY_2D
+          - ENABLE_DHARMA_FRIENDS_2D
+          - ENABLE_SHADIAN_2D
+          - ENABLE_AUTO_COMPILATION
+      value:
+        description: 'ค่าที่ตั้ง (ใช้เมื่อ TOGGLE_SINGLE)'
+        type: choice
+        required: false
+        default: 'true'
+        options:
+          - 'true'
+          - 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  set-variables:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GH_ADMIN_PAT || secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ACTION: ${{ inputs.action }}
+      CHANNEL: ${{ inputs.channel }}
+      VALUE: ${{ inputs.value }}
+    steps:
+      - name: Set Repository Variables
+        run: |
+          set -u
+          CHANNELS="ENABLE_TRIPITAKA_UD ENABLE_HISTORY_LONGFORM ENABLE_ENGLISH_DIALOGUE_AB ENABLE_ARCADE_ASMR ENABLE_PSYCH_COMEDY_2D ENABLE_DHARMA_FRIENDS_2D ENABLE_SHADIAN_2D ENABLE_AUTO_COMPILATION"
+
+          set_var() {
+            local name="$1" val="$2" out
+            if ! out=$(gh variable set "$name" --body "$val" --repo "$REPO" 2>&1); then
+              echo "$out"
+              if echo "$out" | grep -qiE "403|resource not accessible|forbidden"; then
+                echo "::error::HTTP 403 — ไม่มีสิทธิ์เขียน Repository Variables: เพิ่ม Secret ชื่อ GH_ADMIN_PAT (Fine-grained PAT ที่มีสิทธิ์ Variables: Read and write ของ repo นี้) แล้วรันใหม่"
+              else
+                echo "::error::ตั้งค่า ${name} ไม่สำเร็จ"
+              fi
+              exit 1
+            fi
+            echo "✅ ${name}=${val}"
+          }
+
+          case "$ACTION" in
+            ENABLE_ALL)
+              set_var MASTER_ENABLED true
+              for c in $CHANNELS; do set_var "$c" true; done
+              ;;
+            DISABLE_ALL)
+              set_var MASTER_ENABLED false
+              for c in $CHANNELS; do set_var "$c" false; done
+              ;;
+            TOGGLE_SINGLE)
+              set_var "$CHANNEL" "$VALUE"
+              ;;
+            *)
+              echo "::error::action ไม่ถูกต้อง: $ACTION"; exit 1 ;;
+          esac

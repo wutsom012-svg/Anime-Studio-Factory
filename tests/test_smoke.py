@@ -1286,5 +1286,104 @@ class TestLukthamNatureAndSuttaCentralUpgrades(unittest.TestCase):
         self.assertEqual(fb_txt, raw_src)
 
 
+class TestRound1MultiChannelFactory(unittest.TestCase):
+    def _env(self, **kw):
+        base = {k: v for k, v in os.environ.items() if k not in (
+            "SOURCE_MODE", "TOPIC_PROMPT", "EXECUTION_STAGE", "CEFR_LEVEL", "PIPELINE_MODE", "DRIVE_SUBFOLDER")}
+        base.update(kw)
+        return mock.patch.dict(os.environ, base, clear=True)
+
+    def test_tiers_exported(self):
+        self.assertEqual(gc.TIER_STORY_SCRIPT, ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash"))
+        self.assertEqual(gc.TIER_VISION_QC, ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash"))
+        self.assertEqual(gc.TIER_PROMPT_BATCH[0], "gemini-3.8-flash")
+        self.assertEqual(len(gc.TIER_PROMPT_BATCH), 4)
+
+    def test_new_modes_resolve(self):
+        for mode in ("PROMPT_HISTORY", "DUAL_EN_AB"):
+            with self._env(SOURCE_MODE=mode):
+                self.assertEqual(eng.resolve_runtime_cfg([])["source_mode"], mode)
+                self.assertTrue(eng.should_handle_current_run())
+
+    def test_english_parser_strips_labels_and_wraps_on_words(self):
+        raw = "A: Good morning, how are you?\nB: Speaker A: I am fine.\nSpeaker B: A good walk helps."
+        turns = eng.parse_english_ab_dialogue(raw)
+        self.assertTrue(turns)
+        for _, t in turns:
+            self.assertFalse(re.match(r"^(Speaker\s+)?[AB]\s*:", t))
+        self.assertTrue(any(t.startswith("A good walk") for _, t in turns))
+        text = "This is a reasonably long English subtitle sentence about extraordinary everyday conversations"
+        words = set(text.split())
+        cues = eng._split_english_sub_cues(text, 30)
+        self.assertGreater(len(cues), 1)
+        self.assertEqual(" ".join(cues).split(), text.split())
+        for cue in cues:
+            self.assertTrue(set(cue.split()) <= words)
+            plain = re.sub(r"<[^>]+>", " ", eng._format_english_sub_two_lines(cue))
+            self.assertTrue(set(plain.split()) <= words)
+
+    def test_cursor_rules(self):
+        self.assertFalse(eng.should_advance_topic_cursor({"topic_prompt": "x", "exec_stage": "FULL_VIDEO"}))
+        self.assertFalse(eng.should_advance_topic_cursor({"topic_prompt": "", "exec_stage": "DRAFT"}))
+        self.assertFalse(eng.should_advance_topic_cursor({"topic_prompt": "", "exec_stage": "SCRIPT_ONLY_REVIEW"}))
+        self.assertTrue(eng.should_advance_topic_cursor({"topic_prompt": "", "exec_stage": "FULL_VIDEO"}))
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "c.json"
+            cp.write_text(json.dumps({"index": 0, "episode_no": 1, "topics": ["Topic number one"]}), encoding="utf-8")
+            self.assertFalse(eng.advance_and_save_channel_cursor(cp, {"index": 0, "episode_no": 1}, {"topic_prompt": "", "exec_stage": "DRAFT"}, "E", "t"))
+            self.assertEqual(json.loads(cp.read_text(encoding="utf-8"))["index"], 0)
+            self.assertTrue(eng.advance_and_save_channel_cursor(cp, {"index": 0, "episode_no": 1}, {"topic_prompt": "", "exec_stage": "FULL_VIDEO"}, "E", "t"))
+            self.assertEqual(json.loads(cp.read_text(encoding="utf-8"))["index"], 1)
+
+    def test_cursor_replenish_and_failfast(self):
+        import json
+        pure = mock.Mock()
+        pure._get_gemini_keys.return_value = ["k"]
+        fresh = [{"title": f"Fresh history topic {i}", "era": "x", "focus": "y"} for i in range(10)]
+        with tempfile.TemporaryDirectory() as td:
+            cp = Path(td) / "c.json"
+            cp.write_text(json.dumps({"index": 1, "episode_no": 2, "topics": [{"title": "Old topic one", "era": "", "focus": ""}]}), encoding="utf-8")
+            with mock.patch.object(gc, "generate_content_with_rotation", return_value=("", {"ok": True, "value": fresh, "model": "m"})):
+                topic, data, _ = eng.select_topic_for_channel("PROMPT_HISTORY", {"topic_prompt": ""}, pure, cursor_path=cp)
+            self.assertEqual(len(data["topics"]), 11)
+            self.assertEqual(topic["title"], "Fresh history topic 0")
+            with mock.patch.object(gc, "generate_content_with_rotation", return_value=("", {"ok": False, "error": "boom"})):
+                with self.assertRaises(RuntimeError):
+                    eng.select_topic_for_channel("PROMPT_HISTORY", {"topic_prompt": ""}, pure, cursor_path=cp)
+
+    def test_cursor_seed_files(self):
+        import json
+        h = json.loads((ROOT / "episodes/history_topics_cursor.json").read_text(encoding="utf-8"))
+        e = json.loads((ROOT / "episodes/english_dialogue_cursor.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(h["topics"]), 15)
+        self.assertGreaterEqual(len(e["topics"]), 15)
+        self.assertTrue(all(t["cefr_level"] in ("A2", "B1", "B2") for t in e["topics"]))
+
+    def test_drive_subfolder_env(self):
+        with self._env(DRIVE_SUBFOLDER="05_ประวัติศาสตร์_ยาว_YT"):
+            self.assertEqual(dds.resolve_drive_subfolder("TRIPITAKA_SERIES", "ud1.1"), "05_ประวัติศาสตร์_ยาว_YT")
+        with self._env():
+            self.assertTrue(dds.resolve_drive_subfolder("TRIPITAKA_SERIES", "ud1.1"))
+
+    def test_qc_profile_signatures(self):
+        import inspect
+        for fn in (qc._analyze_wav_health, qc._vision_inspect_grid, qc.qc_and_repair_shots_vision, qc.qc_and_repair_audio_segments):
+            p = inspect.signature(fn).parameters.get("qc_profile")
+            self.assertIsNotNone(p)
+            self.assertEqual(p.default, "")
+
+    def test_workflow_gates(self):
+        import yaml
+        wf = ROOT / ".github/workflows"
+        for name, var in (("history_longform.yml", "ENABLE_HISTORY_LONGFORM"), ("english_dialogue_ab.yml", "ENABLE_ENGLISH_DIALOGUE_AB"), ("tripitaka_series.yml", "ENABLE_TRIPITAKA_UD")):
+            txt = (wf / name).read_text(encoding="utf-8")
+            self.assertIn("vars.MASTER_ENABLED == 'true'", txt)
+            self.assertIn(f"vars.{var} == 'true'", txt)
+        self.assertNotIn("|| true", (wf / "history_longform.yml").read_text(encoding="utf-8").split("Commit Cursor")[1])
+        ctl = yaml.safe_load((wf / "automation_controller.yml").read_text(encoding="utf-8"))
+        self.assertEqual(len(ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]), 8)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

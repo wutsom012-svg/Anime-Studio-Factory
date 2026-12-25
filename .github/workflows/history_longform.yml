@@ -1,0 +1,144 @@
+name: 📜 History Long-Form (ประวัติศาสตร์ยาว YouTube)
+
+on:
+  schedule:
+    - cron: '0 11 * * *' # 18:00 UTC+7
+  workflow_dispatch:
+    inputs:
+      topic_prompt:
+        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ดึงหัวข้อถัดไปจาก cursor อัตโนมัติ / ถ้าใส่จะไม่เลื่อน cursor)'
+        required: false
+        type: string
+        default: ''
+      clip_length:
+        description: ความยาวคลิป
+        type: choice
+        required: false
+        default: LONG_10M
+        options:
+          - LONG_10M
+          - LONG_5M
+          - LONG_15M
+      voice_style:
+        description: เสียงผู้บรรยาย
+        type: choice
+        required: false
+        default: 'Charon'
+        options:
+          - 'Charon'
+          - 'Aoede'
+      execution_stage:
+        description: ขั้นตอนการทำงาน
+        type: choice
+        required: false
+        default: FULL_VIDEO
+        options:
+          - FULL_VIDEO
+          - SCRIPT_ONLY_REVIEW
+          - DRAFT
+      seconds_per_image:
+        description: 'จำนวนวินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15)'
+        type: string
+        required: false
+        default: '15'
+      max_images_cap:
+        description: 'เพดานจำนวนภาพต่อคลิป (ค่าเริ่มต้น 50)'
+        type: string
+        required: false
+        default: '50'
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_HISTORY_LONGFORM == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SOURCE_MODE: PROMPT_HISTORY
+      ASPECT_RATIO: 16:9
+      DRIVE_SUBFOLDER: 05_ประวัติศาสตร์_ยาว_YT
+      TG_TARGET: YOUTUBE
+      CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
+      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      DHARMA_VOICE_NAME: ${{ inputs.voice_style || 'Charon' }}
+      TOPIC_PROMPT: ${{ inputs.topic_prompt || '' }}
+      SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
+      MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
+      FPS: "24"
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-thai-tlwg fontconfig >/dev/null
+          mkdir -p ~/.local/share/fonts
+          curl -sL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o ~/.local/share/fonts/Kanit-Bold.ttf || true
+          fc-cache -f >/dev/null 2>&1 || true
+          pip install -q pyyaml requests pillow numpy edge-tts google-genai pythainlp pypdf
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright >/dev/null 2>&1
+          npx playwright install chromium >/dev/null 2>&1
+
+      - name: Render Long-Form MP4
+        run: python scripts/tripitaka_audiobook_engine.py
+
+      - name: Backup MP4 Artifact (7d)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: history-longform-mp4-${{ github.run_number }}
+          path: |
+            tripitaka_*.mp4
+            _hf_project/qc_report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Deliver MP4 to Google Drive & Telegram
+        if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW' && env.SKIP_HF_RENDER == 'true'
+        run: python scripts/deliver_tripitaka_clip.py
+        env:
+          TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
+          TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+          TG_TRIPITAKA_BOT_TOKEN: ${{ secrets.TG_TRIPITAKA_BOT_TOKEN }}
+          TG_TRIPITAKA_CHAT_ID: ${{ secrets.TG_TRIPITAKA_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Commit Cursor (only after successful delivery)
+        if: success()
+        run: |
+          if [ -n "$(git status --porcelain episodes/history_topics_cursor.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add episodes/history_topics_cursor.json
+            git commit -m "chore(history): advance topic cursor [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi

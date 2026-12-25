@@ -93,6 +93,7 @@ permissions:
 
 jobs:
   render-tripitaka:
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_TRIPITAKA_UD == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

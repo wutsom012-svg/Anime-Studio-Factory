@@ -22,6 +22,10 @@ MODE_TO_DRIVE_SUBFOLDER = {
     "AUTO_ANIME": "06_อนิเมะ_AutoAnime",
     "TON_FREESTYLE_TALK": "07_พี่ต้น_ฟรีสไตล์",
     "ANIME": "06_อนิเมะ_AutoAnime",
+    "HISTORY_LONGFORM": "05_ประวัติศาสตร์_ยาว_YT",
+    "PROMPT_HISTORY": "05_ประวัติศาสตร์_ยาว_YT",
+    "ENGLISH_DIALOGUE_AB": "06_English_Dialogue_YT",
+    "DUAL_EN_AB": "06_English_Dialogue_YT",
 }
 
 
@@ -45,6 +49,10 @@ def resolve_drive_subfolder(story_mode: str = "", episode_code: str = "") -> str
             m = "TRIPITAKA_SERIES"
         elif ec.startswith("BOOK"):
             m = "AUDIOBOOK"
+        elif ec.startswith("HIST"):
+            m = "HISTORY_LONGFORM"
+        elif ec.startswith("ENAB"):
+            m = "ENGLISH_DIALOGUE_AB"
         elif ec.startswith(("PURE-", "EP01_YEAR")):
             m = "DHARMA_60S_PURE"
         elif ec.startswith("SHADIAN"):

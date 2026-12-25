@@ -41,12 +41,17 @@ if str(SCRIPTS_DIR) not in sys.path:
 HF_PROJECT_DIR = REPO_ROOT / "_hf_project"
 BOOKS_DIR = REPO_ROOT / "episodes" / "tripitaka_books"
 BOOK_CURSOR_PATH = REPO_ROOT / "episodes" / "tripitaka_book_cursor.json"
+HISTORY_CURSOR_PATH = REPO_ROOT / "episodes" / "history_topics_cursor.json"
+ENGLISH_CURSOR_PATH = REPO_ROOT / "episodes" / "english_dialogue_cursor.json"
 
 DEFAULT_CFG: Dict[str, Any] = {
     'source_mode': 'BOOK_FILE',
     'book_file': '',
     'book_script_mode': 'VERBATIM',
     'sutta_script_mode': 'VERBATIM',
+    'topic_prompt': '',
+    'cefr_level': 'B1',
+    'explicit_cefr': False,
     'clip_length': 'LONG_10M',
     'target_minutes': 10,
     'chars_per_minute_th': 560,
@@ -130,6 +135,8 @@ def parse_engine_cli_args(argv: Optional[List[str]] = None) -> Dict[str, str]:
     parser.add_argument("--audio-source", dest="audio_source", default="")
     parser.add_argument("--external-audio-url", dest="external_audio_url", default="")
     parser.add_argument("--external-audio-path", dest="external_audio_path", default="")
+    parser.add_argument("--topic-prompt", dest="topic_prompt", default="")
+    parser.add_argument("--cefr-level", dest="cefr_level", default="")
     ns, _ = parser.parse_known_args(list(argv) if argv is not None else [])
     return {k: str(v).strip() for k, v in vars(ns).items() if v is not None and str(v).strip() != ""}
 
@@ -182,16 +189,31 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON", overrides=ovr).upper()
     cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="", overrides=ovr)
     cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="", overrides=ovr)
+    cfg["topic_prompt"] = _read_input("topic_prompt", "TOPIC_PROMPT", "INPUT_TOPIC_PROMPT", default="", overrides=ovr)
+    raw_cefr = _read_input("cefr_level", "CEFR_LEVEL", "INPUT_CEFR_LEVEL", default="", overrides=ovr).upper()
+    m_cefr = re.search(r"\b(A1|A2|B1|B2|C1)\b", raw_cefr)
+    if m_cefr:
+        cfg["cefr_level"] = m_cefr.group(1)
+        cfg["explicit_cefr"] = True
+    else:
+        cfg["cefr_level"] = "B1"
+        cfg["explicit_cefr"] = False
     raw_stage_env = (os.environ.get("EXECUTION_STAGE") or os.environ.get("INPUT_EXECUTION_STAGE") or "").strip()
     raw_stage_in = _read_input("execution_stage", "EXECUTION_STAGE", "INPUT_EXECUTION_STAGE", default="FULL_VIDEO", overrides=ovr)
     raw_stage = raw_stage_env or raw_stage_in
     if "เขียนบทอย่างเดียว" in raw_stage or "SCRIPT_ONLY" in raw_stage.upper():
         cfg["exec_stage"] = "SCRIPT_ONLY_REVIEW"
+    elif raw_stage.strip().upper() == "DRAFT" or "DRAFT" in raw_stage.upper():
+        cfg["exec_stage"] = "DRAFT"
     else:
         cfg["exec_stage"] = "FULL_VIDEO"
 
-    if cfg["source_mode"] not in ("BOOK_FILE", "SUTTACENTRAL_VERBATIM", "SUTTACENTRAL"):
-        if "VERBATIM" in cfg["source_mode"]:
+    if cfg["source_mode"] not in ("BOOK_FILE", "SUTTACENTRAL_VERBATIM", "SUTTACENTRAL", "PROMPT_HISTORY", "DUAL_EN_AB"):
+        if "HISTORY" in cfg["source_mode"]:
+            cfg["source_mode"] = "PROMPT_HISTORY"
+        elif "DUAL_EN" in cfg["source_mode"] or "ENGLISH" in cfg["source_mode"]:
+            cfg["source_mode"] = "DUAL_EN_AB"
+        elif "VERBATIM" in cfg["source_mode"]:
             cfg["source_mode"] = "SUTTACENTRAL_VERBATIM"
         elif "SUTTA" in cfg["source_mode"]:
             cfg["source_mode"] = "SUTTACENTRAL"
@@ -229,7 +251,9 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     cfg["external_audio_url"] = _read_input("external_audio_url", "EXTERNAL_AUDIO_URL", "INPUT_EXTERNAL_AUDIO_URL", default="", overrides=ovr)
     cfg["external_audio_path"] = _read_input("external_audio_path", "EXTERNAL_AUDIO_PATH", "INPUT_EXTERNAL_AUDIO_PATH", default="", overrides=ovr)
 
-    raw_mode = ovr.get("pipeline_mode") or _read_input("mode", "PIPELINE_MODE", "INPUT_MODE", default="DRAFT", overrides=ovr)
+    explicit_mode_in = ovr.get("pipeline_mode") or _read_input("mode", "PIPELINE_MODE", "INPUT_MODE", default="", overrides=ovr)
+    cfg["explicit_pipeline_mode"] = str(explicit_mode_in or "").strip().upper()
+    raw_mode = explicit_mode_in or "DRAFT"
     norm_mode = str(raw_mode or "DRAFT").strip().upper()
     cfg["pipeline_mode"] = "FINAL" if norm_mode == "FINAL" else "DRAFT"
     cfg["draft_run_id"] = _read_input("draft_run_id", "DRAFT_RUN_ID", "INPUT_DRAFT_RUN_ID", default="", overrides=ovr)
@@ -251,6 +275,18 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
 
     cfg["branding_dir"] = ovr.get("branding_dir") or _read_input("branding_dir", "BRANDING_DIR", default=cfg["branding_dir"], overrides=ovr)
     return cfg
+
+
+def should_advance_topic_cursor(cfg: Dict[str, Any]) -> bool:
+    """Advance topic cursor ONLY when no custom topic_prompt was passed AND execution_stage is a full render."""
+    if str(cfg.get("topic_prompt") or "").strip():
+        return False
+    exec_st = str(cfg.get("exec_stage") or "FULL_VIDEO").strip().upper()
+    if exec_st in ("DRAFT", "SCRIPT_ONLY_REVIEW"):
+        return False
+    if str(cfg.get("explicit_pipeline_mode") or "").strip().upper() == "DRAFT":
+        return False
+    return True
 
 
 def build_pipeline_plan(cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -468,12 +504,15 @@ def load_draft_bundle_failfast(
 def should_handle_current_run() -> bool:
     """V12.4-v3 Fixed Router:
     - BOOK_FILE -> เข้าโหมดหนังสือเสียง (ถ้าเป็น cron/schedule แล้วยังไม่มีไฟล์หนังสือ ให้ fallback โหมดสั้นอัตโนมัติไม่แครช!)
+    - PROMPT_HISTORY / DUAL_EN_AB -> เข้าโหมดคลิปยาวประวัติศาสตร์ / บทสนทนาภาษาอังกฤษ A-B
     - SUTTACENTRAL_VERBATIM -> เข้าโหมดอ่านพระไตรปิฎกตรงฉบับ 100% (ไม่ใช้ AI ย่อ)
     - SUTTACENTRAL + LONG_* / WHOLE_SUTTA -> เข้าโหมดคลิปยาว
     - SUTTACENTRAL + SHORT -> คืน False เพื่อให้ tripitaka_84000_engine เดิมทำงาน 9:16 10 ซีนตามปกติ!
     """
     cfg = resolve_runtime_cfg()
     ev_name = os.environ.get("GITHUB_EVENT_NAME", "").strip().lower()
+    if cfg["source_mode"] in ("PROMPT_HISTORY", "DUAL_EN_AB"):
+        return True
     if cfg["source_mode"] == "BOOK_FILE":
         if ev_name == "schedule" and not _has_any_book_file():
             print("ℹ️ [Cron Safe] ยังไม่มีไฟล์หนังสือใน episodes/tripitaka_books/ -> สลับไปรันโหมดพระไตรปิฎกสั้น (SuttaCentral) อัตโนมัติ", flush=True)
@@ -868,7 +907,119 @@ def _prep_2x_cover_jpg(src_jpg: Path, dst_jpg: Path, target_w: int, target_h: in
     return dst_jpg
 
 
+_EN_SPEAKER_PREFIX_RE = re.compile(
+    r"^\s*(?:\*\*|\[|\()?\s*(?:(?:Speaker|Person|Host|Partner|Voice)\s+)?[AB]\s*(?:\*\*|\]|\))?\s*(?::|—|–|-\s+)\s*",
+    flags=re.IGNORECASE,
+)
+
+
+def _strip_english_speaker_prefix(text: str) -> str:
+    """Strip leading `A:`, `B:`, `Speaker A:`, `Speaker B:` labels without touching English article `A `."""
+    s = str(text or "").strip()
+    for _ in range(3):
+        nxt = _EN_SPEAKER_PREFIX_RE.sub("", s, count=1).strip()
+        if nxt == s:
+            break
+        s = nxt
+    return s
+
+
+def _is_english_text(text: str) -> bool:
+    s = str(text or "")
+    if re.search(r"[\u0e00-\u0e7f]", s):
+        return False
+    return bool(re.search(r"[A-Za-z]{2,}", s))
+
+
+def _english_spoken_weight(text: str) -> float:
+    clean = re.sub(r"\s+", " ", _strip_english_speaker_prefix(text)).strip()
+    if not clean:
+        return 3.0
+    words = [w for w in clean.split(" ") if w]
+    letters = len(re.findall(r"[A-Za-z0-9]", clean))
+    punct_pauses = len(re.findall(r"[,.;:!?—–]", clean))
+    return max(3.0, letters * 1.0 + len(words) * 1.4 + punct_pauses * 2.8)
+
+
+def _split_english_sub_cues(text: str, max_cue_chars: int = 72) -> List[str]:
+    """Split English subtitle text into cues strictly on whitespace word boundaries (never inside words)."""
+    clean = re.sub(r"\s+", " ", _strip_english_speaker_prefix(text)).strip()
+    if not clean:
+        return []
+    cap = max(20, int(max_cue_chars))
+    if len(clean) <= cap:
+        return [clean]
+
+    words = [w for w in clean.split(" ") if w]
+    cues: List[str] = []
+    cur_words: List[str] = []
+    cur_len = 0
+
+    for w in words:
+        add_len = len(w) if not cur_words else (cur_len + 1 + len(w))
+        if cur_words and add_len > cap:
+            cues.append(" ".join(cur_words))
+            cur_words = [w]
+            cur_len = len(w)
+            continue
+        cur_words.append(w)
+        cur_len = add_len
+        if cur_len >= int(cap * 0.62) and w.endswith((".", "?", "!", ";", ":", ",")):
+            cues.append(" ".join(cur_words))
+            cur_words = []
+            cur_len = 0
+
+    if cur_words:
+        cues.append(" ".join(cur_words))
+
+    # Rebalance tiny 1-2 word trailing orphan without breaking word boundaries or exceeding cap
+    if len(cues) >= 2 and len(cues[-1]) < 14:
+        prev_w = cues[-2].split(" ")
+        tail_w = cues[-1].split(" ")
+        while len(prev_w) > 2 and len(" ".join(tail_w)) < 16:
+            cand_tail = [prev_w[-1]] + tail_w
+            if len(" ".join(cand_tail)) > cap:
+                break
+            tail_w = cand_tail
+            prev_w = prev_w[:-1]
+        cues[-2] = " ".join(prev_w)
+        cues[-1] = " ".join(tail_w)
+
+    return [c for c in cues if c]
+
+
+def _format_english_sub_two_lines(text: str, is_landscape: bool = True) -> str:
+    """Wrap an English subtitle cue into 1-2 balanced lines strictly on whitespace word boundaries."""
+    s = re.sub(r"\s+", " ", _strip_english_speaker_prefix(text)).strip()
+    one_line_lim = 40 if is_landscape else 24
+    if len(s) <= one_line_lim or " " not in s:
+        return f'<span class="ln">{html_lib.escape(s)}</span>'
+
+    mid = len(s) / 2.0
+    best_sp: Optional[int] = None
+    best_score = 1e9
+    for m in re.finditer(r" ", s):
+        sp = m.start()
+        if sp < 4 or sp > len(s) - 4:
+            continue
+        punct_bonus = -3.5 if s[sp - 1] in ",.;:!?" else 0.0
+        score = abs(sp - mid) + punct_bonus
+        if score < best_score:
+            best_score = score
+            best_sp = sp
+
+    if best_sp is None:
+        return f'<span class="ln">{html_lib.escape(s)}</span>'
+    l1 = s[:best_sp].strip()
+    l2 = s[best_sp + 1 :].strip()
+    if l1 and l2:
+        return f'<span class="ln">{html_lib.escape(l1)}</span><span class="ln">{html_lib.escape(l2)}</span>'
+    return f'<span class="ln">{html_lib.escape(s)}</span>'
+
+
 def _split_sub_cues(text: str, max_cue_chars: int, pure_engine: Any) -> List[str]:
+    if _is_english_text(text):
+        return _split_english_sub_cues(text, max_cue_chars)
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
     if not clean:
         return []
@@ -889,6 +1040,8 @@ def _split_sub_cues(text: str, max_cue_chars: int, pure_engine: Any) -> List[str
 
 
 def _format_sub_two_lines(text: str, is_landscape: bool, pure_engine: Any) -> str:
+    if _is_english_text(text):
+        return _format_english_sub_two_lines(text, is_landscape)
     s = re.sub(r"\s+", " ", str(text or "")).strip()
     one_line_lim = 38 if is_landscape else 22
     if len(s) <= one_line_lim:
@@ -1001,7 +1154,10 @@ def _align_segment_cues_to_wav(
     if not cues:
         return []
     seg_dur = max(0.2, float(seg_dur))
-    weights = [max(1.0, float(pure_engine._thai_spoken_weight(c))) for c in cues]
+    weights = [
+        max(1.0, float(_english_spoken_weight(c) if _is_english_text(c) else pure_engine._thai_spoken_weight(c)))
+        for c in cues
+    ]
     tot_w = sum(weights) or 1.0
 
     speak_s = 0.0
@@ -1539,10 +1695,11 @@ def _build_grounded_sutta_storytelling(
             return True, cleaned, ""
         return False, None, f"thai_too_short:{thai_chars}"
 
-    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    from gemini_client import TIER_STORY_SCRIPT, generate_content_with_rotation
+
     _, meta = generate_content_with_rotation(
         prompt,
-        models=models,
+        models=TIER_STORY_SCRIPT,
         keys=keys,
         temperature=0.55,
         max_output_tokens=4096,
@@ -1569,6 +1726,595 @@ def _build_grounded_sutta_storytelling(
         flush=True,
     )
     return src_text, False
+
+
+# -------------------- Long-Form History & English Dialogue A/B Channels --------------------
+
+HISTORY_STYLE_PREFIX = (
+    "warm painterly oil pastel and historical oil painting illustration on textured canvas, "
+    "soft wax crayon grain, visible expressive brushstrokes, dramatic historical atmosphere"
+)
+
+HISTORY_FALLBACK_VISUAL_PROMPTS = [
+    "panoramic historical harbor at golden sunset with wooden tall sailing ships anchored beside stone quay and warm lantern reflections on calm water",
+    "grand antique library hall illuminated by diagonal sunbeams over wooden reading tables, rolled parchment scrolls, and carved stone arches",
+    "ancient Silk Road caravan route winding across golden desert dunes and distant misty mountain ridges at twilight",
+    "tranquil riverside historical capital at dawn with traditional timber pavilions, brick city walls, and gentle morning mist over wide river",
+    "antique brass compass, astrolabe, and hand-drawn nautical chart resting on a weathered oak desk beside warm candlelight",
+    "majestic historical stone fortress and city gate under dramatic amber and slate-blue evening clouds, wide scenic vista",
+    "ancient cobbled courtyard and arched colonnade bathed in warm late-afternoon sunlight with long peaceful shadows",
+    "panoramic view of terraced green valleys and ancient stone aqueduct spanning a misty river gorge at sunrise",
+    "traditional wooden junk and galleon sailing across calm deep-blue ocean swells beneath glowing golden-hour clouds",
+    "quiet historical scholar study overlooking an ancient walled city skyline at dusk, warm oil lamp glow",
+    "monumental carved sandstone ruins surrounded by misty forest canopy and golden morning light beams",
+    "historic stone bridge crossing a tranquil river lined with old brick buildings and warm twilight reflections",
+]
+
+
+def _topic_item_title(item: Any) -> str:
+    if isinstance(item, dict):
+        return str(item.get("title") or item.get("topic") or "").strip()
+    return str(item or "").strip()
+
+
+def _replenish_channel_topics(
+    source_mode: str,
+    existing_topics: List[Any],
+    pure_engine: Any,
+    count: int = 10,
+) -> List[Dict[str, Any]]:
+    """Generate `count` fresh, non-duplicate topics via TIER_STORY_SCRIPT when cursor queue is exhausted.
+
+    Fails fast with RuntimeError if Gemini keys are unavailable or generation fails (never loops old topics).
+    """
+    from gemini_client import TIER_STORY_SCRIPT, generate_content_with_rotation, parse_json_lenient
+
+    keys = list(pure_engine._get_gemini_keys() or [])
+    if not keys:
+        raise RuntimeError(
+            f"[Cursor Exhausted] คิวหัวข้อ {source_mode} หมดแล้ว และไม่พบ GEMINI_API_KEYS สำหรับเติมหัวข้อใหม่ (Fail-Fast)"
+        )
+
+    existing_titles = [_topic_item_title(t) for t in (existing_topics or []) if _topic_item_title(t)]
+    seen_norm = {re.sub(r"\s+", " ", t).strip().lower() for t in existing_titles}
+    avoid_block = "\n".join(f"- {t}" for t in existing_titles[-45:]) or "- (none)"
+    mode_u = str(source_mode or "").upper()
+
+    if mode_u == "DUAL_EN_AB":
+        prompt = (
+            f"Generate {int(count)} fresh, practical, everyday English conversation topics for a 10-15 minute two-speaker (A & B) YouTube listening channel.\n"
+            f"Distribute CEFR levels across A2, B1, and B2.\n"
+            f"CRITICAL: Every topic MUST be completely distinct from these existing titles:\n{avoid_block}\n\n"
+            f"Return ONLY a JSON array of {int(count)} objects with exact keys:\n"
+            f'[{{"title": "...", "cefr_level": "A2|B1|B2", "scenario": "1-sentence everyday scenario"}}]'
+        )
+    else:
+        prompt = (
+            f"คิดหัวข้อสารคดีประวัติศาสตร์โลกและประวัติศาสตร์ไทยเชิงลึก สำหรับคลิปยาว 10-15 นาทีบน YouTube จำนวน {int(count)} หัวข้อใหม่\n"
+            f"เน้นเหตุการณ์จริงที่มีจุดเปลี่ยนน่าติดตาม มีหลักฐานทางประวัติศาสตร์ชัดเจน และห้ามซ้ำกับหัวข้อเดิมต่อไปนี้เด็ดขาด:\n{avoid_block}\n\n"
+            f"ตอบกลับเป็น JSON Array ของ {int(count)} ออบเจ็กต์เท่านั้น ตามโครงสร้าง:\n"
+            f'[{{"title": "ชื่อตอนภาษาไทยที่น่าสนใจแต่ไม่คลิกเบต", "era": "ยุคสมัย/ปี", "focus": "ประเด็นหลักที่จะเล่า"}}]'
+        )
+
+    def _validate_topics(raw_t: str) -> Tuple[bool, Any, str]:
+        parsed, ok = parse_json_lenient(raw_t, expect="any")
+        if not ok:
+            return False, None, "bad_json"
+        arr = parsed.get("topics") if isinstance(parsed, dict) else parsed
+        if not isinstance(arr, list):
+            return False, None, "not_list"
+        fresh: List[Dict[str, Any]] = []
+        local_seen = set(seen_norm)
+        for it in arr:
+            if isinstance(it, str):
+                t_str = it.strip()
+                it_obj: Dict[str, Any] = {"title": t_str}
+            elif isinstance(it, dict):
+                t_str = _topic_item_title(it)
+                it_obj = dict(it)
+                it_obj["title"] = t_str
+            else:
+                continue
+            norm_t = re.sub(r"\s+", " ", t_str).strip().lower()
+            if len(norm_t) < 8 or norm_t in local_seen:
+                continue
+            local_seen.add(norm_t)
+            if mode_u == "DUAL_EN_AB":
+                lv = str(it_obj.get("cefr_level") or "B1").strip().upper()
+                it_obj["cefr_level"] = lv if lv in ("A2", "B1", "B2") else "B1"
+                it_obj["scenario"] = str(it_obj.get("scenario") or t_str).strip()
+            else:
+                it_obj["era"] = str(it_obj.get("era") or "").strip()
+                it_obj["focus"] = str(it_obj.get("focus") or t_str).strip()
+            fresh.append(it_obj)
+        if len(fresh) >= min(3, max(1, int(count))):
+            return True, fresh[: int(count)], ""
+        return False, None, f"insufficient_unique_topics:{len(fresh)}"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=TIER_STORY_SCRIPT,
+        keys=keys,
+        temperature=0.7,
+        max_output_tokens=4096,
+        response_mime_type="application/json",
+        timeout=50,
+        validator=_validate_topics,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), list) and meta["value"]:
+        new_items = list(meta["value"])
+        print(
+            f"[{_bkk_ts()}] 🔄 [Cursor Replenished] เติมหัวข้อใหม่ {len(new_items)} ตอนให้ {mode_u} ด้วย {meta.get('model')} สำเร็จ",
+            flush=True,
+        )
+        return new_items
+
+    raise RuntimeError(
+        f"[Cursor Exhausted] คิวหัวข้อ {mode_u} หมดแล้ว (index >= {len(existing_topics)}) "
+        f"และ Gemini เติมหัวข้อใหม่ไม่สำเร็จ ({meta.get('error', 'unknown')}) -> หยุดแบบ Fail-Fast"
+    )
+
+
+def select_topic_for_channel(
+    source_mode: str,
+    cfg: Dict[str, Any],
+    pure_engine: Any,
+    cursor_path: Optional[Path] = None,
+    replenish_count: int = 10,
+) -> Tuple[Dict[str, Any], Dict[str, Any], Path]:
+    """Resolve active topic from custom `topic_prompt` OR cursor file (auto-replenishing on queue exhaustion)."""
+    mode_u = str(source_mode or "").upper()
+    c_path = cursor_path or (ENGLISH_CURSOR_PATH if mode_u == "DUAL_EN_AB" else HISTORY_CURSOR_PATH)
+
+    cur_data: Dict[str, Any] = {"index": 0, "episode_no": 1, "last_episode_id": "", "last_title": "", "topics": []}
+    if c_path.exists():
+        try:
+            loaded = json.loads(c_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cur_data.update(loaded)
+        except Exception as ex:
+            raise RuntimeError(f"อ่านไฟล์ cursor {c_path} ไม่สำเร็จ: {ex}") from ex
+
+    custom_topic = str(cfg.get("topic_prompt") or "").strip()
+    if custom_topic:
+        ep_no = max(1, int(cur_data.get("episode_no", 1)))
+        if mode_u == "DUAL_EN_AB":
+            lv = str(cfg.get("cefr_level") or "B1").strip().upper()
+            topic_obj = {"title": custom_topic, "cefr_level": lv if lv in ("A2", "B1", "B2") else "B1", "scenario": custom_topic}
+        else:
+            topic_obj = {"title": custom_topic, "era": "", "focus": custom_topic}
+        return topic_obj, cur_data, c_path
+
+    topics = list(cur_data.get("topics") or [])
+    idx = max(0, int(cur_data.get("index", 0)))
+    if idx >= len(topics):
+        added = _replenish_channel_topics(mode_u, topics, pure_engine, count=replenish_count)
+        topics.extend(added)
+        cur_data["topics"] = topics
+
+    if idx >= len(topics):
+        raise RuntimeError(f"[Cursor Exhausted] ไม่พบหัวข้อที่ index={idx} ใน {c_path}")
+
+    raw_item = topics[idx]
+    if isinstance(raw_item, dict):
+        topic_obj = dict(raw_item)
+        topic_obj["title"] = _topic_item_title(raw_item)
+    else:
+        topic_obj = {"title": str(raw_item).strip()}
+    return topic_obj, cur_data, c_path
+
+
+def advance_and_save_channel_cursor(
+    cursor_path: Path,
+    cur_data: Dict[str, Any],
+    cfg: Dict[str, Any],
+    ep_code: str,
+    title: str,
+) -> bool:
+    """Advance `index` and `episode_no` and write cursor JSON ONLY when allowed by safety rules."""
+    if not should_advance_topic_cursor(cfg):
+        reason = "custom topic_prompt" if str(cfg.get("topic_prompt") or "").strip() else f"exec_stage={cfg.get('exec_stage')}"
+        print(f"[{_bkk_ts()}] ⏸️ [Cursor Hold] ไม่เลื่อน {cursor_path.name} ({reason})", flush=True)
+        return False
+
+    updated = dict(cur_data)
+    updated["index"] = max(0, int(updated.get("index", 0))) + 1
+    updated["episode_no"] = max(1, int(updated.get("episode_no", 1))) + 1
+    updated["last_episode_id"] = ep_code
+    updated["last_title"] = title
+    cursor_path.parent.mkdir(parents=True, exist_ok=True)
+    cursor_path.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"[{_bkk_ts()}] 🔖 [Cursor Saved] {cursor_path.name} -> index={updated['index']} | next_ep={updated['episode_no']}",
+        flush=True,
+    )
+    return True
+
+
+def _clean_history_spoken_thai(raw_out: str) -> str:
+    txt = str(raw_out or "").strip()
+    txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+    lines: List[str] = []
+    for ln in txt.splitlines():
+        s = ln.strip()
+        if not s:
+            lines.append("")
+            continue
+        s = re.sub(r"^#{1,6}\s*", "", s)
+        s = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s+", "", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+        s = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"\1", s)
+        s = re.sub(r"^\[[^\]]{1,40}\]\s*", "", s)
+        s = s.replace("`", "")
+        lines.append(s.strip())
+    cleaned = "\n".join(lines)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    cleaned = re.sub(r"[?!]{2,}", "", cleaned).strip()
+    return cleaned
+
+
+def _generate_history_narrative_script(
+    topic_obj: Dict[str, Any],
+    target_minutes: int,
+    custom_prompt: str,
+    pure_engine: Any,
+    chars_per_minute: int = 560,
+) -> str:
+    """Generate a 10-15 minute spoken Thai historical documentary narrative via TIER_STORY_SCRIPT."""
+    from gemini_client import TIER_STORY_SCRIPT, generate_content_with_rotation
+
+    keys = list(pure_engine._get_gemini_keys() or [])
+    if not keys:
+        raise RuntimeError("ไม่พบ GEMINI_API_KEYS สำหรับเขียนบทสารคดีประวัติศาสตร์ (PROMPT_HISTORY)")
+
+    topic_title = _topic_item_title(topic_obj)
+    era = str(topic_obj.get("era") or "").strip()
+    focus = str(topic_obj.get("focus") or "").strip()
+    target_min = max(5, int(target_minutes or 10))
+    target_chars = max(3200, target_min * int(chars_per_minute))
+    min_thai_chars = max(1400, int(target_chars * 0.42))
+
+    extra_line = f"คำสั่งเสริมพิเศษ: {custom_prompt.strip()}\n" if str(custom_prompt or "").strip() else ""
+    era_line = f"ยุคสมัย: {era}\n" if era else ""
+    focus_line = f"แกนเรื่องสำคัญ: {focus}\n" if focus else ""
+
+    prompt = (
+        "คุณคือนักเขียนบทสารคดีประวัติศาสตร์ชั้นครู ถ่ายทอดเรื่องราวประวัติศาสตร์โลกและประวัติศาสตร์ไทยแบบลึกซึ้ง น่าติดตาม "
+        "อิงข้อเท็จจริงทางประวัติศาสตร์ที่ตรวจสอบได้จริง ด้วยน้ำเสียงผู้บรรยายสารคดีที่สุขุม ลุ่มลึก และเป็นภาษาพูดคนจริง\n\n"
+        f"หัวข้อสารคดี: {topic_title}\n"
+        f"{era_line}{focus_line}{extra_line}"
+        f"ความยาวเป้าหมาย: บทพูดต่อเนื่องสำหรับคลิปยาวประมาณ {target_min} นาที (~{target_chars:,} ตัวอักษรภาษาไทย)\n\n"
+        "โครงสร้างการเล่าเรื่องต่อเนื่องแบบไร้รอยต่อ:\n"
+        "1. เปิดเรื่องด้วยการพาผู้ฟังเข้าไปอยู่ในบรรยากาศสถานที่และช่วงเวลาจริงทางประวัติศาสตร์ทันที (ห้ามใช้คำคลิกเบต เช่น หยุดดูด่วน หรือ ห้ามพลาด)\n"
+        "2. ไล่เรียงบริบท ต้นเหตุ ตัวบุคคลสำคัญ จุดหักเห และรายละเอียดเชิงลึกอย่างเป็นลำดับเหตุและผล เชื่อมแต่ละย่อหน้าให้ไหลลื่นเป็นเนื้อเดียวกัน\n"
+        "3. ปิดท้ายด้วยผลกระทบทางประวัติศาสตร์และบทเรียนที่ตกผลึกอย่างสง่างาม (ห้ามพูดชวนกดไลก์ กดติดตาม หรือถามชวนคอมเมนต์)\n\n"
+        "กฎเหล็กของภาษาพูด:\n"
+        "- เขียนเป็นย่อหน้าภาษาไทยล้วนสำหรับอ่านออกเสียงเท่านั้น เว้นวรรคตามจังหวะหายใจจริงของคนไทย\n"
+        "- ห้ามใช้สำนวนแปลแข็งๆ ('เขาจึงทำการ...', 'ในเวลาต่อมาได้มีการ...')\n"
+        "- ห้ามใส่ Markdown (#, **, *, -), ห้ามใส่เลขข้อ, ห้ามใส่แท็กกำกับฉาก [ฉาก...] หรือ [เสียง...], ห้ามใส่เครื่องหมาย ? หรือ ! ซ้อนกัน\n"
+    )
+
+    def _validate_hist(raw_t: str) -> Tuple[bool, Any, str]:
+        cleaned = _clean_history_spoken_thai(raw_t)
+        th_cnt = len(re.findall(r"[\u0e00-\u0e7f]", cleaned))
+        if th_cnt >= min_thai_chars:
+            return True, cleaned, ""
+        return False, None, f"history_script_too_short:{th_cnt}<{min_thai_chars}"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=TIER_STORY_SCRIPT,
+        keys=keys,
+        temperature=0.6,
+        max_output_tokens=8192,
+        response_mime_type=None,
+        timeout=75,
+        max_keys_per_model=4,
+        max_transient_per_model=2,
+        quota_sleep_sec=1.0,
+        transient_sleep_sec=1.5,
+        validator=_validate_hist,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), str):
+        out_txt = meta["value"]
+        print(
+            f"[{_bkk_ts()}] 🏛️ [History Script Ready] {topic_title[:60]} | {len(out_txt):,} ตัวอักษร ({meta.get('model')})",
+            flush=True,
+        )
+        return out_txt
+    raise RuntimeError(f"สร้างบทสารคดีประวัติศาสตร์ไม่สำเร็จ ({meta.get('error', 'unknown')})")
+
+
+_EN_TURN_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\*\*|\[|\()?\s*(?:(?:Speaker|Person|Host|Partner|Voice)\s+)?([AB])\s*(?:\*\*|\]|\))?\s*(?::|—|–|-\s+)\s*(.+)$",
+    flags=re.IGNORECASE,
+)
+_EN_INLINE_SPLIT_RE = re.compile(
+    r"(?<=[.!?\"'])\s+(?=(?:\*\*|\[|\()?(?:(?:Speaker|Person)\s+)?[AB](?:\*\*|\]|\))?\s*:\s+)",
+    flags=re.IGNORECASE,
+)
+
+
+def _normalize_english_tts_text(text: str) -> str:
+    """Clean English dialogue line for TTS & subtitles: strip A:/B: labels, stage directions, and markdown."""
+    s = _strip_english_speaker_prefix(text)
+    s = re.sub(r"\*[^*]{1,40}\*", " ", s)
+    s = re.sub(r"\[(?:laughs|sighs|chuckles|pause|music|applause|smiling)[^\]]*\]", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\((?:laughs|sighs|chuckles|pause|smiling|softly|warmly)[^)]*\)", " ", s, flags=re.IGNORECASE)
+    s = s.replace("**", "").replace("__", "").replace("`", "")
+    s = re.sub(r"\?{2,}", "?", s)
+    s = re.sub(r"!{2,}", "!", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return _strip_english_speaker_prefix(s)
+
+
+def _split_long_english_turn(text: str, max_chars: int = 380) -> List[str]:
+    """Split a long single-speaker English turn at sentence or whitespace boundaries (never mid-word)."""
+    clean = _normalize_english_tts_text(text)
+    if not clean:
+        return []
+    cap = max(80, int(max_chars))
+    if len(clean) <= cap:
+        return [clean]
+
+    sentences = [p.strip() for p in re.split(r"(?<=[.!?])\s+", clean) if p.strip()]
+    chunks: List[str] = []
+    cur = ""
+    for sent in sentences:
+        if len(sent) > cap:
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            # Word-boundary fallback for an extra-long sentence
+            words = sent.split(" ")
+            w_buf: List[str] = []
+            w_len = 0
+            for w in words:
+                nxt_len = len(w) if not w_buf else (w_len + 1 + len(w))
+                if w_buf and nxt_len > cap:
+                    chunks.append(" ".join(w_buf))
+                    w_buf = [w]
+                    w_len = len(w)
+                else:
+                    w_buf.append(w)
+                    w_len = nxt_len
+            if w_buf:
+                chunks.append(" ".join(w_buf))
+            continue
+        cand = sent if not cur else f"{cur} {sent}"
+        if len(cand) <= cap:
+            cur = cand
+        else:
+            if cur:
+                chunks.append(cur)
+            cur = sent
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def parse_english_ab_dialogue(raw_text: str, max_chars: int = 380) -> List[Tuple[str, str]]:
+    """Parse `A:` / `B:` (`Speaker A:` / `Speaker B:`) dialogue into `[('A'|'B', clean_text), ...]` with zero prefix leakage."""
+    txt = str(raw_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+    if not txt:
+        return []
+
+    raw_turns: List[Tuple[str, str]] = []
+    cur_spk = "A"
+
+    for raw_ln in txt.splitlines():
+        ln = raw_ln.strip()
+        if not ln or re.match(r"^[-=_*~]{3,}$", ln) or ln.startswith("#"):
+            continue
+        sub_lines = _EN_INLINE_SPLIT_RE.split(ln)
+        for sub in sub_lines:
+            sub = sub.strip()
+            if not sub:
+                continue
+            m = _EN_TURN_LINE_RE.match(sub)
+            if m:
+                cur_spk = m.group(1).upper()
+                body = _normalize_english_tts_text(m.group(2))
+                if body:
+                    raw_turns.append((cur_spk, body))
+            else:
+                body = _normalize_english_tts_text(sub)
+                if not body:
+                    continue
+                if raw_turns and raw_turns[-1][0] == cur_spk:
+                    raw_turns[-1] = (cur_spk, f"{raw_turns[-1][1]} {body}".strip())
+                else:
+                    raw_turns.append((cur_spk, body))
+
+    final_turns: List[Tuple[str, str]] = []
+    for spk, body in raw_turns:
+        for piece in _split_long_english_turn(body, max_chars=max_chars):
+            clean_piece = _normalize_english_tts_text(piece)
+            if clean_piece:
+                final_turns.append((spk, clean_piece))
+    return final_turns
+
+
+def _generate_english_dialogue_ab_turns(
+    topic_obj: Dict[str, Any],
+    cefr_level: str,
+    target_minutes: int,
+    custom_prompt: str,
+    pure_engine: Any,
+    max_turn_chars: int = 380,
+) -> List[Tuple[str, str]]:
+    """Generate a 10-15 minute natural two-speaker English conversation (`A` & `B`) at `cefr_level`."""
+    from gemini_client import TIER_STORY_SCRIPT, generate_content_with_rotation
+
+    keys = list(pure_engine._get_gemini_keys() or [])
+    if not keys:
+        raise RuntimeError("ไม่พบ GEMINI_API_KEYS สำหรับสร้างบทสนทนาภาษาอังกฤษ (DUAL_EN_AB)")
+
+    topic_title = _topic_item_title(topic_obj)
+    scenario = str(topic_obj.get("scenario") or topic_title).strip()
+    lv = str(cefr_level or "B1").strip().upper()
+    if lv not in ("A1", "A2", "B1", "B2", "C1"):
+        lv = "B1"
+    target_min = max(5, int(target_minutes or 10))
+    target_words = max(650, target_min * 125)
+    min_words = max(320, int(target_words * 0.45))
+    extra_line = f"Additional user focus: {custom_prompt.strip()}\n" if str(custom_prompt or "").strip() else ""
+
+    prompt = (
+        f"You are an expert English conversation writer creating a natural, warm, engaging {target_min}-minute two-speaker dialogue "
+        f"for English learners at CEFR level {lv}.\n"
+        f"Topic: {topic_title}\n"
+        f"Scenario: {scenario}\n"
+        f"{extra_line}"
+        f"Target length: ~{target_words} words across 45-80 natural back-and-forth turns.\n\n"
+        f"Strict formatting & quality rules:\n"
+        f"1. Use ONLY `A:` and `B:` at the start of each turn (one turn per line). Speaker A is a warm female friend/colleague; Speaker B is a friendly male friend/colleague.\n"
+        f"2. Calibrate vocabulary, idioms, and sentence length naturally to CEFR {lv}. Weave practical everyday expressions into the conversation and clarify subtle phrases naturally through context.\n"
+        f"3. Do NOT include stage directions like `(laughs)`, `[sighs]`, markdown asterisks, bullet lists, or intro/outro announcer meta-commentary ('Welcome to our channel'). Start directly in the real-life conversation and conclude warmly and naturally.\n"
+    )
+
+    def _validate_en(raw_t: str) -> Tuple[bool, Any, str]:
+        turns = parse_english_ab_dialogue(raw_t, max_chars=max_turn_chars)
+        speakers_seen = {spk for spk, _ in turns}
+        word_cnt = sum(len(txt.split()) for _, txt in turns)
+        if len(turns) >= 12 and len(speakers_seen) >= 2 and word_cnt >= min_words:
+            return True, turns, ""
+        return False, None, f"en_dialogue_short:turns={len(turns)},spk={len(speakers_seen)},words={word_cnt}<{min_words}"
+
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=TIER_STORY_SCRIPT,
+        keys=keys,
+        temperature=0.65,
+        max_output_tokens=8192,
+        response_mime_type=None,
+        timeout=75,
+        max_keys_per_model=4,
+        max_transient_per_model=2,
+        quota_sleep_sec=1.0,
+        transient_sleep_sec=1.5,
+        validator=_validate_en,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), list):
+        turns_out: List[Tuple[str, str]] = list(meta["value"])
+        tot_w = sum(len(t.split()) for _, t in turns_out)
+        print(
+            f"[{_bkk_ts()}] 🗣️ [English A/B Script Ready] CEFR={lv} | {len(turns_out)} turns (~{tot_w} words) via {meta.get('model')}",
+            flush=True,
+        )
+        return turns_out
+    raise RuntimeError(f"สร้างบทสนทนาภาษาอังกฤษ DUAL_EN_AB ไม่สำเร็จ ({meta.get('error', 'unknown')})")
+
+
+def _synthesize_single_english_ab_turn(
+    idx_1: int,
+    spk: str,
+    raw_text: str,
+    out_wav: Path,
+    pad_tail: float,
+    cefr_level: str,
+    tts_mode: str,
+    keys: List[str],
+    pure_engine: Any,
+) -> Tuple[Path, float, bool]:
+    """Synthesize one English A/B turn via Gemini TTS with Edge-TTS JennyNeural/GuyNeural fallback."""
+    global _TTS_FAIL_STREAK, _TTS_PAUSE_UNTIL
+    import shared_media_core as _smc
+
+    voice_map_en = {
+        "A": (
+            "Aoede",
+            "en-US-JennyNeural",
+            "Warm, clear, friendly native American English female speaker in a natural everyday conversation",
+        ),
+        "B": (
+            "Charon",
+            "en-US-GuyNeural",
+            "Warm, clear, friendly native American English male speaker in a natural everyday conversation",
+        ),
+    }
+    g_voice, e_voice, hint = voice_map_en.get(str(spk or "A").upper(), voice_map_en["A"])
+    tts_txt = _normalize_english_tts_text(raw_text)
+    lv = str(cefr_level or "B1").upper()
+    sp_val = 0.94 if lv in ("A1", "A2") else (0.97 if lv == "B1" else 1.00)
+    pct = int(round((sp_val - 1.0) * 100))
+    edge_rate = f"{pct:+d}%"
+
+    raw_wav = out_wav.with_name(f"_en_raw_{idx_1:03d}.wav")
+    use_gem = (tts_mode != "EDGE_FAST") and bool(keys) and (time.time() >= _TTS_PAUSE_UNTIL)
+    ok_gem = False
+    if use_gem:
+        rot_keys = keys[(idx_1 - 1) % len(keys) :] + keys[: (idx_1 - 1) % len(keys)]
+        ok_gem = pure_engine._try_gemini_tts_chunk(tts_txt, g_voice, rot_keys, raw_wav, hint)
+        with _TTS_COOLDOWN_LOCK:
+            if ok_gem:
+                _TTS_FAIL_STREAK = 0
+            else:
+                _TTS_FAIL_STREAK += 1
+                if _TTS_FAIL_STREAK >= 3:
+                    _TTS_PAUSE_UNTIL = time.time() + 86400.0
+                    print("🔒 [English TTS] Gemini TTS ชนโควต้า 3 ท่อนติด -> สลับใช้ Edge-TTS (Jenny/Guy) ยาวจนจบตอน", flush=True)
+
+    if ok_gem and raw_wav.exists() and raw_wav.stat().st_size > 2000:
+        af = _smc.build_thai_tts_audio_filter(trim_silence=True, speed=sp_val, pad_tail=pad_tail)
+        _smc.postprocess_tts_to_wav(raw_wav, out_wav, af_filter=af)
+        raw_wav.unlink(missing_ok=True)
+        return out_wav, pure_engine._probe_duration(out_wav), True
+
+    raw_wav.unlink(missing_ok=True)
+    edge_mp3 = out_wav.with_name(f"_en_edge_{idx_1:03d}.mp3")
+    subprocess.run(
+        [sys.executable, "-m", "edge_tts", "--voice", e_voice, f"--rate={edge_rate}", "--text", tts_txt, "--write-media", str(edge_mp3)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=90,
+    )
+    af_e = _smc.build_thai_tts_audio_filter(trim_silence=False, speed=1.0, pad_tail=pad_tail)
+    _smc.postprocess_tts_to_wav(edge_mp3, out_wav, af_filter=af_e)
+    edge_mp3.unlink(missing_ok=True)
+    return out_wav, pure_engine._probe_duration(out_wav), False
+
+
+def _synthesize_english_ab_segments(
+    turns: List[Tuple[str, str]],
+    audio_dir: Path,
+    cfg: Dict[str, Any],
+    pure_engine: Any,
+) -> Tuple[List[Path], List[float], Path, str]:
+    import shared_media_core as _smc
+
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    keys = list(pure_engine._get_gemini_keys() or [])
+    tts_mode = str(cfg.get("tts_engine_mode") or "GEMINI_FIRST").upper()
+    cefr_lv = str(cfg.get("cefr_level") or "B1").upper()
+
+    seg_wavs: List[Path] = []
+    seg_durs: List[float] = []
+    gem_hits = 0
+    edge_hits = 0
+
+    for idx, (spk, clean_txt) in enumerate(turns, start=1):
+        is_last = idx == len(turns)
+        nxt_spk = turns[idx][0] if not is_last else ""
+        pad_tail = 1.15 if is_last else (0.65 if nxt_spk != spk else 0.40)
+        out_wav = audio_dir / f"s{idx:03d}.wav"
+        _, dur, used_gem = _synthesize_single_english_ab_turn(
+            idx, spk, clean_txt, out_wav, pad_tail, cefr_lv, tts_mode, keys, pure_engine
+        )
+        if used_gem:
+            gem_hits += 1
+        else:
+            edge_hits += 1
+        seg_wavs.append(out_wav)
+        seg_durs.append(dur)
+        if idx % 6 == 0 or is_last:
+            print(f"🎙️ [EN-AB TTS {idx}/{len(turns)} | {spk}] total={sum(seg_durs):.1f}s (Gem={gem_hits} | Edge={edge_hits})", flush=True)
+
+    master_wav = audio_dir / "episode_voice_master.wav"
+    _smc.concat_wav_files(seg_wavs, master_wav, list_file=audio_dir / "_concat_voice.txt")
+    return seg_wavs, seg_durs, master_wav, f"EnglishDualAB(CEFR-{cefr_lv}: Gem={gem_hits}, Edge={edge_hits})"
 
 
 # -------------------- Main Orchestrator --------------------
@@ -1610,6 +2356,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             _el_precheck.load_elevenlabs_config_from_env()
 
     cur_data: Dict[str, Any] = {}
+    topic_cursor_path: Optional[Path] = None
+    en_ab_turns: List[Tuple[str, str]] = []
     book_name_recorded = ""
     part_idx = 1
     total_parts = 1
@@ -1646,6 +2394,53 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                 next_label = f"{book_name_recorded} (ตอนที่ {nxt_part}/{total_parts})"
             except Exception:
                 pass
+    elif cfg["source_mode"] == "PROMPT_HISTORY":
+        topic_obj, cur_data, topic_cursor_path = select_topic_for_channel("PROMPT_HISTORY", cfg, pure_engine)
+        ep_no = max(1, int(cur_data.get("episode_no", 1)))
+        is_custom_tp = bool(str(cfg.get("topic_prompt") or "").strip())
+        ep_code = f"HIST-CUSTOM-{int(time.time()) % 100000}" if is_custom_tp else f"HIST-EP{ep_no:03d}"
+        topic_title = _topic_item_title(topic_obj)
+        title = topic_title if is_custom_tp else f"สารคดีประวัติศาสตร์ EP.{ep_no} — {topic_title}"
+        era_s = str(topic_obj.get("era") or "ประวัติศาสตร์โลกและไทย").strip()
+        sutta_ref = f"HISTORY | {era_s}"
+        principle = str(topic_obj.get("focus") or topic_title).strip()
+        narration_text = _generate_history_narrative_script(
+            topic_obj,
+            int(cfg["target_minutes"]),
+            cfg.get("custom_prompt", ""),
+            pure_engine,
+            chars_per_minute=int(cfg["chars_per_minute_th"]),
+        )
+        audit_status = "HISTORY_DOCUMENTARY_SCRIPT"
+        nxt_idx = int(cur_data.get("index", 0)) + (0 if is_custom_tp else 1)
+        topics_list = cur_data.get("topics") or []
+        next_label = _topic_item_title(topics_list[nxt_idx]) if nxt_idx < len(topics_list) else "Auto-Replenish (+10 New Topics)"
+    elif cfg["source_mode"] == "DUAL_EN_AB":
+        topic_obj, cur_data, topic_cursor_path = select_topic_for_channel("DUAL_EN_AB", cfg, pure_engine)
+        ep_no = max(1, int(cur_data.get("episode_no", 1)))
+        is_custom_tp = bool(str(cfg.get("topic_prompt") or "").strip())
+        eff_cefr = str(cfg["cefr_level"] if cfg.get("explicit_cefr") else (topic_obj.get("cefr_level") or cfg.get("cefr_level") or "B1")).strip().upper()
+        if eff_cefr not in ("A1", "A2", "B1", "B2", "C1"):
+            eff_cefr = "B1"
+        cfg["cefr_level"] = eff_cefr
+        ep_code = f"ENAB-{eff_cefr}-CUSTOM" if is_custom_tp else f"ENAB-{eff_cefr}-EP{ep_no:03d}"
+        topic_title = _topic_item_title(topic_obj)
+        title = f"English Conversation ({eff_cefr}) — {topic_title}" if is_custom_tp else f"English Dialogue EP.{ep_no} ({eff_cefr}) — {topic_title}"
+        sutta_ref = f"CEFR {eff_cefr} | Natural Everyday English Dialogue (A & B)"
+        principle = str(topic_obj.get("scenario") or topic_title).strip()
+        en_ab_turns = _generate_english_dialogue_ab_turns(
+            topic_obj,
+            eff_cefr,
+            int(cfg["target_minutes"]),
+            cfg.get("custom_prompt", ""),
+            pure_engine,
+            max_turn_chars=380,
+        )
+        narration_text = "\n\n".join(t for _, t in en_ab_turns)
+        audit_status = f"ENGLISH_DIALOGUE_CEFR_{eff_cefr}"
+        nxt_idx = int(cur_data.get("index", 0)) + (0 if is_custom_tp else 1)
+        topics_list = cur_data.get("topics") or []
+        next_label = _topic_item_title(topics_list[nxt_idx]) if nxt_idx < len(topics_list) else "Auto-Replenish (+10 New Topics)"
     elif cfg["source_mode"] == "BOOK_FILE":
         book_path = _find_book_file(cfg["book_file"])
         book_name_recorded = book_path.name
@@ -1748,9 +2543,18 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         next_label = next_cursor["next_uid"]
         cur_data = next_cursor
 
+    if cfg["source_mode"] == "BOOK_FILE":
+        story_mode_val = "AUDIOBOOK"
+    elif cfg["source_mode"] == "PROMPT_HISTORY":
+        story_mode_val = "HISTORY_LONGFORM"
+    elif cfg["source_mode"] == "DUAL_EN_AB":
+        story_mode_val = "ENGLISH_DIALOGUE_AB"
+    else:
+        story_mode_val = "TRIPITAKA_SERIES"
+
     script_obj = {
         "episode_id": ep_code,
-        "story_mode": "AUDIOBOOK" if cfg["source_mode"] == "BOOK_FILE" else "TRIPITAKA_SERIES",
+        "story_mode": story_mode_val,
         "source_mode": cfg["source_mode"],
         "title": title,
         "principle": principle,
@@ -1768,7 +2572,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         print(f"⏸️ [SCRIPT_ONLY_REVIEW] ส่งร่าง {ep_code} ({len(narration_text):,} ตัวอักษร) ลงชีตแล้ว ไม่เรนเดอร์", flush=True)
         return
 
-    # 1) เตรียมท่อนเสียงตาม audio_source (free / elevenlabs / external_url)
+    # 1) เตรียมท่อนเสียงตามโหมดและ audio_source (free / elevenlabs / external_url)
     HF_PROJECT_DIR.mkdir(parents=True, exist_ok=True)
     audio_dir = HF_PROJECT_DIR / "audio"
     qa_chunk_cap = min(int(cfg["max_tts_chunk_chars"]), 480) if _is_dual_qa_mode(cfg) else int(cfg["max_tts_chunk_chars"])
@@ -1776,10 +2580,16 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         _qa_pairs = _v125_split_qa_segments(narration_text, voice_mode=cfg.get("voice_mode", "DUAL_MOM_SON"), max_chars=qa_chunk_cap)
         cfg["_qa_pairs"] = _qa_pairs
         segments = [t for _, t in _qa_pairs]
+    elif cfg["source_mode"] == "DUAL_EN_AB":
+        if not en_ab_turns:
+            en_ab_turns = parse_english_ab_dialogue(narration_text, max_chars=380)
+        _qa_pairs = list(en_ab_turns)
+        cfg["_qa_pairs"] = _qa_pairs
+        segments = [_strip_english_speaker_prefix(t) for _, t in _qa_pairs]
     else:
         _qa_pairs = []
         segments = split_text_for_tts(narration_text, max_chars=int(cfg["max_tts_chunk_chars"]))
-    print(f"🧩 แบ่งบทพูดตรงฉบับ {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง (audio_source={audio_source})", flush=True)
+    print(f"🧩 แบ่งบทพูด {len(narration_text):,} ตัวอักษร -> {len(segments)} ท่อนเสียง (audio_source={audio_source})", flush=True)
 
     ext_audio_url = str(cfg.get("external_audio_url") or "").strip()
     ext_audio_path = str(cfg.get("external_audio_path") or "").strip()
@@ -1790,7 +2600,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         _norm_fn = (
             (lambda s: _normalize_dual_qa_tts_text(s, pure_engine))
             if _is_dual_qa_mode(cfg) else
-            pure_engine._normalize_dharma_tts_text
+            (_normalize_english_tts_text if cfg["source_mode"] == "DUAL_EN_AB" else pure_engine._normalize_dharma_tts_text)
         )
         el_out = _el_tts.synthesize_dual_speaker_audiobook(
             _qa_pairs if (cfg["source_mode"] == "BOOK_FILE" and _qa_pairs) else narration_text,
@@ -1811,6 +2621,9 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             ext_audio_url, ext_audio_path, segments, audio_dir, pure_engine
         )
         using_external_audio = True
+    elif cfg["source_mode"] == "DUAL_EN_AB":
+        seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_english_ab_segments(_qa_pairs, audio_dir, cfg, pure_engine)
+        using_external_audio = False
     else:
         seg_wavs, seg_durs, voice_master_wav, voice_lbl = _synthesize_audiobook_segments(segments, audio_dir, cfg, pure_engine)
         using_external_audio = False
@@ -1821,6 +2634,9 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     _qc_audio_lbl = "DISABLED"
     _qc_vis_lbl = "DISABLED"
     prompts: List[str] = []
+    is_history_mode = cfg["source_mode"] == "PROMPT_HISTORY"
+    is_en_ab_mode = cfg["source_mode"] == "DUAL_EN_AB"
+    active_qc_profile = "HISTORY" if is_history_mode else ("ENGLISH_DIALOGUE" if is_en_ab_mode else "")
 
     if not plan["run_image_generation"]:
         shot_jpgs = list(draft_shot_jpgs)
@@ -1857,7 +2673,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             f"({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...",
             flush=True,
         )
-        _is_luktham_nature = _is_dual_qa_mode(cfg)
+        _is_luktham_nature = _is_dual_qa_mode(cfg) or is_en_ab_mode
         prompts = _v126_plan_scene_matched_prompts(
             segments,
             seg_durs,
@@ -1866,6 +2682,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             is_landscape=is_land,
             is_book=(cfg["source_mode"] == "BOOK_FILE"),
             is_luktham_nature=_is_luktham_nature,
+            visual_profile=("HISTORY" if is_history_mode else ""),
         )
         shots_dir = HF_PROJECT_DIR / "shots"
         shots_dir.mkdir(parents=True, exist_ok=True)
@@ -1878,6 +2695,11 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             safe_fallback_p = (
                 f"{LUKTHAM_NATURE_STYLE_PREFIX}, peaceful sunlit wildflower meadow and misty morning hills in gentle breeze, "
                 f"{_fb_frame}, {LUKTHAM_NATURE_HARD_EXCLUSION}"
+            )
+        elif is_history_mode:
+            safe_fallback_p = (
+                f"{HISTORY_STYLE_PREFIX}, panoramic historical harbor with wooden sailing ships and stone arches at golden sunset, "
+                f"{_fb_frame}, no text, no watermark, no letters"
             )
         elif cfg["source_mode"] == "BOOK_FILE":
             safe_fallback_p = (
@@ -1928,7 +2750,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         ok_count = len(ok_map)
         print(f"✅ เจนภาพสำเร็จ {ok_count}/{n_images} ภาพ", flush=True)
 
-        # 2.5) V13.7 Pre-Render AI QC Agent (IQC Grid Vision QC — ทำงานเต็มระบบในโหมด DRAFT)
+        # 2.5) V13.7 Pre-Render AI QC Agent (IQC Grid Vision QC)
         if plan["run_iqc_grid"]:
             try:
                 import audiobook_qc_agent as _qc_ag
@@ -1945,6 +2767,23 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                 _qc_is_dual_qa = _is_dual_qa_mode(cfg)
 
                 def _qc_resynth_one(seg_i: int):
+                    if is_en_ab_mode:
+                        spk_e, txt_e = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("A", segments[seg_i])
+                        is_last_e = seg_i == len(segments) - 1
+                        nxt_e = _qc_pairs[seg_i + 1][0] if (seg_i + 1 < len(_qc_pairs)) else ""
+                        pad_e = 1.15 if is_last_e else (0.65 if nxt_e != spk_e else 0.40)
+                        out_e, dur_e, _ = _synthesize_single_english_ab_turn(
+                            seg_i + 1,
+                            spk_e,
+                            txt_e,
+                            seg_wavs[seg_i],
+                            pad_e,
+                            str(cfg.get("cefr_level") or "B1"),
+                            str(cfg.get("tts_engine_mode") or "GEMINI_FIRST").upper(),
+                            _qc_keys,
+                            pure_engine,
+                        )
+                        return out_e, dur_e
                     spk_i, txt_i = _qc_pairs[seg_i] if seg_i < len(_qc_pairs) else ("MOM", segments[seg_i])
                     gv_i, ev_i, hint_i = _qc_vmap.get(spk_i, _qc_vmap["MOM"])
                     tts_txt_q = _normalize_dual_qa_tts_text(txt_i, pure_engine) if _qc_is_dual_qa else pure_engine._normalize_dharma_tts_text(txt_i)
@@ -1994,15 +2833,21 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                     }
                     print(f"ℹ️ [Audio QC] ข้ามการเจนซ่อมเสียง (audio_source={audio_source})", flush=True)
                 else:
-                    _qc_audio = _qc_ag.qc_and_repair_audio_segments(seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2)
+                    _qc_audio = _qc_ag.qc_and_repair_audio_segments(
+                        seg_wavs, seg_durs, segments, resynth_fn=_qc_resynth_one, max_retries=2, qc_profile=active_qc_profile
+                    )
                     if _qc_audio.get("repaired"):
                         smc.concat_wav_files(seg_wavs, voice_master_wav, list_file=audio_dir / "_concat_voice.txt")
                         total_dur = round(sum(seg_durs), 3)
 
                 _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
-                if _qc_is_dual_qa:
+                if _qc_is_dual_qa or is_en_ab_mode:
                     _qc_frame = "wide 16:9 panoramic landscape composition with balanced horizon" if is_land else "vertical 9:16 portrait landscape illustration with balanced margins"
                     _qc_style = f"{_qc_frame}, {LUKTHAM_NATURE_HARD_EXCLUSION}"
+                    _qc_fb = safe_fallback_p
+                elif is_history_mode:
+                    _qc_frame = "wide 16:9 panoramic historical composition with generous headroom" if is_land else "vertical 9:16 portrait historical illustration"
+                    _qc_style = f"painterly oil pastel and historical oil painting texture, authentic period architecture and lighting, {_qc_frame}, no text, no watermark, no letters"
                     _qc_fb = safe_fallback_p
                 else:
                     _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
@@ -2020,10 +2865,11 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                     is_book=_qc_is_book,
                     width=width, height=height,
                     keys=_qc_keys, smc=smc, max_rounds=3, max_repairs_per_round=15,
-                    is_luktham_nature=_qc_is_dual_qa,
+                    is_luktham_nature=(_qc_is_dual_qa or is_en_ab_mode),
+                    qc_profile=active_qc_profile,
                 )
                 (HF_PROJECT_DIR / "qc_report.json").write_text(
-                    json.dumps({"pipeline_mode": pipeline_mode, "audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2),
+                    json.dumps({"pipeline_mode": pipeline_mode, "qc_profile": active_qc_profile, "audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2),
                     encoding="utf-8",
                 )
                 _qc_audio_lbl = (
@@ -2049,7 +2895,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                     pass
 
         # 2.8) Export QC-passed images + storyboard.json for 30-day GitHub Actions Artifact (`draft-assets-<run_id>`)
-        if plan["export_draft_bundle"]:
+        if plan["export_draft_bundle"] and cfg["source_mode"] == "BOOK_FILE":
             storyboard_payload = {
                 "pipeline_mode": "DRAFT",
                 "draft_run_id": run_id_env,
@@ -2106,8 +2952,21 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     )
 
     # 5) เขียน meta.json + SKIP_HF_RENDER=true เพื่อให้ deliver_tripitaka_clip.py ส่ง Telegram/Drive ต่อทันที
+    if cfg["source_mode"] == "BOOK_FILE":
+        hashtags_val = "#หนังสือเสียงธรรมะ #พระไตรปิฎก #ธรรมะ"
+        eff_meta_mode = pipeline_mode
+    elif is_history_mode:
+        hashtags_val = "#ประวัติศาสตร์ #สารคดีประวัติศาสตร์ #เล่าประวัติศาสตร์"
+        eff_meta_mode = "DRAFT" if (cfg["exec_stage"] == "DRAFT" or cfg.get("explicit_pipeline_mode") == "DRAFT") else "FULL"
+    elif is_en_ab_mode:
+        hashtags_val = f"#EnglishConversation #LearnEnglish #EnglishListening #CEFR{cfg.get('cefr_level', 'B1')}"
+        eff_meta_mode = "DRAFT" if (cfg["exec_stage"] == "DRAFT" or cfg.get("explicit_pipeline_mode") == "DRAFT") else "FULL"
+    else:
+        hashtags_val = "#พระไตรปิฎก #อ่านตรงฉบับ #SuttaCentral"
+        eff_meta_mode = "DRAFT" if (cfg["exec_stage"] == "DRAFT" or cfg.get("explicit_pipeline_mode") == "DRAFT") else "FULL"
+
     meta_obj = {
-        "pipeline_mode": pipeline_mode,
+        "pipeline_mode": eff_meta_mode,
         "run_id": run_id_env,
         "draft_run_id": cfg.get("draft_run_id", ""),
         "audio_source": audio_source,
@@ -2116,8 +2975,8 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         "title": title,
         "dharma_principle": principle,
         "sutta_ref": sutta_ref,
-        "hashtags": "#หนังสือเสียงธรรมะ #พระไตรปิฎก #ธรรมะ" if cfg["source_mode"] == "BOOK_FILE" else "#พระไตรปิฎก #อ่านตรงฉบับ #SuttaCentral",
-        "story_mode": "AUDIOBOOK" if cfg["source_mode"] == "BOOK_FILE" else "TRIPITAKA_SERIES",
+        "hashtags": hashtags_val,
+        "story_mode": story_mode_val,
         "source_mode": cfg["source_mode"],
         "duration": total_dur,
         "duration_sec": total_dur,
@@ -2132,13 +2991,16 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     (HF_PROJECT_DIR / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_gh_env("SKIP_HF_RENDER", "true")
 
-    # 6) บันทึก Cursor แยกตามโหมด (BOOK_FILE เลื่อนเฉพาะ FINAL เพื่อรอเรนเดอร์จริง; SuttaCentral เลื่อนทุกครั้งที่ผลิตสำเร็จ)
+    # 6) บันทึก Cursor แยกตามโหมด
     if cfg["source_mode"] == "BOOK_FILE":
         if plan["advance_book_cursor"]:
             if cur_data:
                 _save_book_cursor(cur_data)
         else:
             print(f"[{_bkk_ts()}] ⏸️ [DRAFT Mode] ยังไม่เลื่อน Book Cursor เพื่อรอเรนเดอร์ FINAL ของตอน {ep_code}", flush=True)
+    elif cfg["source_mode"] in ("PROMPT_HISTORY", "DUAL_EN_AB"):
+        if topic_cursor_path is not None:
+            advance_and_save_channel_cursor(topic_cursor_path, cur_data, cfg, ep_code, title)
     else:
         if cur_data:
             trip_mod.save_cursor(cur_data)
@@ -2505,6 +3367,23 @@ def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool, is_luktham_
             )
             for i in range(n_images)
         ]
+    if cfg.get("source_mode") == "PROMPT_HISTORY" and not use_luktham:
+        import shared_media_core as smc
+
+        n_images = max(2, int(n_images))
+        frame_tag = "wide 16:9 panoramic historical composition with generous headroom" if is_landscape else "vertical 9:16 portrait historical illustration"
+        chosen = list(HISTORY_FALLBACK_VISUAL_PROMPTS)
+        random.shuffle(chosen)
+        return [
+            smc.compose_flux_prompt(
+                chosen[i % len(chosen)],
+                style_prefix=HISTORY_STYLE_PREFIX,
+                tail_parts=[frame_tag, "no text, no watermark, no letters"],
+                max_len=910,
+                strip_photo_terms=True,
+            )
+            for i in range(n_images)
+        ]
     if cfg.get("source_mode") == "BOOK_FILE":
         import shared_media_core as smc
 
@@ -2691,12 +3570,24 @@ def _v126_plan_scene_matched_prompts(
     is_landscape: bool,
     is_book: bool,
     is_luktham_nature: bool = False,
+    visual_profile: str = "",
 ) -> List[str]:
     import shared_media_core as smc
 
     # ใช้ Gemini API Key คิดพรอมพ์ภาพอังกฤษทีละ batch (10 ฉาก/รอบ) ตามช่วงวินาทีจริง ส่งต่อ CF FLUX (ไม่แก้บทพูดเลย!)
     n_images = max(2, int(n_images))
-    if is_luktham_nature:
+    is_history = str(visual_profile or "").strip().upper() == "HISTORY" and not is_luktham_nature
+    if is_history:
+        frame_tag = (
+            "wide 16:9 panoramic historical composition with generous headroom"
+            if is_landscape else
+            "vertical 9:16 portrait historical illustration with balanced margins"
+        )
+        style_prefix = HISTORY_STYLE_PREFIX
+        style_suffix = f"authentic period architecture and historical atmosphere, {frame_tag}, no text, no watermark, no letters"
+        fallback_pool = list(HISTORY_FALLBACK_VISUAL_PROMPTS)
+        theme_hint = "historical documentary in oil pastel and oil painting style (world and Thai history: ancient cities, harbors, palaces, battlefields, trade routes, period architecture)"
+    elif is_luktham_nature:
         frame_tag = (
             "wide 16:9 panoramic landscape composition with balanced horizon"
             if is_landscape else
@@ -2737,7 +3628,8 @@ def _v126_plan_scene_matched_prompts(
 
     buckets = _v126_build_time_window_buckets(segments, seg_durs, n_images, max_excerpt=260)
     keys = list(pure_engine._get_gemini_keys() or [])
-    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    from gemini_client import TIER_PROMPT_BATCH
+    models = TIER_PROMPT_BATCH
     batch_size = 10
     dead_pairs = set()
     chosen_slots: List[str] = [""] * n_images
@@ -2753,7 +3645,20 @@ def _v126_plan_scene_matched_prompts(
                 f"{j + 1}. {buckets[st + j] or '(continuous calm transition)'}"
                 for j in range(need)
             )
-            if is_luktham_nature:
+            if is_history:
+                prompt = (
+                    f"You are a historical illustrator creating {need} English oil pastel and oil painting illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
+                    f"Theme: {theme_hint}\n"
+                    f"Read each numbered Thai narration excerpt and create 1 distinct, concrete historical scene prompt per number.\n"
+                    f"Rules:\n"
+                    f"1. Every scene is an oil pastel and oil painting illustration with soft crayon texture and visible brushstrokes.\n"
+                    f"2. Match the era, place, architecture, and landscape in the excerpt (world or Thai history); period attire is allowed.\n"
+                    f"3. Use wide scenic or medium-wide framing with generous headroom above any figure; no tight close-ups of faces or hands.\n"
+                    f"4. Write ONLY positive visual descriptions; never camera/photo terms and never negative phrases.\n"
+                    f'Return ONLY a JSON array of exactly {need} concise English strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
+                    f"Narration excerpts:\n{scene_lines}"
+                )
+            elif is_luktham_nature:
                 prompt = (
                     f"You are a serene nature landscape painter creating {need} English oil pastel, soft crayon, and warm oil painting illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
                     f"Theme: {theme_hint}\n"

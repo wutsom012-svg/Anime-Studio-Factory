@@ -1,0 +1,83 @@
+{
+  "index": 0,
+  "episode_no": 1,
+  "last_episode_id": "",
+  "last_title": "",
+  "topics": [
+    {
+      "title": "Ordering Coffee and Catching Up at a Neighborhood Cafe",
+      "cefr_level": "A2",
+      "scenario": "Two friends meet at a cozy morning cafe, order drinks and pastries politely, and talk about their weekend plans."
+    },
+    {
+      "title": "Planning a Relaxing Weekend Trip to the Mountains",
+      "cefr_level": "B1",
+      "scenario": "Two coworkers compare train tickets, cabin stays, packing lists, and weather forecasts for a short getaway."
+    },
+    {
+      "title": "Balancing Remote Work Routine and Healthy Daily Habits",
+      "cefr_level": "B2",
+      "scenario": "Two professionals discuss setting boundaries when working from home, staying focused, and taking mindful breaks."
+    },
+    {
+      "title": "Checking In at an Airport and Finding the Boarding Gate",
+      "cefr_level": "A2",
+      "scenario": "Two travelers check their luggage, read departure boards, handle a minor gate change, and buy snacks before boarding."
+    },
+    {
+      "title": "Cooking a Simple Homemade Dinner Together After Work",
+      "cefr_level": "A2",
+      "scenario": "Two housemates choose ingredients from the kitchen, share easy cooking steps, and talk about their favorite comfort food."
+    },
+    {
+      "title": "Negotiating Deadlines Politely in a Team Project Meeting",
+      "cefr_level": "B2",
+      "scenario": "Two colleagues review project milestones, explain realistic timelines, and agree on practical next steps."
+    },
+    {
+      "title": "Renting an Apartment and Asking the Right Questions",
+      "cefr_level": "B1",
+      "scenario": "A prospective tenant and a friend discuss lease terms, utility bills, neighborhood safety, and public transit access."
+    },
+    {
+      "title": "Returning a Faulty Gadget and Requesting an Exchange",
+      "cefr_level": "B1",
+      "scenario": "A customer explains a battery problem calmly to a helpful store associate and explores warranty or replacement options."
+    },
+    {
+      "title": "Starting a Morning Exercise Habit Without Burning Out",
+      "cefr_level": "B1",
+      "scenario": "Two friends share realistic tips on walking, stretching, sleep schedules, and staying consistent on busy days."
+    },
+    {
+      "title": "Asking for Directions and Exploring a New City on Foot",
+      "cefr_level": "A2",
+      "scenario": "A visitor asks a friendly local about nearby parks, museums, bus stops, and a quiet place to eat lunch."
+    },
+    {
+      "title": "Preparing for a Job Interview and Practicing Confident Answers",
+      "cefr_level": "B2",
+      "scenario": "Two friends run a friendly mock interview, refine career stories, and discuss thoughtful questions to ask the interviewer."
+    },
+    {
+      "title": "Managing Personal Budgets and Saving for Future Goals",
+      "cefr_level": "B1",
+      "scenario": "Two young adults talk honestly about tracking monthly expenses, cutting unused subscriptions, and building emergency savings."
+    },
+    {
+      "title": "Making a Doctor Appointment and Describing Mild Symptoms",
+      "cefr_level": "A2",
+      "scenario": "A patient speaks with a clinic receptionist and nurse about seasonal allergies, rest, and pharmacy instructions."
+    },
+    {
+      "title": "Overcoming Language Learning Plateaus Through Daily Listening",
+      "cefr_level": "B2",
+      "scenario": "Two lifelong learners compare shadowing techniques, journaling habits, and ways to speak naturally without translating in their heads."
+    },
+    {
+      "title": "Hosting a Small Dinner Gathering and Welcoming New Neighbors",
+      "cefr_level": "B1",
+      "scenario": "Two neighbors chat warmly over dinner about local markets, community life, dietary preferences, and keeping in touch."
+    }
+  ]
+}

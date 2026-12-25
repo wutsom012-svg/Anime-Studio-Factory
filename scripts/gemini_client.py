@@ -35,6 +35,22 @@ DEFAULT_TEXT_MODELS: Tuple[str, ...] = (
     "gemini-2.5-flash",
     "gemini-3.1-flash-lite",
 )
+TIER_STORY_SCRIPT: Tuple[str, ...] = (
+    "gemini-4-helium",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+)
+TIER_VISION_QC: Tuple[str, ...] = (
+    "gemini-4-helium",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+)
+TIER_PROMPT_BATCH: Tuple[str, ...] = (
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+    "gemini-4-helium",
+    "gemini-3.1-flash-lite",
+)
 
 
 def _split_raw_keys(raw: str) -> List[str]:
