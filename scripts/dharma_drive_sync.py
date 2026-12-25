@@ -3,36 +3,101 @@ import base64
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 import requests
 
 _SETTINGS_CACHE: dict | None = None
 
+DEFAULT_DRIVE_SUBFOLDER = "10_Dharma_Studio_รันมือ"
+
 MODE_TO_DRIVE_SUBFOLDER = {
-    "DHARMA_60S_PURE": "01_ธรรมะ60วิ_PURE",
-    "TRIPITAKA_SERIES": "02_พระไตรปิฎก_84000",
-    "AUDIOBOOK": "08_หนังสือเสียง_Audiobook",
-    "WALK_TON_FRIEND": "03_ต้นและเพื่อน_2D",
-    "COMIC_TON_FRIEND": "03_ต้นและเพื่อน_2D",
-    "WALK_NEN_DHARMA": "03_ต้นและเพื่อน_2D",
-    "SHADIAN_ASSET_DIRECTOR": "04_Shadian_เย่เสี่ยวเสวี่ย",
-    "CLASSIC_STORY_PREMIUM": "05_ธรรมะซีนีมาติก_อื่นๆ",
-    "HOOK_TRIPITAKA": "05_ธรรมะซีนีมาติก_อื่นๆ",
-    "SURREAL_DHARMA_ART": "05_ธรรมะซีนีมาติก_อื่นๆ",
-    "AUTO_ANIME": "06_อนิเมะ_AutoAnime",
-    "TON_FREESTYLE_TALK": "07_พี่ต้น_ฟรีสไตล์",
-    "ANIME": "06_อนิเมะ_AutoAnime",
-    "HISTORY_LONGFORM": "05_ประวัติศาสตร์_ยาว_YT",
-    "PROMPT_HISTORY": "05_ประวัติศาสตร์_ยาว_YT",
-    "ENGLISH_DIALOGUE_AB": "06_English_Dialogue_YT",
-    "DUAL_EN_AB": "06_English_Dialogue_YT",
+    # 01: ลูกถามแม่ตอบ & หนังสือเสียง
+    "AUDIOBOOK": "01_ลูกถามแม่ตอบ_หนังสือเสียง",
+    "DUAL_MOM_SON": "01_ลูกถามแม่ตอบ_หนังสือเสียง",
+    "BOOK_FILE": "01_ลูกถามแม่ตอบ_หนังสือเสียง",
+    # 02: พระไตรปิฎก SuttaCentral
+    "TRIPITAKA_SERIES": "02_พระไตรปิฎก_SuttaCentral",
+    "GROUNDED_STORYTELLING": "02_พระไตรปิฎก_SuttaCentral",
+    "SUTTACENTRAL": "02_พระไตรปิฎก_SuttaCentral",
+    "SUTTACENTRAL_VERBATIM": "02_พระไตรปิฎก_SuttaCentral",
+    # 03: ประวัติศาสตร์ยาว YouTube
+    "HISTORY_LONGFORM": "03_ประวัติศาสตร์ยาว_YouTube",
+    "PROMPT_HISTORY": "03_ประวัติศาสตร์ยาว_YouTube",
+    # 04: บทสนทนาอังกฤษ A/B
+    "ENGLISH_DIALOGUE_AB": "04_บทสนทนาอังกฤษ_AB",
+    "DUAL_EN_AB": "04_บทสนทนาอังกฤษ_AB",
+    # 05: จิตวิทยาเรื่องรอบตัว 2D
+    "PSYCH_COMEDY_2D": "05_จิตวิทยาเรื่องรอบตัว_2D",
+    "PSYCH_COMEDY": "05_จิตวิทยาเรื่องรอบตัว_2D",
+    # 06: ธรรมะ 2D เณรน้อย & พี่ธรรม
+    "DHARMA_FRIENDS_2D": "06_ธรรมะ2D_เณรน้อย_พี่ธรรม",
+    "WALK_TON_FRIEND": "06_ธรรมะ2D_เณรน้อย_พี่ธรรม",
+    "COMIC_TON_FRIEND": "06_ธรรมะ2D_เณรน้อย_พี่ธรรม",
+    "WALK_NEN_DHARMA": "06_ธรรมะ2D_เณรน้อย_พี่ธรรม",
+    "NEN_DHARMA_WALK": "06_ธรรมะ2D_เณรน้อย_พี่ธรรม",
+    # 07: นิทาน 2D Shadian
+    "SHADIAN_ASSET_DIRECTOR": "07_นิทาน2D_Shadian",
+    "SHADIAN_2D": "07_นิทาน2D_Shadian",
+    # 08: เกมฟิสิกส์ & ASMR
+    "ARCADE_ASMR": "08_เกมฟิสิกส์_ASMR",
+    "PHYSICS_ASMR": "08_เกมฟิสิกส์_ASMR",
+    # 09: อนิเมะเรื่องยาว & ตำนานลึกลับ
+    "AUTO_ANIME": "09_อนิเมะเรื่องยาว_ตำนานลึกลับ",
+    "ANIME": "09_อนิเมะเรื่องยาว_ตำนานลึกลับ",
+    "ANIME_MYSTERY_LEGEND": "09_อนิเมะเรื่องยาว_ตำนานลึกลับ",
+    # 10: Dharma Studio รันมือ
+    "DHARMA_60S_PURE": "10_Dharma_Studio_รันมือ",
+    "CLASSIC_STORY_PREMIUM": "10_Dharma_Studio_รันมือ",
+    "HOOK_TRIPITAKA": "10_Dharma_Studio_รันมือ",
+    "SURREAL_DHARMA_ART": "10_Dharma_Studio_รันมือ",
+    "TON_FREESTYLE_TALK": "10_Dharma_Studio_รันมือ",
+    # 92: รวมคลิปรายสัปดาห์
+    "AUTO_COMPILATION": "92_รวมคลิปรายสัปดาห์",
 }
+
+_PREFIX_TO_MODE = (
+    ("BOOK", "AUDIOBOOK"),
+    ("TIPITAKA", "TRIPITAKA_SERIES"),
+    ("HIST", "HISTORY_LONGFORM"),
+    ("ENAB", "ENGLISH_DIALOGUE_AB"),
+    ("PSYCH", "PSYCH_COMEDY_2D"),
+    ("SHADIAN", "SHADIAN_ASSET_DIRECTOR"),
+    ("ARCADE", "ARCADE_ASMR"),
+    ("PHYSICS", "PHYSICS_ASMR"),
+    ("ANIME", "AUTO_ANIME"),
+    ("COMPILATION", "AUTO_COMPILATION"),
+)
+
+
+def _match_prefix_mode(token: str) -> str:
+    up = str(token or "").strip().upper()
+    if not up:
+        return ""
+    for pfx, mode_key in _PREFIX_TO_MODE:
+        if up.startswith(pfx):
+            return mode_key
+    if up.startswith(("PURE-", "EP01_YEAR", "RND-", "DHARMA_")):
+        return "DHARMA_60S_PURE"
+    if up.startswith(("WALK_", "COMIC_", "NEN_")):
+        return "DHARMA_FRIENDS_2D"
+    if up.startswith("EP"):
+        return "AUTO_ANIME"
+    return ""
+
+
+def _with_draft_suffix(folder: str, episode_code: str) -> str:
+    clean = str(folder or DEFAULT_DRIVE_SUBFOLDER).strip().strip("/")
+    ec_up = str(episode_code or "").strip().upper()
+    if "_DRAFT" in ec_up and not clean.lower().endswith("/drafts"):
+        return f"{clean}/Drafts"
+    return clean
 
 
 def resolve_drive_subfolder(story_mode: str = "", episode_code: str = "") -> str:
     env_sub = os.environ.get("DRIVE_SUBFOLDER", "").strip()
     if env_sub:
-        return env_sub
+        return _with_draft_suffix(env_sub, episode_code)
     m = str(story_mode or "").strip().upper()
     if not m:
         meta_p = Path("_hf_project/meta.json")
@@ -43,23 +108,15 @@ def resolve_drive_subfolder(story_mode: str = "", episode_code: str = "") -> str
                 pass
     if not m:
         m = str(os.environ.get("STORY_MODE", "")).strip().upper()
-    if not m:
-        ec = str(episode_code or "").upper()
-        if ec.startswith("TIPITAKA"):
-            m = "TRIPITAKA_SERIES"
-        elif ec.startswith("BOOK"):
-            m = "AUDIOBOOK"
-        elif ec.startswith("HIST"):
-            m = "HISTORY_LONGFORM"
-        elif ec.startswith("ENAB"):
-            m = "ENGLISH_DIALOGUE_AB"
-        elif ec.startswith(("PURE-", "EP01_YEAR")):
-            m = "DHARMA_60S_PURE"
-        elif ec.startswith("SHADIAN"):
-            m = "SHADIAN_ASSET_DIRECTOR"
-        elif ec.startswith(("ANIME", "EP")):
-            m = "AUTO_ANIME"
-    return MODE_TO_DRIVE_SUBFOLDER.get(m, "05_ธรรมะซีนีมาติก_อื่นๆ")
+
+    folder = MODE_TO_DRIVE_SUBFOLDER.get(m)
+    if not folder and m:
+        mapped = _match_prefix_mode(m)
+        folder = MODE_TO_DRIVE_SUBFOLDER.get(mapped)
+    if not folder:
+        mapped_ec = _match_prefix_mode(episode_code)
+        folder = MODE_TO_DRIVE_SUBFOLDER.get(mapped_ec, DEFAULT_DRIVE_SUBFOLDER)
+    return _with_draft_suffix(folder, episode_code)
 
 
 
@@ -168,7 +225,7 @@ def upload_episode_images_to_drive(episode_code: str, image_paths: list, story_m
                     "mime_type": mime,
                     "base64": b64,
                 },
-                timeout=60,
+                timeout=(20, 90),
             )
             if r.status_code == 200 and r.json().get("ok"):
                 folder_url = r.json().get("folder_url") or folder_url
@@ -226,30 +283,40 @@ def upload_mp4_to_drive(episode_code: str, mp4_path: str | Path, story_mode: str
     sub_folder = resolve_drive_subfolder(story_mode, episode_code)
     print(f"☁️ กำลังอัปโหลดคลิป MP4 ({size_mb:.2f} MB) ขึ้น Google Drive (Dharma_Finished_Videos/{sub_folder}/{episode_code}.mp4)...", flush=True)
     b64 = base64.b64encode(send_p.read_bytes()).decode("ascii")
+    payload = {
+        "action": "upload_episode_video",
+        "episode_code": episode_code,
+        "story_mode": story_mode or os.environ.get("STORY_MODE", ""),
+        "subfolder": sub_folder,
+        "filename": f"{episode_code}.mp4",
+        "base64": b64,
+    }
+    retry_backoffs = (5, 15)
+    max_attempts = 1 + len(retry_backoffs)
     try:
-        r = requests.post(
-            gas_url,
-            json={
-                "action": "upload_episode_video",
-                "episode_code": episode_code,
-                "story_mode": story_mode or os.environ.get("STORY_MODE", ""),
-                "subfolder": sub_folder,
-                "filename": f"{episode_code}.mp4",
-                "base64": b64,
-            },
-            timeout=180,
-        )
-        if r.status_code == 200:
-            j = r.json()
-            if j.get("ok"):
-                url = j.get("file_url") or ""
-                print(f"✅ อัปโหลดคลิป MP4 ขึ้น Google Drive สำเร็จ: {url}", flush=True)
-                return url
-            print(f"⚠️ GAS ตอบกลับตอนอัปโหลด MP4: {j}", flush=True)
-        else:
-            print(f"⚠️ อัปโหลด MP4 ขึ้น Drive HTTP {r.status_code}: {r.text[:140]}", flush=True)
-    except Exception as e:
-        print(f"⚠️ อัปโหลด MP4 ขึ้น Drive error: {str(e)[:120]}", flush=True)
+        for attempt in range(1, max_attempts + 1):
+            try:
+                r = requests.post(gas_url, json=payload, timeout=(30, 300))
+                if r.status_code == 200:
+                    j = r.json()
+                    if j.get("ok"):
+                        url = j.get("file_url") or ""
+                        print(f"✅ อัปโหลดคลิป MP4 ขึ้น Google Drive สำเร็จ: {url}", flush=True)
+                        return url
+                    print(f"⚠️ GAS ตอบกลับตอนอัปโหลด MP4: {j}", flush=True)
+                    break
+                print(f"⚠️ อัปโหลด MP4 ขึ้น Drive HTTP {r.status_code}: {r.text[:140]}", flush=True)
+                break
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout, TimeoutError) as e:
+                print(f"⚠️ อัปโหลด MP4 ขึ้น Drive timeout/connection (รอบ {attempt}/{max_attempts}): {str(e)[:120]}", flush=True)
+                if attempt <= len(retry_backoffs):
+                    wait_s = retry_backoffs[attempt - 1]
+                    print(f"⏳ รอ {wait_s} วิ แล้วลองอัปโหลดขึ้น Drive ใหม่...", flush=True)
+                    time.sleep(wait_s)
+                    continue
+            except Exception as e:
+                print(f"⚠️ อัปโหลด MP4 ขึ้น Drive error: {str(e)[:120]}", flush=True)
+                break
     finally:
         if send_p != p and send_p.exists():
             send_p.unlink(missing_ok=True)

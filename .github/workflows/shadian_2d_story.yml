@@ -11,21 +11,21 @@ on:
         type: string
         default: ''
       execution_stage:
-        description: '2. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
+        description: '2. ขั้นตอนทำงาน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: FULL_VIDEO
+        default: '🎬 ผลิตคลิปเต็ม (แนะนำ)'
         options:
-          - FULL_VIDEO
-          - SCRIPT_ONLY_REVIEW
+          - '🎬 ผลิตคลิปเต็ม (แนะนำ)'
+          - '📝 เขียนบทอย่างเดียว (รอตรวจ)'
       casting_mode:
-        description: '3. โหมดตัวละคร (USE_EXISTING_ONLY = ใช้ตัวที่มีในคลัง | SCRIPT_FIRST_CASTING = คิดบทก่อน) (แนะนำปล่อยเดิม)'
+        description: '3. โหมดตัวละคร (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: USE_EXISTING_ONLY
+        default: '🎭 ใช้ตัวละครที่มีในคลัง (แนะนำ)'
         options:
-          - USE_EXISTING_ONLY
-          - SCRIPT_FIRST_CASTING
+          - '🎭 ใช้ตัวละครที่มีในคลัง (แนะนำ)'
+          - '📝 คิดบทก่อน เช็กตัวละครขาด'
 
 permissions:
   contents: write
@@ -38,13 +38,13 @@ jobs:
     env:
       STORY_MODE: SHADIAN_ASSET_DIRECTOR
       CHANNEL_PROFILE: SHADIAN_2D
-      DRIVE_SUBFOLDER: 07_Shadian_2D_Story
-      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      DRIVE_SUBFOLDER: 07_นิทาน2D_Shadian
+      EXECUTION_STAGE_RAW: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
       CUSTOM_PROMPT: ${{ inputs.topic_prompt || '' }}
       ASPECT_RATIO: '9:16'
       FPS: "24"
       USE_GITHUB_CHARACTERS: 'true'
-      CASTING_MODE: ${{ inputs.casting_mode || 'USE_EXISTING_ONLY' }}
+      CASTING_MODE_RAW: ${{ inputs.casting_mode || 'USE_EXISTING_ONLY' }}
       GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
@@ -58,6 +58,20 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
+      - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        run: |
+          case "$EXECUTION_STAGE_RAW" in
+            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+            *) CODE_STAGE="FULL_VIDEO" ;;
+          esac
+          case "$CASTING_MODE_RAW" in
+            *"คิดบทก่อน"*|*SCRIPT_FIRST*) CODE_CAST="SCRIPT_FIRST_CASTING" ;;
+            *) CODE_CAST="USE_EXISTING_ONLY" ;;
+          esac
+          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+          echo "CASTING_MODE=${CODE_CAST}" >> "$GITHUB_ENV"
+          echo "🎭 [Shadian 2D] STAGE=${CODE_STAGE} | CAST=${CODE_CAST}"
+
       - name: Checkout Repo
         uses: actions/checkout@v4
 

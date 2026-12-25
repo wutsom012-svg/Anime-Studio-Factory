@@ -3,14 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       channel_folder:
-        description: '1. เลือกโฟลเดอร์ช่องใน Drive ที่จะนำคลิปมารวมเป็นคลิปยาว'
+        description: '1. เลือกโฟลเดอร์ช่องใน Drive ที่จะนำมารวมคลิปยาว'
         type: choice
         required: true
-        default: 02_พระไตรปิฎก_SuttaCentral
+        default: '02 📖 พระไตรปิฎก SuttaCentral'
         options:
-        - 02_พระไตรปิฎก_SuttaCentral
-        - 05_ประวัติศาสตร์_ยาว_YT
-        - 06_English_Dialogue_YT
+        - '02 📖 พระไตรปิฎก SuttaCentral'
+        - '03 📜 ประวัติศาสตร์ยาว YouTube'
+        - '04 🗣️ บทสนทนาอังกฤษ A/B'
+        - '01 🎧 ลูกถามแม่ตอบ & หนังสือเสียง'
       min_clips:
         description: '2. จำนวนคลิปขั้นต่ำก่อนเริ่มรวม (ค่าเริ่มต้น 5 คลิป) (แนะนำปล่อยเดิม)'
         required: false
@@ -36,9 +37,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      CHANNEL_FOLDER: ${{ github.event.inputs.channel_folder || '02_พระไตรปิฎก_SuttaCentral' }}
+      CHANNEL_FOLDER_RAW: ${{ github.event.inputs.channel_folder || '02_พระไตรปิฎก_SuttaCentral' }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
     steps:
+    - name: Resolve Thai Inputs (แปลเมนูไทย -> โฟลเดอร์ Drive)
+      run: |
+        case "$CHANNEL_FOLDER_RAW" in
+          *"01 "*|*"ลูกถามแม่ตอบ"*|*"หนังสือเสียง"*|01_*) CODE_CH="01_ลูกถามแม่ตอบ_หนังสือเสียง" ;;
+          *"03 "*|*"ประวัติศาสตร์"*|03_*|05_ประวัติศาสตร์*) CODE_CH="03_ประวัติศาสตร์ยาว_YouTube" ;;
+          *"04 "*|*"บทสนทนาอังกฤษ"*|*"English_Dialogue"*|04_*|06_English*) CODE_CH="04_บทสนทนาอังกฤษ_AB" ;;
+          *"02 "*|*"พระไตรปิฎก"*|02_*) CODE_CH="02_พระไตรปิฎก_SuttaCentral" ;;
+          *) CODE_CH="${CHANNEL_FOLDER_RAW:-02_พระไตรปิฎก_SuttaCentral}" ;;
+        esac
+        echo "CHANNEL_FOLDER=${CODE_CH}" >> "$GITHUB_ENV"
+        echo "🎞️ [Auto Compilation] CHANNEL_FOLDER=${CODE_CH}"
     - uses: actions/checkout@v4
     - uses: actions/setup-python@v5
       with:

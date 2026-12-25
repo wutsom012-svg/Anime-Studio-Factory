@@ -5,14 +5,14 @@ name: '09 🎬 อนิเมะเรื่องยาว & ตำนาน�
   workflow_dispatch:
     inputs:
       action_mode:
-        description: '1. โหมดทำงาน (AUTO_FULL = คิดบท + เรนเดอร์ MP4 จบในตัว) (แนะนำปล่อยเดิม)'
+        description: '1. โหมดทำงาน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
+        default: '🚀 คิดบท + เรนเดอร์จบในตัว (แนะนำ)'
         options:
-        - AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
-        - RENDER_EXISTING_ONLY (เรนเดอร์ตอนที่มีบทในชีตแล้ว)
-        - SCRIPT_ONLY (คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์)
+        - '🚀 คิดบท + เรนเดอร์จบในตัว (แนะนำ)'
+        - '🎬 เรนเดอร์เฉพาะตอนที่มีบทในชีต'
+        - '📝 คิดบทลงชีตอย่างเดียว'
       use_paid_nano_banana:
         description: '11. ล็อกหน้า Nano Banana (เสียเงิน ~4-15฿/ตอน - แนะนำปิดไว้ก่อน)'
         required: false
@@ -39,21 +39,21 @@ name: '09 🎬 อนิเมะเรื่องยาว & ตำนาน�
         default: false
         type: boolean
       aspect_ratio:
-        description: '4. สัดส่วนภาพ (9:16 แนวตั้ง / 16:9 แนวนอน) (แนะนำปล่อยเดิม)'
+        description: '4. สัดส่วนภาพ (แนะนำปล่อยเดิม)'
         required: true
         type: choice
-        default: '9:16'
+        default: '📱 แนวตั้ง 9:16 (Shorts/Reels)'
         options:
-        - '9:16'
-        - '16:9'
+        - '📱 แนวตั้ง 9:16 (Shorts/Reels)'
+        - '📺 แนวนอน 16:9 (YouTube)'
       voice_gender:
-        description: '5. เพศเสียงพากย์หลัก (แนะนำปล่อยเดิม)'
+        description: '5. เสียงพากย์หลัก (แนะนำปล่อยเดิม)'
         required: true
         type: choice
-        default: MALE
+        default: '👨 เสียงชาย (แนะนำ)'
         options:
-        - FEMALE
-        - MALE
+        - '👨 เสียงชาย (แนะนำ)'
+        - '👩 เสียงหญิง'
       ep_number:
         description: '3. รหัสตอน เช่น EP01 (เว้นว่าง = รันตอนถัดไปออโต้)'
         required: false
@@ -65,13 +65,13 @@ name: '09 🎬 อนิเมะเรื่องยาว & ตำนาน�
         required: false
         default: true
       story_preset:
-        description: '2. สไตล์เนื้อเรื่อง (DEFAULT = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/ปริศนาต้นฉบับ)'
+        description: '2. สไตล์เนื้อเรื่อง (แนะนำปล่อยเดิม)'
         required: false
         type: choice
-        default: DEFAULT
+        default: '📖 ซีรีส์หลักตามปกติ (แนะนำ)'
         options:
-        - DEFAULT
-        - ANIME_MYSTERY_LEGEND
+        - '📖 ซีรีส์หลักตามปกติ (แนะนำ)'
+        - '🔮 ตำนานลึกลับ/ปริศนาต้นฉบับ'
       style_blueprint:
         description: '12. JSON ปรับตำแหน่งซับเอง (เว้นว่าง = ออโต้)'
         type: string
@@ -95,6 +95,37 @@ jobs:
       cinema_fx_bgm: ${{ steps.export_out.outputs.cinema_fx_bgm }}
       telegram_target: ${{ steps.export_out.outputs.telegram_target }}
     steps:
+    - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+      env:
+        RAW_ACT: ${{ github.event.inputs.action_mode || 'AUTO_FULL' }}
+        RAW_PRESET: ${{ github.event.inputs.story_preset || 'DEFAULT' }}
+        RAW_RATIO: ${{ github.event.inputs.aspect_ratio || '' }}
+        RAW_GENDER: ${{ github.event.inputs.voice_gender || '' }}
+      run: |
+        case "$RAW_ACT" in
+          RENDER_EXISTING_ONLY*|*"เฉพาะตอนที่มีบท"*) CODE_ACT="RENDER_EXISTING_ONLY" ;;
+          SCRIPT_ONLY*|*"คิดบทลงชีตอย่างเดียว"*) CODE_ACT="SCRIPT_ONLY" ;;
+          *) CODE_ACT="AUTO_FULL" ;;
+        esac
+        case "$RAW_PRESET" in
+          ANIME_MYSTERY_LEGEND|*"ตำนานลึกลับ"*|*"ปริศนา"*) CODE_PRESET="ANIME_MYSTERY_LEGEND" ;;
+          *) CODE_PRESET="DEFAULT" ;;
+        esac
+        case "$RAW_RATIO" in
+          *16:9*|*"แนวนอน"*) CODE_RATIO="16:9" ;;
+          *9:16*|*"แนวตั้ง"*) CODE_RATIO="9:16" ;;
+          *) CODE_RATIO="" ;;
+        esac
+        case "$RAW_GENDER" in
+          FEMALE|female|*"หญิง"*) CODE_GENDER="FEMALE" ;;
+          MALE|male|*"ชาย"*) CODE_GENDER="MALE" ;;
+          *) CODE_GENDER="" ;;
+        esac
+        echo "NORM_ACTION_MODE=${CODE_ACT}" >> "$GITHUB_ENV"
+        echo "NORM_STORY_PRESET=${CODE_PRESET}" >> "$GITHUB_ENV"
+        echo "NORM_ASPECT_RATIO=${CODE_RATIO}" >> "$GITHUB_ENV"
+        echo "NORM_VOICE_GENDER=${CODE_GENDER}" >> "$GITHUB_ENV"
+        echo "🎬 [Anime Resolved] ACT=${CODE_ACT} | PRESET=${CODE_PRESET} | RATIO=${CODE_RATIO:-default} | GENDER=${CODE_GENDER:-default}"
     - name: Checkout Repo
       uses: actions/checkout@v4
     - name: Setup Python
@@ -116,8 +147,8 @@ jobs:
         IN_TARGET_DURATION: ${{ github.event.inputs.target_duration || '' }}
         IN_CINEMA_FX: ${{ github.event.inputs.cinema_fx_bgm || '' }}
         IN_VOICE_TONE: GEMINI_ANIME_AUTO
-        IN_VOICE_GENDER: ${{ github.event.inputs.voice_gender || '' }}
-        IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '' }}
+        IN_VOICE_GENDER: ${{ env.NORM_VOICE_GENDER || '' }}
+        IN_ASPECT_RATIO: ${{ env.NORM_ASPECT_RATIO || '' }}
         IN_TELEGRAM_TARGET: ANIME (ส่งเข้ากลุ่ม Animerender)
         IN_DEFAULT_ACTION: ${{ github.event.inputs.default_action || 'RUN_ONLY' }}
       run: python scripts/resolve_defaults.py
@@ -135,7 +166,7 @@ jobs:
       id: mode_cfg
       if: env.SKIP_RUN != 'true'
       run: |
-        ACT="${{ github.event.inputs.action_mode || 'AUTO_FULL' }}"
+        ACT="${NORM_ACTION_MODE:-AUTO_FULL}"
         if [[ "$ACT" == RENDER_EXISTING_ONLY* ]]; then
           echo "RUN_GEN_SCRIPT=false" >> $GITHUB_ENV
           echo "RUN_RENDER_VIDEO=true" >> $GITHUB_ENV
@@ -166,7 +197,7 @@ jobs:
         GEMINI_MODEL: gemini-4-hydrogen
         EP_OVERRIDE: ${{ github.event.inputs.ep_number || '' }}
         CUSTOM_CONTENT: ${{ github.event.inputs.custom_content || '' }}
-        STORY_PRESET: ${{ github.event.inputs.story_preset || 'DEFAULT' }}
+        STORY_PRESET: ${{ env.NORM_STORY_PRESET || 'DEFAULT' }}
         TARGET_DURATION: ${{ env.EFF_TARGET_DURATION }}
         DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
         KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
@@ -280,12 +311,12 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
-    - name: Upload Anime MP4 to Google Drive (06_อนิเมะ_AutoAnime)
+    - name: Upload Anime MP4 to Google Drive (09_อนิเมะเรื่องยาว_ตำนานลึกลับ)
       if: success()
       env:
         DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
         STORY_MODE: AUTO_ANIME
-        DRIVE_SUBFOLDER: 06_อนิเมะ_AutoAnime
+        DRIVE_SUBFOLDER: 09_อนิเมะเรื่องยาว_ตำนานลึกลับ
       run: python scripts/upload_anime_drive.py
 env:
   GAS_URL: ${{ secrets.GAS_URL }}

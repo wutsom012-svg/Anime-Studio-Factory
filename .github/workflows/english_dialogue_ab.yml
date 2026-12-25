@@ -11,40 +11,40 @@ on:
         type: string
         default: ''
       cefr_level:
-        description: '2. ระดับความยากภาษาอังกฤษ (A2 ง่าย / B1 กลาง / B2 ยาก) (แนะนำปล่อยเดิม)'
+        description: '2. ระดับความยากภาษาอังกฤษ (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: B1
+        default: '📘 ระดับกลาง B1 (แนะนำ)'
         options:
-          - A2
-          - B1
-          - B2
+          - '📗 ระดับพื้นฐาน A2'
+          - '📘 ระดับกลาง B1 (แนะนำ)'
+          - '📕 ระดับสูง B2'
       clip_length:
-        description: '3. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
+        description: '3. ความยาวคลิป (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: LONG_10M
+        default: '🎬 คลิปยาว 10 นาที (แนะนำ)'
         options:
-          - LONG_10M
-          - LONG_5M
-          - LONG_15M
+          - '🎬 คลิปยาว 10 นาที (แนะนำ)'
+          - '⏱️ คลิปยาว 5 นาที'
+          - '🎞️ คลิปยาว 15 นาที'
       voice_style:
         description: '4. เสียงหลัก (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: 'Charon'
+        default: '🎙️ เสียงชายสุขุม (Charon)'
         options:
-          - 'Charon'
-          - 'Aoede'
+          - '🎙️ เสียงชายสุขุม (Charon)'
+          - '🌸 เสียงหญิงนุ่มละมุน (Aoede)'
       execution_stage:
-        description: '5. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
+        description: '5. ขั้นตอนทำงาน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: FULL_VIDEO
+        default: '🎬 ผลิตคลิปเต็ม (แนะนำ)'
         options:
-          - FULL_VIDEO
-          - SCRIPT_ONLY_REVIEW
-          - DRAFT
+          - '🎬 ผลิตคลิปเต็ม (แนะนำ)'
+          - '📝 เขียนบทอย่างเดียว (รอตรวจ)'
+          - '🧪 โหมดร่าง (เช็กภาพก่อน)'
       seconds_per_image:
         description: '6. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
@@ -68,13 +68,13 @@ jobs:
       SOURCE_MODE: DUAL_EN_AB
       VOICE_MODE: DUAL_EN_AB
       ASPECT_RATIO: 16:9
-      DRIVE_SUBFOLDER: 06_English_Dialogue_YT
+      DRIVE_SUBFOLDER: 04_บทสนทนาอังกฤษ_AB
       TG_TARGET: YOUTUBE
-      CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
-      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
-      DHARMA_VOICE_NAME: ${{ inputs.voice_style || 'Charon' }}
+      CLIP_LENGTH_RAW: ${{ inputs.clip_length || 'LONG_10M' }}
+      EXECUTION_STAGE_RAW: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      VOICE_STYLE_RAW: ${{ inputs.voice_style || 'Charon' }}
       TOPIC_PROMPT: ${{ inputs.topic_prompt || '' }}
-      CEFR_LEVEL: ${{ inputs.cefr_level || '' }}
+      CEFR_LEVEL_RAW: ${{ inputs.cefr_level || '' }}
       SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
       MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
       FPS: "24"
@@ -88,6 +88,34 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
     steps:
+      - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        run: |
+          case "$CEFR_LEVEL_RAW" in
+            *A2*|*"พื้นฐาน"*) CODE_CEFR="A2" ;;
+            *B2*|*"สูง"*) CODE_CEFR="B2" ;;
+            *B1*|*"กลาง"*) CODE_CEFR="B1" ;;
+            *) CODE_CEFR="" ;;
+          esac
+          case "$CLIP_LENGTH_RAW" in
+            LONG_5M|*"5 นาที"*) CODE_LEN="LONG_5M" ;;
+            LONG_15M|*"15 นาที"*) CODE_LEN="LONG_15M" ;;
+            *) CODE_LEN="LONG_10M" ;;
+          esac
+          case "$VOICE_STYLE_RAW" in
+            *Aoede*|*"หญิง"*) CODE_VOICE="Aoede" ;;
+            *) CODE_VOICE="Charon" ;;
+          esac
+          case "$EXECUTION_STAGE_RAW" in
+            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+            *"โหมดร่าง"*|*DRAFT*) CODE_STAGE="DRAFT" ;;
+            *) CODE_STAGE="FULL_VIDEO" ;;
+          esac
+          echo "CEFR_LEVEL=${CODE_CEFR}" >> "$GITHUB_ENV"
+          echo "CLIP_LENGTH=${CODE_LEN}" >> "$GITHUB_ENV"
+          echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
+          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+          echo "🗣️ [English Dialogue A/B] CEFR=${CODE_CEFR:-auto} | LEN=${CODE_LEN} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+
       - name: Checkout Repo
         uses: actions/checkout@v4
         with:

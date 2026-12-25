@@ -521,25 +521,41 @@ def send_telegram_video(
         "height": str(vh),
         "duration": str(vdur),
     }
+    retry_backoffs = (5, 15)
+    max_attempts = 1 + len(retry_backoffs)
     try:
-        with open(send_mp4, "rb") as vf:
-            files_dict = {"video": (fname, vf, "video/mp4")}
-            tf_handle = None
+        for attempt in range(1, max_attempts + 1):
             try:
-                if thumb_path and thumb_path.exists():
-                    tf_handle = open(thumb_path, "rb")
-                    files_dict["thumbnail"] = (thumb_path.name, tf_handle, "image/jpeg")
-                r = requests.post(
-                    f"https://api.telegram.org/bot{bot_token}/sendVideo",
-                    data=payload_data,
-                    files=files_dict,
-                    timeout=180,
-                )
-            finally:
-                if tf_handle:
-                    tf_handle.close()
-        print(f"📨 [{channel_label}] sendVideo HTTP {r.status_code}: {r.text[:160]}", flush=True)
-        return r.status_code == 200
+                with open(send_mp4, "rb") as vf:
+                    files_dict = {"video": (fname, vf, "video/mp4")}
+                    tf_handle = None
+                    try:
+                        if thumb_path and thumb_path.exists():
+                            tf_handle = open(thumb_path, "rb")
+                            files_dict["thumbnail"] = (thumb_path.name, tf_handle, "image/jpeg")
+                        r = requests.post(
+                            f"https://api.telegram.org/bot{bot_token}/sendVideo",
+                            data=payload_data,
+                            files=files_dict,
+                            timeout=(30, 300),
+                        )
+                    finally:
+                        if tf_handle:
+                            tf_handle.close()
+                print(f"📨 [{channel_label}] sendVideo HTTP {r.status_code}: {r.text[:160]}", flush=True)
+                return r.status_code == 200
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout, TimeoutError) as ex:
+                print(f"⚠️ [{channel_label}] sendVideo timeout/connection (รอบ {attempt}/{max_attempts}): {str(ex)[:120]}", flush=True)
+                if attempt <= len(retry_backoffs):
+                    wait_s = retry_backoffs[attempt - 1]
+                    print(f"⏳ [{channel_label}] รอ {wait_s} วิ แล้วลองส่ง Telegram ใหม่...", flush=True)
+                    time.sleep(wait_s)
+                    continue
+                return False
+            except Exception as ex:
+                print(f"⚠️ [{channel_label}] sendVideo error: {str(ex)[:120]}", flush=True)
+                return False
+        return False
     finally:
         if thumb_path and thumb_path.exists():
             thumb_path.unlink(missing_ok=True)

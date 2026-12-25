@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import requests
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -52,7 +54,25 @@ def main() -> None:
     if drive_url and drive_url not in base_cap:
         base_cap = f"{base_cap}\n☁️ Drive ({sub_folder}): {drive_url}"
 
-    send_telegram_video(mp4_cand, base_cap, bot_tok, chat_id, filename=f"{ep_code}.mp4", meta=meta, channel_label="Dharma Telegram")
+    ok_tg = False
+    try:
+        ok_tg = send_telegram_video(mp4_cand, base_cap, bot_tok, chat_id, filename=f"{ep_code}.mp4", meta=meta, channel_label="Dharma Telegram")
+    except Exception as _tg_ex:
+        print(f"⚠️ ส่งคลิปเข้า Dharma Telegram ล้มเหลว/หมดเวลา: {str(_tg_ex)[:140]}", flush=True)
+        ok_tg = False
+
+    if not ok_tg and bot_tok and chat_id:
+        if drive_url:
+            print(f"ℹ️ อัปโหลดขึ้น Drive สำเร็จแล้ว ({drive_url}) — ส่งข้อความสำรองพร้อมลิงก์ Drive เข้า Telegram แทนโดยไม่ให้ workflow ล้ม", flush=True)
+        fallback_msg = base_cap + "\n\n⚠️ ส่งไฟล์วิดีโอเข้า Telegram ไม่สำเร็จ/หมดเวลา — โหลดไฟล์เต็มได้จาก Google Drive ด้านบน หรือ GitHub Actions Artifacts ครับ"
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{bot_tok}/sendMessage",
+                data={"chat_id": chat_id, "text": fallback_msg[:4000]},
+                timeout=(15, 30),
+            )
+        except Exception as _ex:
+            print(f"⚠️ แจ้งเตือนข้อความสำรองไม่สำเร็จ: {type(_ex).__name__}", flush=True)
 
 
 if __name__ == "__main__":

@@ -11,31 +11,31 @@ on:
         type: string
         default: ''
       clip_length:
-        description: '2. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
+        description: '2. ความยาวคลิป (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: LONG_10M
+        default: '🎬 คลิปยาว 10 นาที (แนะนำ)'
         options:
-          - LONG_10M
-          - LONG_5M
-          - LONG_15M
+          - '🎬 คลิปยาว 10 นาที (แนะนำ)'
+          - '⏱️ คลิปยาว 5 นาที'
+          - '🎞️ คลิปยาว 15 นาที'
       voice_style:
         description: '3. เสียงผู้บรรยาย (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: 'Charon'
+        default: '🎙️ เสียงชายสุขุมสารคดี (Charon)'
         options:
-          - 'Charon'
-          - 'Aoede'
+          - '🎙️ เสียงชายสุขุมสารคดี (Charon)'
+          - '🌸 เสียงหญิงนุ่มละมุน (Aoede)'
       execution_stage:
-        description: '4. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
+        description: '4. ขั้นตอนทำงาน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: FULL_VIDEO
+        default: '🎬 ผลิตคลิปเต็ม (แนะนำ)'
         options:
-          - FULL_VIDEO
-          - SCRIPT_ONLY_REVIEW
-          - DRAFT
+          - '🎬 ผลิตคลิปเต็ม (แนะนำ)'
+          - '📝 เขียนบทอย่างเดียว (รอตรวจ)'
+          - '🧪 โหมดร่าง (เช็กภาพก่อน)'
       seconds_per_image:
         description: '5. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
@@ -58,11 +58,11 @@ jobs:
     env:
       SOURCE_MODE: PROMPT_HISTORY
       ASPECT_RATIO: 16:9
-      DRIVE_SUBFOLDER: 05_ประวัติศาสตร์_ยาว_YT
+      DRIVE_SUBFOLDER: 03_ประวัติศาสตร์ยาว_YouTube
       TG_TARGET: YOUTUBE
-      CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
-      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
-      DHARMA_VOICE_NAME: ${{ inputs.voice_style || 'Charon' }}
+      CLIP_LENGTH_RAW: ${{ inputs.clip_length || 'LONG_10M' }}
+      EXECUTION_STAGE_RAW: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      VOICE_STYLE_RAW: ${{ inputs.voice_style || 'Charon' }}
       TOPIC_PROMPT: ${{ inputs.topic_prompt || '' }}
       SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
       MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
@@ -77,6 +77,27 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
     steps:
+      - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        run: |
+          case "$CLIP_LENGTH_RAW" in
+            LONG_5M|*"5 นาที"*) CODE_LEN="LONG_5M" ;;
+            LONG_15M|*"15 นาที"*) CODE_LEN="LONG_15M" ;;
+            *) CODE_LEN="LONG_10M" ;;
+          esac
+          case "$VOICE_STYLE_RAW" in
+            *Aoede*|*"หญิง"*) CODE_VOICE="Aoede" ;;
+            *) CODE_VOICE="Charon" ;;
+          esac
+          case "$EXECUTION_STAGE_RAW" in
+            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+            *"โหมดร่าง"*|*DRAFT*) CODE_STAGE="DRAFT" ;;
+            *) CODE_STAGE="FULL_VIDEO" ;;
+          esac
+          echo "CLIP_LENGTH=${CODE_LEN}" >> "$GITHUB_ENV"
+          echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
+          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+          echo "📜 [History Longform] LEN=${CODE_LEN} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+
       - name: Checkout Repo
         uses: actions/checkout@v4
         with:

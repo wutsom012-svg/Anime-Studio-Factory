@@ -175,9 +175,41 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     cfg = dict(DEFAULT_CFG)
     cfg["source_mode"] = _read_input("source_mode", "SOURCE_MODE", "INPUT_SOURCE_MODE", default=cfg["source_mode"], overrides=ovr).upper()
     cfg["book_file"] = _read_input("book_file", "BOOK_FILE", "INPUT_BOOK_FILE", default=cfg["book_file"], overrides=ovr)
-    cfg["clip_length"] = _read_input("clip_length", "CLIP_LENGTH", "INPUT_CLIP_LENGTH", default=cfg["clip_length"], overrides=ovr).upper()
-    cfg["aspect_ratio"] = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"], overrides=ovr)
-    cfg["tg_target"] = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"], overrides=ovr).upper()
+    raw_clip_len = _read_input("clip_length", "CLIP_LENGTH", "INPUT_CLIP_LENGTH", default=cfg["clip_length"], overrides=ovr).strip()
+    cl_up = raw_clip_len.upper()
+    if cl_up in CLIP_LENGTH_MINUTES:
+        cfg["clip_length"] = cl_up
+    elif "15 นาที" in raw_clip_len or "LONG_15M" in cl_up:
+        cfg["clip_length"] = "LONG_15M"
+    elif "10 นาที" in raw_clip_len or "LONG_10M" in cl_up:
+        cfg["clip_length"] = "LONG_10M"
+    elif "5 นาที" in raw_clip_len or "LONG_5M" in cl_up:
+        cfg["clip_length"] = "LONG_5M"
+    elif "ทั้งบท" in raw_clip_len or "WHOLE_CHAPTER" in cl_up:
+        cfg["clip_length"] = "WHOLE_CHAPTER"
+    elif "ทั้งพระสูตร" in raw_clip_len or "WHOLE_SUTTA" in cl_up:
+        cfg["clip_length"] = "WHOLE_SUTTA"
+    elif "1 นาที" in raw_clip_len or "คลิปสั้น" in raw_clip_len or cl_up == "SHORT":
+        cfg["clip_length"] = "SHORT"
+    else:
+        cfg["clip_length"] = cl_up or cfg["clip_length"]
+
+    raw_ratio = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"], overrides=ovr).strip()
+    if "9:16" in raw_ratio or "แนวตั้ง" in raw_ratio:
+        cfg["aspect_ratio"] = "9:16"
+    elif "16:9" in raw_ratio or "แนวนอน" in raw_ratio:
+        cfg["aspect_ratio"] = "16:9"
+    else:
+        cfg["aspect_ratio"] = raw_ratio or cfg["aspect_ratio"]
+
+    raw_tg = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"], overrides=ovr).strip()
+    if "TRIPITAKA" in raw_tg.upper() or "พระไตรปิฎก" in raw_tg:
+        cfg["tg_target"] = "TRIPITAKA"
+    elif "YOUTUBE" in raw_tg.upper() or "ซีรีส์ยาว" in raw_tg or "ซีรีย์ยาว" in raw_tg:
+        cfg["tg_target"] = "YOUTUBE"
+    else:
+        cfg["tg_target"] = raw_tg.upper()
+
     cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"], overrides=ovr).upper()
     raw_sutta_sm = _read_input("script_mode", "SUTTA_SCRIPT_MODE", "INPUT_SCRIPT_MODE", default=cfg["sutta_script_mode"], overrides=ovr).upper()
     if "GROUNDED" in raw_sutta_sm or "เล่าเรื่อง" in raw_sutta_sm:
@@ -185,8 +217,28 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     else:
         cfg["sutta_script_mode"] = "VERBATIM"
     cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"], overrides=ovr).upper()
-    cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"], overrides=ovr)
-    cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON", overrides=ovr).upper()
+
+    raw_voice_name = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"], overrides=ovr).strip()
+    if "aoede" in raw_voice_name.lower() or "หญิง" in raw_voice_name:
+        cfg["voice_name"] = "Aoede"
+    elif "charon" in raw_voice_name.lower() or "ชาย" in raw_voice_name:
+        cfg["voice_name"] = "Charon"
+    else:
+        cfg["voice_name"] = raw_voice_name or cfg["voice_name"]
+
+    raw_voice_mode = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON", overrides=ovr).strip()
+    vm_up = raw_voice_mode.upper()
+    if "SINGLE_MOM" in vm_up or "แม่คนเดียว" in raw_voice_mode:
+        cfg["voice_mode"] = "SINGLE_MOM"
+    elif "SINGLE_MALE" in vm_up or "ชายสุขุม" in raw_voice_mode:
+        cfg["voice_mode"] = "SINGLE_MALE"
+    elif "DUAL_EN_AB" in vm_up:
+        cfg["voice_mode"] = "DUAL_EN_AB"
+    elif "DUAL_MOM_SON" in vm_up or "แม่-ลูก" in raw_voice_mode or "แม่ลูก" in raw_voice_mode:
+        cfg["voice_mode"] = "DUAL_MOM_SON"
+    else:
+        cfg["voice_mode"] = vm_up
+
     cfg["ep_query"] = _read_input("target_ref", "TARGET_REF", "INPUT_TARGET_REF", "ep_query", "EP_QUERY", "INPUT_EP_QUERY", default="", overrides=ovr)
     cfg["custom_prompt"] = _read_input("custom_prompt", "CUSTOM_PROMPT", "INPUT_CUSTOM_PROMPT", default="", overrides=ovr)
     cfg["topic_prompt"] = _read_input("topic_prompt", "TOPIC_PROMPT", "INPUT_TOPIC_PROMPT", default="", overrides=ovr)
@@ -203,7 +255,7 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     raw_stage = raw_stage_env or raw_stage_in
     if "เขียนบทอย่างเดียว" in raw_stage or "SCRIPT_ONLY" in raw_stage.upper():
         cfg["exec_stage"] = "SCRIPT_ONLY_REVIEW"
-    elif raw_stage.strip().upper() == "DRAFT" or "DRAFT" in raw_stage.upper():
+    elif raw_stage.strip().upper() == "DRAFT" or "DRAFT" in raw_stage.upper() or "โหมดร่าง" in raw_stage:
         cfg["exec_stage"] = "DRAFT"
     else:
         cfg["exec_stage"] = "FULL_VIDEO"
@@ -252,15 +304,29 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     cfg["external_audio_path"] = _read_input("external_audio_path", "EXTERNAL_AUDIO_PATH", "INPUT_EXTERNAL_AUDIO_PATH", default="", overrides=ovr)
 
     explicit_mode_in = ovr.get("pipeline_mode") or _read_input("mode", "PIPELINE_MODE", "INPUT_MODE", default="", overrides=ovr)
-    cfg["explicit_pipeline_mode"] = str(explicit_mode_in or "").strip().upper()
-    raw_mode = explicit_mode_in or "DRAFT"
-    norm_mode = str(raw_mode or "DRAFT").strip().upper()
-    cfg["pipeline_mode"] = "FINAL" if norm_mode == "FINAL" else "DRAFT"
+    raw_mode_str = str(explicit_mode_in or "").strip()
+    if raw_mode_str.upper() == "FINAL" or "ตัวจริง" in raw_mode_str:
+        norm_explicit_mode = "FINAL"
+    elif raw_mode_str.upper() == "DRAFT" or "ร่าง" in raw_mode_str:
+        norm_explicit_mode = "DRAFT"
+    else:
+        norm_explicit_mode = raw_mode_str.upper()
+    cfg["explicit_pipeline_mode"] = norm_explicit_mode
+    cfg["pipeline_mode"] = "FINAL" if norm_explicit_mode == "FINAL" else "DRAFT"
     cfg["draft_run_id"] = _read_input("draft_run_id", "DRAFT_RUN_ID", "INPUT_DRAFT_RUN_ID", default="", overrides=ovr)
     cfg["draft_assets_dir"] = _read_input("draft_assets_dir", "DRAFT_ASSETS_DIR", default=cfg["draft_assets_dir"], overrides=ovr)
 
     explicit_audio_src = ovr.get("audio_source") or _read_input("audio_source", "AUDIO_SOURCE", "INPUT_AUDIO_SOURCE", default="", overrides=ovr)
-    norm_audio_src = str(explicit_audio_src or "").strip().lower()
+    raw_audio_str = str(explicit_audio_src or "").strip()
+    raw_audio_low = raw_audio_str.lower()
+    if "elevenlabs" in raw_audio_low:
+        norm_audio_src = "elevenlabs"
+    elif "external_url" in raw_audio_low or "ภายนอก" in raw_audio_str or "wav" in raw_audio_low:
+        norm_audio_src = "external_url"
+    elif raw_audio_low == "free" or "ฟรี" in raw_audio_str:
+        norm_audio_src = "free"
+    else:
+        norm_audio_src = raw_audio_low
     if norm_audio_src in ("elevenlabs", "external_url", "free"):
         if norm_audio_src == "free" and (cfg["external_audio_url"] or cfg["external_audio_path"]) and not explicit_audio_src:
             cfg["audio_source"] = "external_url"

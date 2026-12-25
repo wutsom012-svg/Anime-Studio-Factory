@@ -1,37 +1,37 @@
-name: '91 📥 โหลดคลังภาพ/เสียงฟรี (Pixabay + Freesound)'
+name: '93 📥 โหลดคลังภาพ/เสียงฟรี (Pixabay + Freesound)'
 
 on:
   workflow_dispatch:
     inputs:
       source:
-        description: 'แหล่งสื่อที่ต้องการโหลด (both / pixabay / freesound)'
+        description: '1. แหล่งสื่อที่ต้องการโหลด (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         options:
-          - both
-          - pixabay
-          - freesound
-        default: both
+          - '📦 โหลดทั้งคู่ (Pixabay + Freesound)'
+          - '🖼️ ภาพ/วิดีโอจาก Pixabay'
+          - '🔊 เสียงประกอบจาก Freesound'
+        default: '📦 โหลดทั้งคู่ (Pixabay + Freesound)'
       pixabay_query:
-        description: 'คำค้นหาภาพ/วิดีโอจาก Pixabay (ภาษาอังกฤษ)'
+        description: '2. คำค้นหาภาพ/วิดีโอ Pixabay (ภาษาอังกฤษ)'
         required: false
         type: string
         default: 'serene nature forest temple'
       pixabay_type:
-        description: 'ประเภทสื่อจาก Pixabay (photo / video)'
+        description: '3. ประเภทสื่อจาก Pixabay (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         options:
-          - photo
-          - video
-        default: photo
+          - '🖼️ ภาพนิ่ง'
+          - '🎬 วิดีโอ'
+        default: '🖼️ ภาพนิ่ง'
       freesound_query:
-        description: 'คำค้นหาเสียง CC0 จาก Freesound (ภาษาอังกฤษ)'
+        description: '4. คำค้นหาเสียงฟรี Freesound (ภาษาอังกฤษ)'
         required: false
         type: string
         default: 'rain wind temple bell ambient'
       limit:
-        description: 'จำนวนไฟล์สูงสุดต่อแหล่ง (เช่น 5)'
+        description: '5. จำนวนไฟล์สูงสุดต่อแหล่ง (เช่น 5)'
         required: false
         type: string
         default: '5'
@@ -57,14 +57,26 @@ jobs:
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
-          SOURCE: ${{ inputs.source }}
+          SOURCE_RAW: ${{ inputs.source }}
           PIXABAY_QUERY: ${{ inputs.pixabay_query }}
-          PIXABAY_TYPE: ${{ inputs.pixabay_type }}
+          PIXABAY_TYPE_RAW: ${{ inputs.pixabay_type }}
           FREESOUND_QUERY: ${{ inputs.freesound_query }}
           LIMIT: ${{ inputs.limit }}
         run: |
           set -euo pipefail
           LIMIT_VAL="${LIMIT:-5}"
+
+          case "$SOURCE_RAW" in
+            both|*"ทั้งคู่"*) SOURCE="both" ;;
+            pixabay|*"Pixabay"*) SOURCE="pixabay" ;;
+            freesound|*"Freesound"*) SOURCE="freesound" ;;
+            *) SOURCE="both" ;;
+          esac
+
+          case "$PIXABAY_TYPE_RAW" in
+            video|*"วิดีโอ"*) PIXABAY_TYPE="video" ;;
+            *) PIXABAY_TYPE="photo" ;;
+          esac
 
           if [ "$SOURCE" = "both" ] || [ "$SOURCE" = "pixabay" ]; then
             python3 scripts/fetch_free_media_assets.py \

@@ -65,8 +65,8 @@ def main() -> None:
 
     drive_url = ""
     story_mode = str(meta.get("story_mode") or "TRIPITAKA_SERIES").strip()
-    sub_folder = resolve_drive_subfolder(story_mode, ep_code)
     drive_ep_code = f"{ep_code}_DRAFT_{run_id}" if (is_draft and run_id) else (f"{ep_code}_DRAFT" if is_draft else ep_code)
+    sub_folder = resolve_drive_subfolder(story_mode, drive_ep_code)
     if str(cfg.get("upload_drive_mode", "MP4_AND_IMAGES")).upper() != "OFF":
         drive_url = upload_mp4_to_drive(drive_ep_code, mp4_cand, story_mode=story_mode)
         if drive_url and not is_draft:
@@ -111,11 +111,23 @@ def main() -> None:
     cap = "\n".join(lines)[:1000]
 
     tg_filename = f"{ep_code}_DRAFT_{run_id}.mp4" if (is_draft and run_id) else (f"{ep_code}_DRAFT.mp4" if is_draft else f"{ep_code}.mp4")
-    ok_tg = send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=tg_filename, meta=meta, channel_label=channel_lbl)
+    ok_tg = False
+    try:
+        ok_tg = send_telegram_video(mp4_cand, cap, bot_tok, chat_id, filename=tg_filename, meta=meta, channel_label=channel_lbl)
+    except Exception as _tg_ex:
+        print(f"⚠️ ส่งคลิปเข้า Telegram ({channel_lbl}) ล้มเหลว/หมดเวลา: {str(_tg_ex)[:140]}", flush=True)
+        ok_tg = False
+
     if not ok_tg and bot_tok and chat_id:
-        fallback_msg = cap + "\n\n⚠️ คลิปยาวอาจใหญ่เกินลิมิต Telegram (50 MB) — โหลดไฟล์เต็มได้จาก GitHub Actions Artifacts หรือ Google Drive ด้านบนครับ"
+        if drive_url:
+            print(f"ℹ️ อัปโหลดขึ้น Drive สำเร็จแล้ว ({drive_url}) — ส่งข้อความสำรองพร้อมลิงก์ Drive เข้า Telegram แทนโดยไม่ให้ workflow ล้ม", flush=True)
+        fallback_msg = cap + "\n\n⚠️ ส่งไฟล์วิดีโอเข้า Telegram ไม่สำเร็จ/หมดเวลา (หรือไฟล์ใหญ่เกิน 50 MB) — โหลดไฟล์เต็มได้จาก Google Drive ด้านบน หรือ GitHub Actions Artifacts ครับ"
         try:
-            requests.post(f"https://api.telegram.org/bot{bot_tok}/sendMessage", data={"chat_id": chat_id, "text": fallback_msg[:4000]}, timeout=30)
+            requests.post(
+                f"https://api.telegram.org/bot{bot_tok}/sendMessage",
+                data={"chat_id": chat_id, "text": fallback_msg[:4000]},
+                timeout=(15, 30),
+            )
         except Exception as _ex:
             print(f"⚠️ แจ้งเตือนข้อความสำรองไม่สำเร็จ: {type(_ex).__name__}", flush=True)
 

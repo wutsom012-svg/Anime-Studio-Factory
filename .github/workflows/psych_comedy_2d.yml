@@ -11,13 +11,13 @@ on:
         type: string
         default: ''
       execution_stage:
-        description: '2. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
+        description: '2. ขั้นตอนทำงาน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: FULL_VIDEO
+        default: '🎬 ผลิตคลิปเต็ม (แนะนำ)'
         options:
-          - FULL_VIDEO
-          - SCRIPT_ONLY_REVIEW
+          - '🎬 ผลิตคลิปเต็ม (แนะนำ)'
+          - '📝 เขียนบทอย่างเดียว (รอตรวจ)'
 
 permissions:
   contents: write
@@ -30,8 +30,8 @@ jobs:
     env:
       STORY_MODE: TON_FREESTYLE_TALK
       CHANNEL_PROFILE: PSYCH_COMEDY
-      DRIVE_SUBFOLDER: 03_จิตวิทยา_เรื่องรอบตัว_2D
-      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      DRIVE_SUBFOLDER: 05_จิตวิทยาเรื่องรอบตัว_2D
+      EXECUTION_STAGE_RAW: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
       CUSTOM_PROMPT: ${{ inputs.topic_prompt || '' }}
       ASPECT_RATIO: '9:16'
       FPS: "24"
@@ -48,6 +48,15 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
+      - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        run: |
+          case "$EXECUTION_STAGE_RAW" in
+            *"เขียนบทอย่างเดียว"*|*SCRIPT_ONLY*) CODE_STAGE="SCRIPT_ONLY_REVIEW" ;;
+            *) CODE_STAGE="FULL_VIDEO" ;;
+          esac
+          echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
+          echo "🧠 [Psych Comedy 2D] STAGE=${CODE_STAGE}"
+
       - name: Checkout Repo
         uses: actions/checkout@v4
 

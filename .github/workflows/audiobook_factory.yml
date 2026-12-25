@@ -10,66 +10,66 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: '1. โหมดผลิต (DRAFT = เจนภาพเช็กฟรีก่อน | FINAL = ดึงภาพ DRAFT มาพากย์เสียงจริง)'
+        description: '1. โหมดผลิต (ร่างตรวจภาพก่อน หรือ ตัวจริงพากย์เสียง)'
         type: choice
         required: false
-        default: 'DRAFT'
+        default: '📝 ร่างตรวจภาพก่อน (ฟรี)'
         options:
-          - 'DRAFT'
-          - 'FINAL'
+          - '📝 ร่างตรวจภาพก่อน (ฟรี)'
+          - '🎬 ตัวจริงพากย์เสียง (ใช้ภาพจากร่าง)'
       draft_run_id:
-        description: '2. รหัส Draft Run ID (ใส่เฉพาะตอนเลือก FINAL — ถ้าเลือก DRAFT ให้เว้นว่าง)'
+        description: '2. รหัส Draft Run ID (ใส่เฉพาะตอนเลือกโหมดตัวจริง)'
         type: string
         required: false
         default: ''
       audio_source:
-        description: '3. แหล่งเสียงพากย์ (free = ฟรี | elevenlabs = เสียงแม่-ลูก ElevenLabs | external_url = ลิงก์ WAV)'
+        description: '3. แหล่งเสียงพากย์'
         type: choice
         required: false
-        default: 'free'
+        default: '🆓 เสียง AI ฟรี'
         options:
-          - 'free'
-          - 'elevenlabs'
-          - 'external_url'
+          - '🆓 เสียง AI ฟรี'
+          - '🎙️ ElevenLabs เสียงแม่-ลูกจริง'
+          - '🔗 ลิงก์ไฟล์เสียง WAV ภายนอก'
       book_file:
         description: '4. ชื่อไฟล์หนังสือใน episodes/tripitaka_books/ (เว้นว่าง = หยิบไฟล์ล่าสุดออโต้)'
         type: string
         required: false
         default: ''
       aspect_ratio:
-        description: '5. สัดส่วนภาพ (16:9 แนวนอน YouTube | 9:16 แนวตั้ง) (แนะนำปล่อยเดิม)'
+        description: '5. สัดส่วนภาพ (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: '16:9'
+        default: '📺 แนวนอน 16:9 (YouTube)'
         options:
-          - '16:9'
-          - '9:16'
+          - '📺 แนวนอน 16:9 (YouTube)'
+          - '📱 แนวตั้ง 9:16 (Shorts/Reels)'
       clip_length:
-        description: '6. ความยาวตอน (WHOLE_CHAPTER = อ่านจบทั้งบทในคลิปเดียว) (แนะนำปล่อยเดิม)'
+        description: '6. ความยาวตอน (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: 'WHOLE_CHAPTER'
+        default: '📖 อ่านจบทั้งบทในคลิปเดียว'
         options:
-          - 'WHOLE_CHAPTER'
-          - 'LONG_10M'
-          - 'LONG_5M'
+          - '📖 อ่านจบทั้งบทในคลิปเดียว'
+          - '🎬 คลิปยาว 10 นาที'
+          - '⏱️ คลิปยาว 5 นาที'
       voice_mode:
-        description: '7. รูปแบบเสียงพากย์ (DUAL_MOM_SON = สลับเสียงแม่-ลูก) (แนะนำปล่อยเดิม)'
+        description: '7. รูปแบบเสียงพากย์ (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: 'DUAL_MOM_SON (แม่ Vindemiatrix + ลูกชาย Orus)'
+        default: '👩👦 สลับเสียงแม่-ลูก (แนะนำ)'
         options:
-          - 'DUAL_MOM_SON (แม่ Vindemiatrix + ลูกชาย Orus)'
-          - 'SINGLE_MOM (แม่ Vindemiatrix คนเดียว)'
-          - 'SINGLE_MALE (ชายสุขุม Charon คนเดียว)'
+          - '👩👦 สลับเสียงแม่-ลูก (แนะนำ)'
+          - '👩 เสียงแม่คนเดียว'
+          - '👨 เสียงชายสุขุมคนเดียว'
       tg_target:
-        description: '8. กลุ่ม Telegram ที่จะส่งคลิป (แนะนำปล่อยเดิม)'
+        description: '8. กลุ่ม Telegram ปลายทาง (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: 'YOUTUBE'
+        default: '📺 กลุ่มซีรีส์ยาว YouTube'
         options:
-          - 'YOUTUBE'
-          - 'TRIPITAKA'
+          - '📺 กลุ่มซีรีส์ยาว YouTube'
+          - '📖 กลุ่มพระไตรปิฎก'
       seconds_per_image:
         description: '9. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 10 วิ) (แนะนำปล่อยเดิม)'
         type: string
@@ -95,16 +95,69 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+        id: resolve
+        env:
+          RAW_MODE: ${{ inputs.mode || 'DRAFT' }}
+          RAW_AUDIO: ${{ inputs.audio_source || 'free' }}
+          RAW_RATIO: ${{ inputs.aspect_ratio || '16:9' }}
+          RAW_LEN: ${{ inputs.clip_length || 'WHOLE_CHAPTER' }}
+          RAW_VOICE: ${{ inputs.voice_mode || 'DUAL_MOM_SON' }}
+          RAW_TG: ${{ inputs.tg_target || 'YOUTUBE' }}
+        run: |
+          case "$RAW_MODE" in
+            FINAL|final|*"ตัวจริง"*) MODE="FINAL" ;;
+            *) MODE="DRAFT" ;;
+          esac
+
+          case "$RAW_AUDIO" in
+            elevenlabs|ELEVENLABS|*ElevenLabs*) AUDIO="elevenlabs" ;;
+            external_url|EXTERNAL_URL|*"ภายนอก"*|*WAV*) AUDIO="external_url" ;;
+            *) AUDIO="free" ;;
+          esac
+
+          case "$RAW_RATIO" in
+            *9:16*|*"แนวตั้ง"*) RATIO="9:16" ;;
+            *) RATIO="16:9" ;;
+          esac
+
+          case "$RAW_LEN" in
+            LONG_10M|*"10 นาที"*) LEN="LONG_10M" ;;
+            LONG_5M|*"5 นาที"*) LEN="LONG_5M" ;;
+            *) LEN="WHOLE_CHAPTER" ;;
+          esac
+
+          case "$RAW_VOICE" in
+            *SINGLE_MOM*|*"แม่คนเดียว"*) VOICE="SINGLE_MOM" ;;
+            *SINGLE_MALE*|*"ชายสุขุม"*) VOICE="SINGLE_MALE" ;;
+            *) VOICE="DUAL_MOM_SON" ;;
+          esac
+
+          case "$RAW_TG" in
+            *TRIPITAKA*|*"พระไตรปิฎก"*) TG="TRIPITAKA" ;;
+            *) TG="YOUTUBE" ;;
+          esac
+
+          {
+            echo "mode=${MODE}"
+            echo "audio_source=${AUDIO}"
+            echo "aspect_ratio=${RATIO}"
+            echo "clip_length=${LEN}"
+            echo "voice_mode=${VOICE}"
+            echo "tg_target=${TG}"
+          } >> "$GITHUB_OUTPUT"
+          echo "🎧 [Audiobook Resolved] MODE=${MODE} | AUDIO=${AUDIO} | RATIO=${RATIO} | LEN=${LEN} | VOICE=${VOICE} | TG=${TG}"
+
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
 
       - name: Validate FINAL Mode Inputs (Fail-Fast before TTS)
-        if: inputs.mode == 'FINAL'
+        if: steps.resolve.outputs.mode == 'FINAL'
         env:
           DRAFT_ID: ${{ inputs.draft_run_id }}
-          AUDIO_SRC: ${{ inputs.audio_source || 'free' }}
+          AUDIO_SRC: ${{ steps.resolve.outputs.audio_source }}
           EXT_URL: ${{ inputs.external_audio_url }}
           EL_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           EL_AJARN: ${{ secrets.ELEVENLABS_VOICE_AJARN }}
@@ -127,7 +180,7 @@ jobs:
           echo "✅ ตรวจสอบพารามิเตอร์โหมด FINAL ผ่าน (draft_run_id=${DRAFT_ID}, audio_source=${AUDIO_SRC})"
 
       - name: Download Approved Draft Assets (Fail-Fast before ElevenLabs)
-        if: inputs.mode == 'FINAL'
+        if: steps.resolve.outputs.mode == 'FINAL'
         uses: actions/download-artifact@v4
         with:
           name: draft-assets-${{ inputs.draft_run_id }}
@@ -136,7 +189,7 @@ jobs:
           path: _hf_project/draft_bundle
 
       - name: Verify Downloaded Draft Storyboard & Images
-        if: inputs.mode == 'FINAL'
+        if: steps.resolve.outputs.mode == 'FINAL'
         run: |
           if [ ! -s "_hf_project/draft_bundle/storyboard.json" ]; then
             echo "::error::ไม่พบไฟล์ storyboard.json ใน artifact draft-assets-${{ inputs.draft_run_id }}"
@@ -181,18 +234,18 @@ jobs:
 
       - name: Render Audiobook MP4 (DRAFT / FINAL Pipeline)
         env:
-          PIPELINE_MODE: ${{ inputs.mode || 'DRAFT' }}
+          PIPELINE_MODE: ${{ steps.resolve.outputs.mode }}
           DRAFT_RUN_ID: ${{ inputs.draft_run_id || '' }}
           DRAFT_ASSETS_DIR: _hf_project/draft_bundle
-          AUDIO_SOURCE: ${{ inputs.audio_source || 'free' }}
+          AUDIO_SOURCE: ${{ steps.resolve.outputs.audio_source }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           SOURCE_MODE: BOOK_FILE
           BOOK_FILE: ${{ steps.detect.outputs.book_file }}
-          ASPECT_RATIO: ${{ inputs.aspect_ratio || '16:9' }}
-          CLIP_LENGTH: ${{ inputs.clip_length || 'WHOLE_CHAPTER' }}
-          VOICE_MODE: ${{ inputs.voice_mode || 'DUAL_MOM_SON' }}
-          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
-          DRIVE_SUBFOLDER: 08_หนังสือเสียง_Audiobook
+          ASPECT_RATIO: ${{ steps.resolve.outputs.aspect_ratio }}
+          CLIP_LENGTH: ${{ steps.resolve.outputs.clip_length }}
+          VOICE_MODE: ${{ steps.resolve.outputs.voice_mode }}
+          TG_TARGET: ${{ steps.resolve.outputs.tg_target }}
+          DRIVE_SUBFOLDER: 01_ลูกถามแม่ตอบ_หนังสือเสียง
           ENABLE_AUDIOBOOK_QC: 'true'
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -210,7 +263,7 @@ jobs:
         run: python scripts/tripitaka_audiobook_engine.py --branding-dir assets/branding
 
       - name: Upload QC-Passed Draft Assets Artifact (30d)
-        if: (inputs.mode || 'DRAFT') == 'DRAFT'
+        if: steps.resolve.outputs.mode == 'DRAFT'
         uses: actions/upload-artifact@v4
         with:
           name: draft-assets-${{ github.run_id }}
@@ -231,12 +284,12 @@ jobs:
 
       - name: Upload to Google Drive & Send Telegram
         env:
-          PIPELINE_MODE: ${{ inputs.mode || 'DRAFT' }}
+          PIPELINE_MODE: ${{ steps.resolve.outputs.mode }}
           DRAFT_RUN_ID: ${{ inputs.draft_run_id || '' }}
-          AUDIO_SOURCE: ${{ inputs.audio_source || 'free' }}
+          AUDIO_SOURCE: ${{ steps.resolve.outputs.audio_source }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
-          DRIVE_SUBFOLDER: 08_หนังสือเสียง_Audiobook
+          TG_TARGET: ${{ steps.resolve.outputs.tg_target }}
+          DRIVE_SUBFOLDER: 01_ลูกถามแม่ตอบ_หนังสือเสียง
           DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
           TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
           TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
@@ -247,7 +300,7 @@ jobs:
         run: python scripts/deliver_tripitaka_clip.py
 
       - name: Save Book Cursor
-        if: inputs.mode == 'FINAL'
+        if: steps.resolve.outputs.mode == 'FINAL'
         run: |
           if [ -n "$(git status --porcelain episodes/tripitaka_book_cursor.json)" ]; then
             git config user.name "github-actions[bot]"

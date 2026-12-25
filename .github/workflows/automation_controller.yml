@@ -4,38 +4,38 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: '1. คำสั่งหลัก (ENABLE_ALL = เปิดทุกช่อง | DISABLE_ALL = ปิดทั้งโรงงาน | TOGGLE_SINGLE = ปรับทีละช่อง)'
+        description: '1. เลือกคำสั่งหลัก'
         type: choice
         required: true
-        default: TOGGLE_SINGLE
+        default: '🎛️ เปิด/ปิดทีละช่อง'
         options:
-          - ENABLE_ALL
-          - DISABLE_ALL
-          - TOGGLE_SINGLE
+          - '🟢 เปิดออโต้ทุกช่อง'
+          - '🔴 ปิดออโต้ทั้งโรงงาน'
+          - '🎛️ เปิด/ปิดทีละช่อง'
       channel:
-        description: '2. เลือกช่องที่จะเปิด/ปิด (ใช้เฉพาะตอนเลือก TOGGLE_SINGLE)'
+        description: '2. เลือกช่อง (ใช้เฉพาะตอนเลือก เปิด/ปิดทีละช่อง)'
         type: choice
         required: false
-        default: ENABLE_TRIPITAKA_UD
+        default: '02 📖 พระไตรปิฎก SuttaCentral'
         options:
-          - MASTER_ENABLED
-          - ENABLE_TRIPITAKA_UD
-          - ENABLE_HISTORY_LONGFORM
-          - ENABLE_ENGLISH_DIALOGUE_AB
-          - ENABLE_ARCADE_ASMR
-          - ENABLE_PSYCH_COMEDY_2D
-          - ENABLE_DHARMA_FRIENDS_2D
-          - ENABLE_SHADIAN_2D
-          - ENABLE_AUTO_COMPILATION
-          - ENABLE_ANIME_FACTORY
+          - '⚡ สวิตช์หลักทั้งโรงงาน (Master)'
+          - '02 📖 พระไตรปิฎก SuttaCentral'
+          - '03 📜 ประวัติศาสตร์ยาว YouTube'
+          - '04 🗣️ บทสนทนาอังกฤษ A/B'
+          - '05 🧠 จิตวิทยาเรื่องรอบตัว 2D'
+          - '06 🪨 ธรรมะ 2D เณรน้อย & พี่ธรรม'
+          - '07 🎭 นิทาน 2D Shadian ตัดแปะ'
+          - '08 🎮 เกมฟิสิกส์ & ASMR'
+          - '09 🎬 อนิเมะเรื่องยาว & ตำนานลึกลับ'
+          - '92 🎞️ รวมคลิปรายสัปดาห์'
       value:
-        description: '3. ตั้งค่าช่องที่เลือก (true = เปิดออโต้ | false = ปิดออโต้ — ใช้เฉพาะ TOGGLE_SINGLE)'
+        description: '3. ตั้งค่าเปิดหรือปิด'
         type: choice
         required: false
-        default: 'true'
+        default: '✅ เปิดใช้งาน (ON)'
         options:
-          - 'true'
-          - 'false'
+          - '✅ เปิดใช้งาน (ON)'
+          - '⛔ ปิดใช้งาน (OFF)'
 
 permissions:
   contents: read
@@ -47,14 +47,46 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GH_ADMIN_PAT || secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
-      ACTION: ${{ inputs.action }}
-      CHANNEL: ${{ inputs.channel }}
-      VALUE: ${{ inputs.value }}
+      ACTION_RAW: ${{ inputs.action }}
+      CHANNEL_RAW: ${{ inputs.channel }}
+      VALUE_RAW: ${{ inputs.value }}
     steps:
       - name: Set Repository Variables
         run: |
           set -u
           CHANNELS="ENABLE_TRIPITAKA_UD ENABLE_HISTORY_LONGFORM ENABLE_ENGLISH_DIALOGUE_AB ENABLE_ARCADE_ASMR ENABLE_PSYCH_COMEDY_2D ENABLE_DHARMA_FRIENDS_2D ENABLE_SHADIAN_2D ENABLE_AUTO_COMPILATION ENABLE_ANIME_FACTORY"
+
+          case "$ACTION_RAW" in
+            ENABLE_ALL|*"เปิดออโต้ทุกช่อง"*) ACTION="ENABLE_ALL" ;;
+            DISABLE_ALL|*"ปิดออโต้ทั้งโรงงาน"*) ACTION="DISABLE_ALL" ;;
+            TOGGLE_SINGLE|*"เปิด/ปิดทีละช่อง"*) ACTION="TOGGLE_SINGLE" ;;
+            *)
+              echo "::error::action ไม่ถูกต้อง: $ACTION_RAW"; exit 1 ;;
+          esac
+
+          case "$CHANNEL_RAW" in
+            MASTER_ENABLED|*"สวิตช์หลักทั้งโรงงาน"*|*Master*) CHANNEL="MASTER_ENABLED" ;;
+            ENABLE_TRIPITAKA_UD|*"02 "*|*"พระไตรปิฎก"*) CHANNEL="ENABLE_TRIPITAKA_UD" ;;
+            ENABLE_HISTORY_LONGFORM|*"03 "*|*"ประวัติศาสตร์"*) CHANNEL="ENABLE_HISTORY_LONGFORM" ;;
+            ENABLE_ENGLISH_DIALOGUE_AB|*"04 "*|*"บทสนทนาอังกฤษ"*) CHANNEL="ENABLE_ENGLISH_DIALOGUE_AB" ;;
+            ENABLE_PSYCH_COMEDY_2D|*"05 "*|*"จิตวิทยา"*) CHANNEL="ENABLE_PSYCH_COMEDY_2D" ;;
+            ENABLE_DHARMA_FRIENDS_2D|*"06 "*|*"เณรน้อย"*) CHANNEL="ENABLE_DHARMA_FRIENDS_2D" ;;
+            ENABLE_SHADIAN_2D|*"07 "*|*Shadian*) CHANNEL="ENABLE_SHADIAN_2D" ;;
+            ENABLE_ARCADE_ASMR|*"08 "*|*"เกมฟิสิกส์"*) CHANNEL="ENABLE_ARCADE_ASMR" ;;
+            ENABLE_ANIME_FACTORY|*"09 "*|*"อนิเมะ"*) CHANNEL="ENABLE_ANIME_FACTORY" ;;
+            ENABLE_AUTO_COMPILATION|*"92 "*|*"รวมคลิป"*) CHANNEL="ENABLE_AUTO_COMPILATION" ;;
+            "") CHANNEL="" ;;
+            *)
+              echo "::error::channel ไม่ถูกต้อง: $CHANNEL_RAW"; exit 1 ;;
+          esac
+
+          case "$VALUE_RAW" in
+            true|TRUE|on|ON|*"เปิดใช้งาน"*|*"(ON)"*) VALUE="true" ;;
+            false|FALSE|off|OFF|*"ปิดใช้งาน"*|*"(OFF)"*) VALUE="false" ;;
+            "") VALUE="true" ;;
+            *)
+              echo "::error::value ไม่ถูกต้อง: $VALUE_RAW"; exit 1 ;;
+          esac
 
           set_var() {
             local name="$1" val="$2" out
@@ -80,6 +112,9 @@ jobs:
               for c in $CHANNELS; do set_var "$c" false; done
               ;;
             TOGGLE_SINGLE)
+              if [ -z "$CHANNEL" ]; then
+                echo "::error::กรุณาเลือกช่องเมื่อใช้คำสั่ง เปิด/ปิดทีละช่อง"; exit 1
+              fi
               set_var "$CHANNEL" "$VALUE"
               if [ "$CHANNEL" != "MASTER_ENABLED" ] && [ "$VALUE" = "true" ]; then
                 set_var MASTER_ENABLED true

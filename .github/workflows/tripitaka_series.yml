@@ -35,23 +35,23 @@ on:
           - '📖 แบ่งตอนละ ~3,600 ตัวอักษร (กระชับขึ้น)'
           - '⚡ สรุปจบทั้งพระสูตรใน 1 คลิป'
       script_mode:
-        description: '5. สไตล์การเล่าเรื่อง (เจาะเกลาเล่าเรื่องอิงพระสูตร หรืออ่านตรงฉบับ) (แนะนำปล่อยเดิม)'
+        description: '5. สไตล์การเล่าเรื่อง (แนะนำปล่อยเดิม)'
         required: false
         type: choice
-        default: '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
+        default: '✨ เล่าเรื่องอิงพระสูตร (แนะนำ)'
         options:
-          - '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
-          - '📜 อ่านตรงฉบับ 100% (VERBATIM)'
+          - '✨ เล่าเรื่องอิงพระสูตร (แนะนำ)'
+          - '📜 อ่านตรงฉบับ 100%'
       voice_style:
         description: '6. เสียงผู้บรรยาย (แนะนำปล่อยเดิม)'
         required: true
         type: choice
-        default: '🎙️ Charon (ชายสุขุมสารคดี)'
+        default: '🎙️ เสียงชายสุขุมสารคดี (Charon)'
         options:
-          - '🎙️ Charon (ชายสุขุมสารคดี)'
-          - '🌸 Aoede (หญิงนุ่มละมุน)'
+          - '🎙️ เสียงชายสุขุมสารคดี (Charon)'
+          - '🌸 เสียงหญิงนุ่มละมุน (Aoede)'
       execution_stage:
-        description: '7. ขั้นตอนทำงาน (ผลิตคลิปเต็ม หรือเขียนบทอย่างเดียว) (แนะนำปล่อยเดิม)'
+        description: '7. ขั้นตอนทำงาน (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
@@ -60,24 +60,24 @@ on:
           - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
 
       clip_length:
-        description: '8. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
+        description: '8. ความยาวคลิป (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: LONG_10M
+        default: '🎬 คลิปยาว 10 นาที (แนะนำ)'
         options:
-          - LONG_10M
-          - LONG_5M
-          - LONG_15M
-          - WHOLE_SUTTA
-          - SHORT
+          - '🎬 คลิปยาว 10 นาที (แนะนำ)'
+          - '⏱️ คลิปยาว 5 นาที'
+          - '🎞️ คลิปยาว 15 นาที'
+          - '📖 จบทั้งพระสูตร'
+          - '⚡ คลิปสั้น 1 นาที'
       tg_target:
         description: '9. กลุ่ม Telegram ปลายทาง (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: YOUTUBE
+        default: '📺 กลุ่มซีรีส์ยาว YouTube'
         options:
-          - YOUTUBE
-          - TRIPITAKA
+          - '📺 กลุ่มซีรีส์ยาว YouTube'
+          - '📖 กลุ่มพระไตรปิฎก'
       seconds_per_image:
         description: '10. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
@@ -150,12 +150,29 @@ jobs:
             *) CODE_STAGE="FULL_VIDEO" ;;
           esac
 
+          RAW_LEN="${{ inputs.clip_length }}"
+          case "$RAW_LEN" in
+            LONG_5M|*"5 นาที"*) CODE_LEN="LONG_5M" ;;
+            LONG_15M|*"15 นาที"*) CODE_LEN="LONG_15M" ;;
+            WHOLE_SUTTA|*"จบทั้งพระสูตร"*) CODE_LEN="WHOLE_SUTTA" ;;
+            SHORT|*"1 นาที"*|*"คลิปสั้น"*) CODE_LEN="SHORT" ;;
+            *) CODE_LEN="LONG_10M" ;;
+          esac
+
+          RAW_TG="${{ inputs.tg_target }}"
+          case "$RAW_TG" in
+            *TRIPITAKA*|*"พระไตรปิฎก"*) CODE_TG="TRIPITAKA" ;;
+            *) CODE_TG="YOUTUBE" ;;
+          esac
+
           echo "TRIPITAKA_NIKAYA=${CODE_NK}" >> "$GITHUB_ENV"
           echo "TRIPITAKA_CHUNK_MODE=${CODE_CK}" >> "$GITHUB_ENV"
           echo "SUTTA_SCRIPT_MODE=${CODE_SM}" >> "$GITHUB_ENV"
           echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
           echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
-          echo "📖 [SuttaCentral Studio] NIKAYA=${CODE_NK} | CHUNK=${CODE_CK} | SCRIPT_MODE=${CODE_SM} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+          echo "CLIP_LENGTH=${CODE_LEN}" >> "$GITHUB_ENV"
+          echo "TG_TARGET=${CODE_TG}" >> "$GITHUB_ENV"
+          echo "📖 [SuttaCentral Studio] NIKAYA=${CODE_NK} | CHUNK=${CODE_CK} | SCRIPT_MODE=${CODE_SM} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE} | LEN=${CODE_LEN} | TG=${CODE_TG}"
 
       - name: Checkout Repo
         uses: actions/checkout@v4
@@ -202,8 +219,6 @@ jobs:
 
         env:
           SOURCE_MODE: SUTTACENTRAL_VERBATIM
-          CLIP_LENGTH: ${{ inputs.clip_length || 'LONG_10M' }}
-          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           ASPECT_RATIO: 16:9
           SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
@@ -218,7 +233,6 @@ jobs:
         run: |
           python scripts/deliver_tripitaka_clip.py
         env:
-          TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
           TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
 

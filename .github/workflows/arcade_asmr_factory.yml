@@ -5,42 +5,42 @@ on:
   workflow_dispatch:
     inputs:
       niche_mode:
-        description: '1. แนวเกมที่จะทำ (PHYSICS_GAME = เกมฟิสิกส์ / Math / Cooking) (แนะนำปล่อยเดิม)'
+        description: '1. แนวคลิปที่จะผลิต (แนะนำปล่อยเดิม)'
         type: choice
         required: true
-        default: PHYSICS_GAME
+        default: '⚽ เกมฟิสิกส์ไวรัล (แนะนำ)'
         options:
-        - MATH_BATTLE
-        - PHYSICS_GAME
-        - COOKING_ASMR
+        - '⚽ เกมฟิสิกส์ไวรัล (แนะนำ)'
+        - '🔢 ดวลคณิตศาสตร์ 60fps'
+        - '🍳 ทำอาหาร 3D ASMR'
       key_priority:
-        description: '2. ลำดับคีย์ AI (FREE_ONLY = ฟรีล้วน | FREE_FIRST = ฟรีก่อนค่อยสำรอง) (แนะนำปล่อยเดิม)'
+        description: '2. ลำดับคีย์ AI (แนะนำปล่อยเดิม)'
         type: choice
         required: false
-        default: FREE_ONLY
+        default: '🆓 คีย์ฟรีล้วน (แนะนำ)'
         options:
-        - PAID_FIRST
-        - FREE_ONLY
-        - FREE_FIRST
+        - '🆓 คีย์ฟรีล้วน (แนะนำ)'
+        - '🔄 ฟรีก่อน ค่อยสำรอง'
+        - '💳 ใช้คีย์หลักก่อน'
       matchup:
-        description: '3. คู่ดวลคณิตศาสตร์ (ใช้เฉพาะโหมด Math | RANDOM = สุ่ม) (แนะนำปล่อยเดิม)'
+        description: '3. คู่ดวลคณิตศาสตร์ (เฉพาะโหมดดวลคณิต) (แนะนำปล่อยเดิม)'
         type: choice
-        default: RANDOM
+        default: '🎲 สุ่มคู่อัตโนมัติ'
         options:
-        - RANDOM
-        - 2N_VS_PRIME2
-        - X2_VS_PLUS25
-        - FIB_VS_SQUARES
-        - 3N_VS_N3
+        - '🎲 สุ่มคู่อัตโนมัติ'
+        - '⚡ 2^n ปะทะ จำนวนเฉพาะ²'
+        - '🔥 x² ปะทะ +25'
+        - '🌀 ฟีโบนัชชี ปะทะ กำลังสอง'
+        - '🚀 3n ปะทะ n³'
         required: false
       telegram_target:
         description: '4. กลุ่ม Telegram ปลายทาง (แนะนำปล่อยเดิม)'
         type: choice
-        default: PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
+        default: '🎮 กลุ่มเกมฟิสิกส์ (แนะนำ)'
         options:
-        - PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
-        - YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)
-        - ANIME (ส่งเข้ากลุ่ม Animerender)
+        - '🎮 กลุ่มเกมฟิสิกส์ (แนะนำ)'
+        - '📺 กลุ่มซีรีส์ยาว YouTube'
+        - '🎬 กลุ่มอนิเมะ (Animerender)'
         required: false
       physics_prompt:
         description: '5. ไอเดียเกมฟิสิกส์ที่อยากให้สร้าง (เว้นว่าง = AI คิดเกมเองออโต้)'
@@ -49,34 +49,34 @@ on:
       game_style:
         description: '6. สไตล์เกมฟิสิกส์ (ใช้ตอนเว้นว่างข้อ 5) (แนะนำปล่อยเดิม)'
         type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        default: '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
         options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - RANDOM_VIRAL (ให้ Hydrogen สุ่มคิดเกมฟิสิกส์ไวรัลใหม่เอง)
-        - BOUNCING_RING (แนวลูกบอลเด้งหนีวงแหวนหมุน/แตกกระจาย)
-        - BATTLE_ARENA (แนวลูกบอลสู้กัน/ลดเลือด/อัปเกรดอาวุธ)
-        - MULTIPLY_DROP (แนวด่านคูณจำนวน x2 / ตกทะลุด่านพิน)
-        - SCALE_SIMULATION (แนวจำลองสเกล/พับกระดาษ/คณิตศาสตร์อวกาศ)
+        - '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
+        - '🎲 สุ่มเกมฟิสิกส์ไวรัลใหม่'
+        - '⭕ ลูกบอลเด้งหนีวงแหวนหมุน'
+        - '⚔️ ลูกบอลต่อสู้ อัปเกรดอาวุธ'
+        - '✖️ ด่านคูณจำนวน x2 ตกทะลุพิน'
+        - '🌌 จำลองสเกล & พับกระดาษ'
         required: false
       duration_sec:
         description: '7. ความยาวคลิป (แนะนำปล่อยเดิม)'
         type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        default: '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
         options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - '20'
-        - '30'
-        - '45'
-        - '60'
+        - '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
+        - '⏱️ 20 วินาที'
+        - '⏱️ 30 วินาที'
+        - '⏱️ 45 วินาที'
+        - '⏱️ 60 วินาที'
         required: false
       aspect_ratio:
-        description: '8. สัดส่วนภาพ (9:16 แนวตั้ง) (แนะนำปล่อยเดิม)'
+        description: '8. สัดส่วนภาพ (แนะนำปล่อยเดิม)'
         type: choice
-        default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
+        default: '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
         options:
-        - USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
-        - '9:16'
-        - '16:9'
+        - '⚙️ ใช้ค่าเริ่มต้นที่บันทึกไว้'
+        - '📱 แนวตั้ง 9:16 (Shorts/Reels)'
+        - '📺 แนวนอน 16:9 (YouTube)'
         required: false
 permissions:
   contents: write
@@ -85,6 +85,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+    - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+      env:
+        RAW_KEY_PRIO: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+        RAW_MATCHUP: ${{ github.event.inputs.matchup || 'RANDOM' }}
+        RAW_TG: ${{ github.event.inputs.telegram_target || 'PHYSICS' }}
+      run: |
+        case "$RAW_KEY_PRIO" in
+          PAID_FIRST|*"คีย์หลักก่อน"*) KP="PAID_FIRST" ;;
+          FREE_FIRST|*"ฟรีก่อน"*) KP="FREE_FIRST" ;;
+          *) KP="FREE_ONLY" ;;
+        esac
+        case "$RAW_MATCHUP" in
+          2N_VS_PRIME2|*"2^n"*|*"จำนวนเฉพาะ"*) MU="2N_VS_PRIME2" ;;
+          X2_VS_PLUS25|*"x²"*|*"+25"*) MU="X2_VS_PLUS25" ;;
+          FIB_VS_SQUARES|*"ฟีโบนัชชี"*) MU="FIB_VS_SQUARES" ;;
+          3N_VS_N3|*"3n"*|*"n³"*) MU="3N_VS_N3" ;;
+          *) MU="RANDOM" ;;
+        esac
+        case "$RAW_TG" in
+          YOUTUBE_DHARMA*|*"YouTube"*|*"ซีรีส์ยาว"*|*"ซีรีย์ยาว"*) TG="YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)" ;;
+          ANIME*|*"อนิเมะ"*|*Animerender*) TG="ANIME (ส่งเข้ากลุ่ม Animerender)" ;;
+          *) TG="PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)" ;;
+        esac
+        echo "KEY_PRIORITY=${KP}" >> "$GITHUB_ENV"
+        echo "EFF_MATCHUP=${MU}" >> "$GITHUB_ENV"
+        echo "EFF_TELEGRAM_TARGET=${TG}" >> "$GITHUB_ENV"
     - name: Checkout Repo
       uses: actions/checkout@v4
     - name: Setup Python
@@ -101,14 +127,14 @@ jobs:
         '
     - name: Generate 60fps 9:16 Math Battle MP4 + Marimba Audio
       env:
-        MATCHUP: ${{ github.event.inputs.matchup || 'RANDOM' }}
+        MATCHUP: ${{ env.EFF_MATCHUP }}
       run: python scripts/generate_math_battle.py
     - name: Send Math Battle MP4 to Telegram
       env:
         VIDEO_FILE: ${{ env.BATTLE_MP4 }}
         CUSTOM_CAPTION: ${{ env.BATTLE_CAPTION }}
         ASPECT_RATIO: '9:16'
-        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}
+        TELEGRAM_TARGET: ${{ env.EFF_TELEGRAM_TARGET }}
         ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
@@ -116,14 +142,57 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
-    if: ${{ github.event.inputs.niche_mode == 'MATH_BATTLE' }}
+    if: ${{ github.event.inputs.niche_mode == 'MATH_BATTLE' || contains(github.event.inputs.niche_mode, 'ดวลคณิต') }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+      KEY_PRIORITY: FREE_ONLY
   run_physics_game:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+    - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+      env:
+        RAW_KEY_PRIO: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+        RAW_STYLE: ${{ github.event.inputs.game_style || 'USE_SAVED_DEFAULT' }}
+        RAW_DUR: ${{ github.event.inputs.duration_sec || 'USE_SAVED_DEFAULT' }}
+        RAW_RATIO: ${{ github.event.inputs.aspect_ratio || 'USE_SAVED_DEFAULT' }}
+        RAW_TG: ${{ github.event.inputs.telegram_target || 'PHYSICS' }}
+      run: |
+        case "$RAW_KEY_PRIO" in
+          PAID_FIRST|*"คีย์หลักก่อน"*) KP="PAID_FIRST" ;;
+          FREE_FIRST|*"ฟรีก่อน"*) KP="FREE_FIRST" ;;
+          *) KP="FREE_ONLY" ;;
+        esac
+        case "$RAW_STYLE" in
+          USE_SAVED_DEFAULT*|*"ใช้ค่าเริ่มต้น"*) ST="USE_SAVED_DEFAULT" ;;
+          BOUNCING_RING*|*"วงแหวน"*) ST="BOUNCING_RING" ;;
+          BATTLE_ARENA*|*"ต่อสู้"*) ST="BATTLE_ARENA" ;;
+          MULTIPLY_DROP*|*"คูณจำนวน"*) ST="MULTIPLY_DROP" ;;
+          SCALE_SIMULATION*|*"จำลองสเกล"*) ST="SCALE_SIMULATION" ;;
+          *) ST="RANDOM_VIRAL" ;;
+        esac
+        case "$RAW_DUR" in
+          USE_SAVED_DEFAULT*|*"ใช้ค่าเริ่มต้น"*) DU="USE_SAVED_DEFAULT" ;;
+          *20*) DU="20" ;;
+          *45*) DU="45" ;;
+          *60*) DU="60" ;;
+          *) DU="30" ;;
+        esac
+        case "$RAW_RATIO" in
+          USE_SAVED_DEFAULT*|*"ใช้ค่าเริ่มต้น"*) RT="USE_SAVED_DEFAULT" ;;
+          *16:9*|*"แนวนอน"*) RT="16:9" ;;
+          *) RT="9:16" ;;
+        esac
+        case "$RAW_TG" in
+          YOUTUBE_DHARMA*|*"YouTube"*|*"ซีรีส์ยาว"*|*"ซีรีย์ยาว"*) TG="YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)" ;;
+          ANIME*|*"อนิเมะ"*|*Animerender*) TG="ANIME (ส่งเข้ากลุ่ม Animerender)" ;;
+          *) TG="PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)" ;;
+        esac
+        echo "KEY_PRIORITY=${KP}" >> "$GITHUB_ENV"
+        echo "NORM_GAME_STYLE=${ST}" >> "$GITHUB_ENV"
+        echo "NORM_DURATION_SEC=${DU}" >> "$GITHUB_ENV"
+        echo "NORM_ASPECT_RATIO=${RT}" >> "$GITHUB_ENV"
+        echo "NORM_TELEGRAM_TARGET=${TG}" >> "$GITHUB_ENV"
     - name: Checkout Repo
       uses: actions/checkout@v4
     - name: Setup Python
@@ -143,10 +212,10 @@ jobs:
     - name: Resolve & Save Physics Defaults
       env:
         DEFAULT_PROFILE: physics
-        IN_GAME_STYLE: ${{ github.event.inputs.game_style || 'RANDOM_VIRAL' }}
-        IN_DURATION_SEC: ${{ github.event.inputs.duration_sec || '30' }}
-        IN_ASPECT_RATIO: ${{ github.event.inputs.aspect_ratio || '9:16' }}
-        IN_TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}
+        IN_GAME_STYLE: ${{ env.NORM_GAME_STYLE || 'RANDOM_VIRAL' }}
+        IN_DURATION_SEC: ${{ env.NORM_DURATION_SEC || '30' }}
+        IN_ASPECT_RATIO: ${{ env.NORM_ASPECT_RATIO || '9:16' }}
+        IN_TELEGRAM_TARGET: ${{ env.NORM_TELEGRAM_TARGET || 'PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)' }}
         IN_DEFAULT_ACTION: ${{ github.event.inputs.default_action || 'RUN_ONLY' }}
       run: python scripts/resolve_defaults.py
     - name: Commit Updated Physics Defaults
@@ -176,14 +245,31 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.niche_mode == 'PHYSICS_GAME') || (github.event_name == 'schedule' && vars.MASTER_ENABLED == 'true' && vars.ENABLE_ARCADE_ASMR == 'true') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && (github.event.inputs.niche_mode == 'PHYSICS_GAME' || contains(github.event.inputs.niche_mode, 'ฟิสิกส์'))) || (github.event_name == 'schedule' && vars.MASTER_ENABLED == 'true' && vars.ENABLE_ARCADE_ASMR == 'true') }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+      KEY_PRIORITY: FREE_ONLY
   run_cooking_asmr:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+    - name: Resolve Thai Inputs (แปลเมนูไทย -> รหัสระบบ)
+      env:
+        RAW_KEY_PRIO: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+        RAW_TG: ${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA' }}
+      run: |
+        case "$RAW_KEY_PRIO" in
+          PAID_FIRST|*"คีย์หลักก่อน"*) KP="PAID_FIRST" ;;
+          FREE_FIRST|*"ฟรีก่อน"*) KP="FREE_FIRST" ;;
+          *) KP="FREE_ONLY" ;;
+        esac
+        case "$RAW_TG" in
+          PHYSICS*|*"ฟิสิกส์"*) TG="PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)" ;;
+          ANIME*|*"อนิเมะ"*|*Animerender*) TG="ANIME (ส่งเข้ากลุ่ม Animerender)" ;;
+          *) TG="YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)" ;;
+        esac
+        echo "KEY_PRIORITY=${KP}" >> "$GITHUB_ENV"
+        echo "EFF_TELEGRAM_TARGET=${TG}" >> "$GITHUB_ENV"
     - name: Checkout Repo
       uses: actions/checkout@v4
     - name: Setup Python
@@ -214,7 +300,7 @@ jobs:
         VIDEO_FILE: ${{ env.COOKING_MP4 }}
         CUSTOM_CAPTION: ${{ env.COOKING_CAPTION }}
         ASPECT_RATIO: ${{ env.COOKING_ASPECT }}
-        TELEGRAM_TARGET: ${{ github.event.inputs.telegram_target || 'YOUTUBE_DHARMA (ส่งเข้ากลุ่ม ซีรีย์ยาวลงยูทูป)' }}
+        TELEGRAM_TARGET: ${{ env.EFF_TELEGRAM_TARGET }}
         ANIME_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         ANIME_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
@@ -222,7 +308,7 @@ jobs:
         PHYSICS_BOT_TOKEN: ${{ secrets.TG_PHYSICS_BOT_TOKEN }}
         PHYSICS_CHAT_ID: ${{ secrets.TG_PHYSICS_CHAT_ID }}
       run: python scripts/send_to_telegram.py
-    if: ${{ github.event.inputs.niche_mode == 'COOKING_ASMR' }}
+    if: ${{ github.event.inputs.niche_mode == 'COOKING_ASMR' || contains(github.event.inputs.niche_mode, 'ทำอาหาร') }}
     env:
       DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
-      KEY_PRIORITY: ${{ github.event.inputs.key_priority || 'FREE_ONLY' }}
+      KEY_PRIORITY: FREE_ONLY

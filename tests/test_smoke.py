@@ -1394,8 +1394,18 @@ class TestRound1MultiChannelFactory(unittest.TestCase):
         self.assertNotIn("|| true", (wf / "history_longform.yml").read_text(encoding="utf-8").split("Commit Cursor")[1])
         ctl = yaml.safe_load((wf / "automation_controller.yml").read_text(encoding="utf-8"))
         opts = ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]
-        self.assertIn("MASTER_ENABLED", opts)
+        self.assertIn("⚡ สวิตช์หลักทั้งโรงงาน (Master)", opts)
         self.assertEqual(len(opts), 10)
+        # No duplicate leading workflow numbers (e.g. 91 vs 93)
+        wf_nums = []
+        for yml in sorted(wf.glob("*.yml")):
+            doc = yaml.safe_load(yml.read_text(encoding="utf-8"))
+            m_num = re.match(r"^(\d+)\s", str(doc.get("name") or ""))
+            self.assertIsNotNone(m_num, f"Missing numeric prefix in {yml.name}")
+            wf_nums.append(m_num.group(1))
+        self.assertEqual(len(wf_nums), len(set(wf_nums)), f"Duplicate workflow numbers found: {wf_nums}")
+        fetch_doc = yaml.safe_load((wf / "fetch_free_media.yml").read_text(encoding="utf-8"))
+        self.assertEqual(fetch_doc["name"], "93 📥 โหลดคลังภาพ/เสียงฟรี (Pixabay + Freesound)")
 
 
 class TestRound2Channels(unittest.TestCase):
@@ -1404,7 +1414,9 @@ class TestRound2Channels(unittest.TestCase):
         for n in ("PSYCH_COMEDY", "DHARMA_CAST_B", "SHADIAN_2D"):
             prof = cpl.load_channel_profile(n)
             self.assertTrue(prof.get("drive_subfolder"), n)
-        self.assertEqual(cpl.load_channel_profile("psych_comedy")["drive_subfolder"], "03_จิตวิทยา_เรื่องรอบตัว_2D")
+        self.assertEqual(cpl.load_channel_profile("psych_comedy")["drive_subfolder"], "05_จิตวิทยาเรื่องรอบตัว_2D")
+        self.assertEqual(cpl.load_channel_profile("dharma_cast_b")["drive_subfolder"], "06_ธรรมะ2D_เณรน้อย_พี่ธรรม")
+        self.assertEqual(cpl.load_channel_profile("shadian_2d")["drive_subfolder"], "07_นิทาน2D_Shadian")
         self.assertEqual(cpl.load_channel_profile(""), {})
         self.assertEqual(cpl.load_channel_profile("NOPE"), {})
         self.assertEqual(cpl.apply_profile_to_topic({}, "x"), "x")
@@ -1519,6 +1531,173 @@ class Round3Tests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "SYNC_DRIVE_GAS_URL"}
         r = subprocess.run([sys.executable, str(SCRIPTS / "sync_repo_to_drive.py")], env=env, capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(r.returncode, 0)
+
+
+class TestDriveSubfoldersAndUploadReliability(unittest.TestCase):
+    def _clean_env(self, **extra):
+        base = {k: v for k, v in os.environ.items() if k not in ("DRIVE_SUBFOLDER", "STORY_MODE", "GITHUB_EVENT_PATH")}
+        base.update(extra)
+        return mock.patch.dict(os.environ, base, clear=True)
+
+    def test_resolve_drive_subfolder_all_11_channels_and_drafts(self):
+        cases = [
+            # 01
+            ("AUDIOBOOK", "", "01_ลูกถามแม่ตอบ_หนังสือเสียง"),
+            ("DUAL_MOM_SON", "", "01_ลูกถามแม่ตอบ_หนังสือเสียง"),
+            ("", "BOOK-CH01", "01_ลูกถามแม่ตอบ_หนังสือเสียง"),
+            # 02
+            ("TRIPITAKA_SERIES", "", "02_พระไตรปิฎก_SuttaCentral"),
+            ("GROUNDED_STORYTELLING", "", "02_พระไตรปิฎก_SuttaCentral"),
+            ("", "TIPITAKA-ud1.1", "02_พระไตรปิฎก_SuttaCentral"),
+            # 03
+            ("HISTORY_LONGFORM", "", "03_ประวัติศาสตร์ยาว_YouTube"),
+            ("PROMPT_HISTORY", "", "03_ประวัติศาสตร์ยาว_YouTube"),
+            ("", "HIST-001", "03_ประวัติศาสตร์ยาว_YouTube"),
+            # 04
+            ("ENGLISH_DIALOGUE_AB", "", "04_บทสนทนาอังกฤษ_AB"),
+            ("DUAL_EN_AB", "", "04_บทสนทนาอังกฤษ_AB"),
+            ("", "ENAB-001", "04_บทสนทนาอังกฤษ_AB"),
+            # 05
+            ("PSYCH_COMEDY_2D", "", "05_จิตวิทยาเรื่องรอบตัว_2D"),
+            ("", "PSYCH-01", "05_จิตวิทยาเรื่องรอบตัว_2D"),
+            # 06
+            ("DHARMA_FRIENDS_2D", "", "06_ธรรมะ2D_เณรน้อย_พี่ธรรม"),
+            ("WALK_TON_FRIEND", "", "06_ธรรมะ2D_เณรน้อย_พี่ธรรม"),
+            ("COMIC_TON_FRIEND", "", "06_ธรรมะ2D_เณรน้อย_พี่ธรรม"),
+            ("WALK_NEN_DHARMA", "", "06_ธรรมะ2D_เณรน้อย_พี่ธรรม"),
+            # 07
+            ("SHADIAN_ASSET_DIRECTOR", "", "07_นิทาน2D_Shadian"),
+            ("SHADIAN_2D", "", "07_นิทาน2D_Shadian"),
+            ("", "SHADIAN-07", "07_นิทาน2D_Shadian"),
+            # 08
+            ("ARCADE_ASMR", "", "08_เกมฟิสิกส์_ASMR"),
+            ("PHYSICS_ASMR", "", "08_เกมฟิสิกส์_ASMR"),
+            ("", "ARCADE-08", "08_เกมฟิสิกส์_ASMR"),
+            # 09
+            ("AUTO_ANIME", "", "09_อนิเมะเรื่องยาว_ตำนานลึกลับ"),
+            ("ANIME", "", "09_อนิเมะเรื่องยาว_ตำนานลึกลับ"),
+            ("ANIME_MYSTERY_LEGEND", "", "09_อนิเมะเรื่องยาว_ตำนานลึกลับ"),
+            ("", "ANIME_EP12", "09_อนิเมะเรื่องยาว_ตำนานลึกลับ"),
+            # 10
+            ("DHARMA_60S_PURE", "", "10_Dharma_Studio_รันมือ"),
+            ("CLASSIC_STORY_PREMIUM", "", "10_Dharma_Studio_รันมือ"),
+            ("HOOK_TRIPITAKA", "", "10_Dharma_Studio_รันมือ"),
+            ("SURREAL_DHARMA_ART", "", "10_Dharma_Studio_รันมือ"),
+            ("TON_FREESTYLE_TALK", "", "10_Dharma_Studio_รันมือ"),
+            # 92
+            ("AUTO_COMPILATION", "", "92_รวมคลิปรายสัปดาห์"),
+            ("", "COMPILATION_WEEK1", "92_รวมคลิปรายสัปดาห์"),
+        ]
+        with self._clean_env():
+            seen_folders = set()
+            for mode, ep, expected in cases:
+                with self.subTest(mode=mode, ep=ep):
+                    got = dds.resolve_drive_subfolder(mode, ep)
+                    self.assertEqual(got, expected)
+                    seen_folders.add(got)
+            self.assertEqual(len(seen_folders), 11)
+            # Every folder has a unique leading numeric prefix
+            prefixes = [f.split("_", 1)[0] for f in seen_folders]
+            self.assertEqual(len(prefixes), len(set(prefixes)))
+
+            # _DRAFT routing appends /Drafts
+            self.assertEqual(
+                dds.resolve_drive_subfolder("AUDIOBOOK", "BOOK-CH1_DRAFT_999"),
+                "01_ลูกถามแม่ตอบ_หนังสือเสียง/Drafts",
+            )
+            self.assertEqual(
+                dds.resolve_drive_subfolder("TRIPITAKA_SERIES", "TIPITAKA-ud1_DRAFT"),
+                "02_พระไตรปิฎก_SuttaCentral/Drafts",
+            )
+
+        # Even with DRIVE_SUBFOLDER env override, _DRAFT routes into /Drafts
+        with self._clean_env(DRIVE_SUBFOLDER="01_ลูกถามแม่ตอบ_หนังสือเสียง"):
+            self.assertEqual(
+                dds.resolve_drive_subfolder("AUDIOBOOK", "BOOK-CH2_DRAFT_12345"),
+                "01_ลูกถามแม่ตอบ_หนังสือเสียง/Drafts",
+            )
+            self.assertEqual(
+                dds.resolve_drive_subfolder("AUDIOBOOK", "BOOK-CH2"),
+                "01_ลูกถามแม่ตอบ_หนังสือเสียง",
+            )
+
+    def test_upload_mp4_to_drive_retries_timeout_and_uses_tuple_timeout(self):
+        timeouts_seen = []
+        sleeps = []
+        ok_resp = mock.Mock(status_code=200, text="ok")
+        ok_resp.json.return_value = {"ok": True, "file_url": "https://drive.google.com/file/d/xyz/view"}
+
+        attempts = {"n": 0}
+
+        def fake_post(url, json=None, timeout=None):
+            attempts["n"] += 1
+            timeouts_seen.append(timeout)
+            if attempts["n"] == 1:
+                raise TimeoutError("The write operation timed out")
+            if attempts["n"] == 2:
+                raise dds.requests.exceptions.ConnectionError("reset by peer")
+            return ok_resp
+
+        with tempfile.TemporaryDirectory() as td:
+            mp4 = Path(td) / "clip.mp4"
+            mp4.write_bytes(b"\x00" * 100_000)
+            with self._clean_env(DHARMA_GAS_URL="https://gas.invalid/exec"), \
+                    mock.patch.object(dds.requests, "post", side_effect=fake_post), \
+                    mock.patch.object(dds.time, "sleep", side_effect=lambda s: sleeps.append(s)):
+                url = dds.upload_mp4_to_drive("BOOK-01_DRAFT_77", mp4, story_mode="AUDIOBOOK")
+
+        self.assertEqual(url, "https://drive.google.com/file/d/xyz/view")
+        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(sleeps, [5, 15])
+        self.assertEqual(timeouts_seen, [(30, 300), (30, 300), (30, 300)])
+
+    def test_send_telegram_video_retries_write_timeout_and_returns_false_without_crashing(self):
+        timeouts_seen = []
+        sleeps = []
+
+        def always_timeout(url, data=None, files=None, timeout=None):
+            timeouts_seen.append(timeout)
+            raise TimeoutError("The write operation timed out")
+
+        with tempfile.TemporaryDirectory() as td:
+            mp4 = Path(td) / "clip.mp4"
+            mp4.write_bytes(b"\x00" * 100_000)
+            with mock.patch.object(smc, "ffprobe_video_meta", return_value=(1280, 720, 60)), \
+                    mock.patch.object(smc, "make_tg_thumbnail", return_value=None), \
+                    mock.patch.object(smc.requests, "post", side_effect=always_timeout), \
+                    mock.patch.object(smc.time, "sleep", side_effect=lambda s: sleeps.append(s)):
+                ok = smc.send_telegram_video(mp4, "caption", "tok123", "chat456")
+
+        self.assertFalse(ok)
+        self.assertEqual(timeouts_seen, [(30, 300), (30, 300), (30, 300)])
+        self.assertEqual(sleeps, [5, 15])
+
+    def test_thai_inputs_resolve_in_audiobook_engine_via_event_json(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as td:
+            ev_p = Path(td) / "event.json"
+            ev_p.write_text(_json.dumps({
+                "inputs": {
+                    "mode": "🎬 ตัวจริงพากย์เสียง (ใช้ภาพจากร่าง)",
+                    "audio_source": "🎙️ ElevenLabs เสียงแม่-ลูกจริง",
+                    "aspect_ratio": "📱 แนวตั้ง 9:16 (Shorts/Reels)",
+                    "clip_length": "🎬 คลิปยาว 10 นาที (แนะนำ)",
+                    "voice_mode": "👩 เสียงแม่คนเดียว",
+                    "tg_target": "📖 กลุ่มพระไตรปิฎก",
+                    "cefr_level": "📕 ระดับสูง B2",
+                    "execution_stage": "🧪 โหมดร่าง (เช็กภาพก่อน)",
+                }
+            }), encoding="utf-8")
+            with self._clean_env(GITHUB_EVENT_PATH=str(ev_p)):
+                cfg = eng.resolve_runtime_cfg([])
+        self.assertEqual(cfg["pipeline_mode"], "FINAL")
+        self.assertEqual(cfg["audio_source"], "elevenlabs")
+        self.assertEqual(cfg["aspect_ratio"], "9:16")
+        self.assertEqual(cfg["clip_length"], "LONG_10M")
+        self.assertEqual(cfg["voice_mode"], "SINGLE_MOM")
+        self.assertEqual(cfg["tg_target"], "TRIPITAKA")
+        self.assertEqual(cfg["cefr_level"], "B2")
+        self.assertEqual(cfg["exec_stage"], "DRAFT")
 
 
 if __name__ == "__main__":
