@@ -1,4 +1,4 @@
-name: 🎬 Dharma Studio (แผงภาษาไทย + Drive MP4 + Telegram)
+name: '10 🛠️ Dharma Studio (แผงรันมือ 11 แนว 2D/ธรรมะ)'
 env:
   PREFER_GEMINI_TTS: '1'
   CUSTOM_PROMPT: ${{ inputs.custom_prompt }}
@@ -6,17 +6,17 @@ env:
   workflow_dispatch:
     inputs:
       ep_query:
-        description: 1. รหัสตอน (ใส่ EP01 ทำคลิปแรก หรือเว้นว่าง)
+        description: '1. รหัสตอน เช่น EP01 (เว้นว่าง = ออโต้)'
         required: false
         type: string
         default: ''
       custom_prompt:
-        description: 2. พิมพ์พรอมพ์ หรือหัวข้อหลักธรรมเอง
+        description: '2. พิมพ์หัวข้อหรือพรอมพ์เอง (เว้นว่าง = ให้ระบบคิดหรือดึงจากชีต)'
         required: false
         type: string
         default: ''
       story_mode:
-        description: 3. แนวคลิป
+        description: '3. เลือกแนวคลิป (มี 11 แนว 2D/ธรรมะ/Shadian ให้เลือก)'
         required: true
         type: choice
         default: 🪷 ธรรมะ 60 วิ ฟอร์มยักษ์ (ไร้ต้น)
@@ -33,7 +33,7 @@ env:
         - 🌌 ศิลปะธรรมะเหนือจริง (กรอบดำ)
         - 🎲 สุ่มแนวคลิปอัตโนมัติ
       execution_stage:
-        description: 4. ขั้นตอนการทำงาน
+        description: '4. ขั้นตอนทำงาน (ผลิตคลิปเต็ม หรือเขียนบทอย่างเดียว) (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: 🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)
@@ -41,7 +41,7 @@ env:
         - 🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Telegram)
         - 📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)
       script_source:
-        description: 5. แหล่งที่มาของบท
+        description: '5. แหล่งบท (ดึงจากชีต หรือสุ่มคิดเรื่องใหม่เอง) (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: 📊 ดึงจากชีต / รหัสตอน
@@ -49,7 +49,7 @@ env:
         - 📊 ดึงจากชีต / รหัสตอน
         - 🎲 สุ่มคิดเรื่องใหม่เอง
       casting_mode:
-        description: 6. โหมดตัวละคร (เฉพาะ Shadian)
+        description: '6. โหมดตัวละคร ใช้เฉพาะแนว Shadian (แนะนำปล่อยเดิม)'
         required: false
         type: choice
         default: 📝 คิดบทก่อน เช็กตัวละครขาด
@@ -57,32 +57,32 @@ env:
         - 📝 คิดบทก่อน เช็กตัวละครขาด
         - 🎭 ใช้เฉพาะตัวละครที่มีอยู่แล้ว
       use_single_shot_tts:
-        description: 🎙️ เสียงพากย์เดียวทั้งตอน (แนะนำ)
+        description: '7. เสียงพากย์เดียวทั้งตอน (แนะนำปล่อยเดิม = ติ๊กไว้)'
         required: false
         default: true
         type: boolean
       enable_v92_motion_fx:
-        description: ⚡ เอฟเฟกต์จังหวะ + ซับคาราโอเกะ
+        description: '8. เอฟเฟกต์จังหวะ + ซับคาราโอเกะ (แนะนำปล่อยเดิม = ติ๊กไว้)'
         required: false
         default: true
         type: boolean
       comic_action_fx:
-        description: 💥 เอฟเฟกต์คอมิก (ตึกสั่น/สายฟ้า)
+        description: '9. เอฟเฟกต์คอมิกตึกสั่น/สายฟ้า (แนะนำปล่อยเดิม = ไม่ต้องติ๊ก)'
         required: false
         default: false
         type: boolean
       use_github_characters:
-        description: 🐙 ใช้ตัวละคร GitHub (เฉพาะเดินคุย)
+        description: '10. ใช้ตัวละครจากคลัง GitHub เฉพาะแนวเดินคุย (แนะนำปล่อยเดิม)'
         required: false
         default: false
         type: boolean
       enable_transition_sfx:
-        description: 🔊 เสียงเปลี่ยนฉาก SFX
+        description: '11. ใส่เสียงเปลี่ยนฉาก SFX (แนะนำปล่อยเดิม = ไม่ต้องติ๊ก)'
         required: false
         default: false
         type: boolean
       use_paid_nano_banana:
-        description: 🍌 ล็อกหน้า Nano Banana (เสียเงิน)
+        description: '12. ล็อกหน้า Nano Banana (เสียเงิน - แนะนำปิดไว้ก่อน)'
         required: false
         default: false
         type: boolean

@@ -1,4 +1,4 @@
-name: ✂️ Auto Die-Cut Character Stickers (Free 0 THB)
+name: '91 ✂️ เจนตัวละคร 6 อารมณ์ + ไดคัตใส (ฟรี)'
 
 on:
   push:
@@ -9,22 +9,22 @@ on:
   workflow_dispatch:
     inputs:
       char_id:
-        description: 'slug ตัวละคร (a-z0-9_ เช่น ton_psych) — ใช้เมื่อเปิด generate_6_moods'
+        description: '2. ชื่อรหัสตัวละครภาษาอังกฤษ เช่น ton_psych (ใส่เมื่อติ๊กข้อ 1)'
         required: false
         type: string
         default: ''
       char_prompt:
-        description: 'คำบรรยายหน้าตา/ชุดตัวละคร (อังกฤษ) — ใช้เมื่อเปิด generate_6_moods'
+        description: '3. คำบรรยายหน้าตาและชุดเป็นภาษาอังกฤษ (ใส่เมื่อติ๊กข้อ 1)'
         required: false
         type: string
         default: ''
       base_seed:
-        description: 'seed (ตัวเลข เว้นว่าง = สุ่มคงที่จาก char_id)'
+        description: '4. เลข Seed ล็อกสไตล์ (เว้นว่าง = สุ่มคงที่จากชื่อตัวละครออโต้)'
         required: false
         type: string
         default: ''
       generate_6_moods:
-        description: 'เจนอารมณ์ 6 แบบ (happy/shock/angry/sad/think/point) ก่อน die-cut'
+        description: '1. ติ๊กเพื่อเจนภาพตัวละครใหม่ 6 อารมณ์ก่อนไดคัต (ไม่ติ๊ก = ไดคัตเฉพาะไฟล์ที่อัปโหลดไว้แล้ว)'
         required: false
         type: boolean
         default: false

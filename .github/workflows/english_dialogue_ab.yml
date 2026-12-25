@@ -1,4 +1,4 @@
-name: 🗣️ English Dialogue A/B (บทสนทนาอังกฤษยาว YouTube)
+name: '04 🗣️ บทสนทนาอังกฤษ A/B (ออโต้ 21:00)'
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       topic_prompt:
-        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ดึงหัวข้อถัดไปจาก cursor อัตโนมัติ / ถ้าใส่จะไม่เลื่อน cursor)'
+        description: '1. หัวข้อบทสนทนาอังกฤษ (เว้นว่าง = หยิบคิวถัดไปออโต้ / ถ้าพิมพ์เองจะไม่ขยับคิว)'
         required: false
         type: string
         default: ''
       cefr_level:
-        description: ระดับ CEFR
+        description: '2. ระดับความยากภาษาอังกฤษ (A2 ง่าย / B1 กลาง / B2 ยาก) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: B1
@@ -20,7 +20,7 @@ on:
           - B1
           - B2
       clip_length:
-        description: ความยาวคลิป
+        description: '3. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: LONG_10M
@@ -29,7 +29,7 @@ on:
           - LONG_5M
           - LONG_15M
       voice_style:
-        description: เสียงผู้บรรยาย
+        description: '4. เสียงหลัก (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: 'Charon'
@@ -37,7 +37,7 @@ on:
           - 'Charon'
           - 'Aoede'
       execution_stage:
-        description: ขั้นตอนการทำงาน
+        description: '5. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
         type: choice
         required: false
         default: FULL_VIDEO
@@ -46,12 +46,12 @@ on:
           - SCRIPT_ONLY_REVIEW
           - DRAFT
       seconds_per_image:
-        description: 'จำนวนวินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15)'
+        description: '6. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '15'
       max_images_cap:
-        description: 'เพดานจำนวนภาพต่อคลิป (ค่าเริ่มต้น 50)'
+        description: '7. จำนวนภาพสูงสุดต่อคลิป (ค่าเริ่มต้น 50 ภาพ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '50'

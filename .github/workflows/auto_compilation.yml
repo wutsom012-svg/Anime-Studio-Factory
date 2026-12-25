@@ -1,9 +1,9 @@
-name: Auto Long-Form Compilation
+name: '92 🎞️ รวมคลิปยาว YouTube (ออโต้ อา. 03:00)'
 on:
   workflow_dispatch:
     inputs:
       channel_folder:
-        description: ช่อง (โฟลเดอร์ Drive)
+        description: '1. เลือกโฟลเดอร์ช่องใน Drive ที่จะนำคลิปมารวมเป็นคลิปยาว'
         type: choice
         required: true
         default: 02_พระไตรปิฎก_SuttaCentral
@@ -12,17 +12,17 @@ on:
         - 05_ประวัติศาสตร์_ยาว_YT
         - 06_English_Dialogue_YT
       min_clips:
-        description: จำนวนคลิปขั้นต่ำ
+        description: '2. จำนวนคลิปขั้นต่ำก่อนเริ่มรวม (ค่าเริ่มต้น 5 คลิป) (แนะนำปล่อยเดิม)'
         required: false
         default: '5'
         type: string
       max_clips:
-        description: จำนวนคลิปสูงสุด
+        description: '3. จำนวนคลิปสูงสุดต่อ 1 คลิปรวม (ค่าเริ่มต้น 10 คลิป) (แนะนำปล่อยเดิม)'
         required: false
         default: '10'
         type: string
       compilation_title:
-        description: ชื่อคลิปรวม (เว้นว่าง = อัตโนมัติ)
+        description: '4. ชื่อคลิปรวม (เว้นว่าง = ตั้งชื่ออัตโนมัติ)'
         required: false
         default: ''
         type: string

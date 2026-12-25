@@ -1,10 +1,10 @@
-name: 🎛️ Automation Controller (Master / Channel Switch)
+name: '90 🎛️ สวิตช์เปิด-ปิดระบบออโต้ (Master / รายช่อง)'
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'ENABLE_ALL / DISABLE_ALL (เปิด-ปิด MASTER_ENABLED + ทุกช่อง) หรือ TOGGLE_SINGLE (เฉพาะช่องที่เลือก)'
+        description: '1. คำสั่งหลัก (ENABLE_ALL = เปิดทุกช่อง | DISABLE_ALL = ปิดทั้งโรงงาน | TOGGLE_SINGLE = ปรับทีละช่อง)'
         type: choice
         required: true
         default: TOGGLE_SINGLE
@@ -13,7 +13,7 @@ on:
           - DISABLE_ALL
           - TOGGLE_SINGLE
       channel:
-        description: 'ช่อง (ใช้เมื่อ TOGGLE_SINGLE)'
+        description: '2. เลือกช่องที่จะเปิด/ปิด (ใช้เฉพาะตอนเลือก TOGGLE_SINGLE)'
         type: choice
         required: false
         default: ENABLE_TRIPITAKA_UD
@@ -27,7 +27,7 @@ on:
           - ENABLE_SHADIAN_2D
           - ENABLE_AUTO_COMPILATION
       value:
-        description: 'ค่าที่ตั้ง (ใช้เมื่อ TOGGLE_SINGLE)'
+        description: '3. ตั้งค่าช่องที่เลือก (true = เปิดออโต้ | false = ปิดออโต้ — ใช้เฉพาะ TOGGLE_SINGLE)'
         type: choice
         required: false
         default: 'true'

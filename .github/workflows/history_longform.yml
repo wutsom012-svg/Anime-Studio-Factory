@@ -1,4 +1,4 @@
-name: 📜 History Long-Form (ประวัติศาสตร์ยาว YouTube)
+name: '03 📜 ประวัติศาสตร์ยาว YouTube (ออโต้ 18:00)'
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       topic_prompt:
-        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ดึงหัวข้อถัดไปจาก cursor อัตโนมัติ / ถ้าใส่จะไม่เลื่อน cursor)'
+        description: '1. หัวข้อประวัติศาสตร์ที่อยากทำ (เว้นว่าง = หยิบคิวถัดไปออโต้ / ถ้าพิมพ์เองจะไม่ขยับคิว)'
         required: false
         type: string
         default: ''
       clip_length:
-        description: ความยาวคลิป
+        description: '2. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: LONG_10M
@@ -20,7 +20,7 @@ on:
           - LONG_5M
           - LONG_15M
       voice_style:
-        description: เสียงผู้บรรยาย
+        description: '3. เสียงผู้บรรยาย (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: 'Charon'
@@ -28,7 +28,7 @@ on:
           - 'Charon'
           - 'Aoede'
       execution_stage:
-        description: ขั้นตอนการทำงาน
+        description: '4. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
         type: choice
         required: false
         default: FULL_VIDEO
@@ -37,12 +37,12 @@ on:
           - SCRIPT_ONLY_REVIEW
           - DRAFT
       seconds_per_image:
-        description: 'จำนวนวินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15)'
+        description: '5. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '15'
       max_images_cap:
-        description: 'เพดานจำนวนภาพต่อคลิป (ค่าเริ่มต้น 50)'
+        description: '6. จำนวนภาพสูงสุดต่อคลิป (ค่าเริ่มต้น 50 ภาพ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '50'

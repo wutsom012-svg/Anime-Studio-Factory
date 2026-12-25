@@ -1,4 +1,4 @@
-name: Sync Repo to Drive
+name: '93 ☁️ ซิงค์โค้ดเข้า Google Drive อัตโนมัติ'
 on:
   push:
     branches: [main]

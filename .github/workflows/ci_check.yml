@@ -1,4 +1,4 @@
-name: CI Check
+name: '99 ✅ ตรวจโค้ดอัตโนมัติ (CI Check)'
 
 on:
   push:

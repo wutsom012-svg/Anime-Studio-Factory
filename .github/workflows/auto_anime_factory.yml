@@ -1,11 +1,11 @@
-name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร์ MP4 จบในไฟล์เดียว)'
+name: '09 🎬 อนิเมะเรื่องยาว & ตำนานลึกลับ'
 'on':
   schedule:
   - cron: 0 1,7,13,19 * * *
   workflow_dispatch:
     inputs:
       action_mode:
-        description: 0. โหมดการทำงาน (จบในไฟล์เดียว ไม่ต้องสลับเวิร์กโฟลว์)
+        description: '1. โหมดทำงาน (AUTO_FULL = คิดบท + เรนเดอร์ MP4 จบในตัว) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: AUTO_FULL (คิดบทตอนถัดไป + เรนเดอร์ MP4 จบในตัว)
@@ -14,32 +14,32 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         - RENDER_EXISTING_ONLY (เรนเดอร์ตอนที่มีบทในชีตแล้ว)
         - SCRIPT_ONLY (คิดบทลงชีตอย่างเดียว ยังไม่เรนเดอร์)
       use_paid_nano_banana:
-        description: 🍌 ติ๊กเพื่อเปิดโหมดจ่ายเงิน Nano Banana ล็อกหน้าตัวละคร (~4-15฿/ตอน | ไม่ติ๊ก = ฟรี 0฿)
+        description: '11. ล็อกหน้า Nano Banana (เสียเงิน ~4-15฿/ตอน - แนะนำปิดไว้ก่อน)'
         required: false
         default: false
         type: boolean
       enable_transition_sfx:
-        description: 🔊 ติ๊กเพื่อใส่เสียงเปลี่ยนฉาก (Transition SFX | ไม่ติ๊ก = เสียงพากย์ + BGM ลื่นๆ)
+        description: '10. ใส่เสียงเปลี่ยนฉาก SFX (แนะนำปล่อยเดิม = ไม่ต้องติ๊ก)'
         required: false
         default: false
         type: boolean
       use_single_shot_tts:
-        description: 🎙️ เจนเสียงพากย์ครั้งเดียวทั้งตอน (เสียงคนเดียวตลอดคลิป + Auto-Align ตัดซีน)
+        description: '7. เสียงพากย์เดียวทั้งตอน (แนะนำปล่อยเดิม = ติ๊กไว้)'
         required: false
         default: true
         type: boolean
       enable_v92_motion_fx:
-        description: ⚡ เปิด V9.2 Beat Sync + กล้องดิสนีย์ + ซับคาราโอเกะเด้งตามคำ
+        description: '8. เอฟเฟกต์จังหวะ + ซับคาราโอเกะ (แนะนำปล่อยเดิม = ติ๊กไว้)'
         required: false
         default: true
         type: boolean
       comic_action_fx:
-        description: 💥 โหมดคอมิกแบบคลิปตัวอย่าง (ตึกสั่น + กรอบสายฟ้า + สติกเกอร์ GitHub + Danmaku)
+        description: '9. เอฟเฟกต์คอมิกตึกสั่น/สายฟ้า (แนะนำปล่อยเดิม = ไม่ต้องติ๊ก)'
         required: false
         default: false
         type: boolean
       aspect_ratio:
-        description: สัดส่วนภาพ
+        description: '4. สัดส่วนภาพ (9:16 แนวตั้ง / 16:9 แนวนอน) (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: '9:16'
@@ -47,7 +47,7 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         - '9:16'
         - '16:9'
       voice_gender:
-        description: เสียงพากย์หลัก
+        description: '5. เพศเสียงพากย์หลัก (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: MALE
@@ -55,17 +55,17 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         - FEMALE
         - MALE
       ep_number:
-        description: ระบุรหัสตอน (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)
+        description: '3. รหัสตอน เช่น EP01 (เว้นว่าง = รันตอนถัดไปออโต้)'
         required: false
         type: string
         default: ''
       show_subtitles:
-        description: แสดงซับไตเติ้ลบนวิดีโอ (TikTok Safe-Zone)
+        description: '6. แสดงซับไตเติ้ลบนวิดีโอ (แนะนำปล่อยเดิม = ติ๊กไว้)'
         type: boolean
         required: false
         default: true
       story_preset:
-        description: 🎭 พรีเซ็ตเนื้อเรื่อง (ไม่เลือก = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/นิทานพื้นบ้าน/ปริศนาโลกต้นฉบับ ปลอดลิขสิทธิ์ AdSense-safe)
+        description: '2. สไตล์เนื้อเรื่อง (DEFAULT = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/ปริศนาต้นฉบับ)'
         required: false
         type: choice
         default: DEFAULT
@@ -73,7 +73,7 @@ name: '🎬 Auto Anime Factory (Unified: คิดบท + เรนเดอร
         - DEFAULT
         - ANIME_MYSTERY_LEGEND
       style_blueprint:
-        description: JSON ปรับตำแหน่ง/ขนาดซับเอง (เว้นว่าง = ใช้ค่า TikTok Safe-Zone อัตโนมัติ)
+        description: '12. JSON ปรับตำแหน่งซับเอง (เว้นว่าง = ออโต้)'
         type: string
         required: false
         default: ''

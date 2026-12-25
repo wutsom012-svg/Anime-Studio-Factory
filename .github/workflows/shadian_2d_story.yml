@@ -1,4 +1,4 @@
-name: ✂️ Shadian 2D Story (Cutout)
+name: '07 🎭 นิทาน 2D Shadian ตัดแปะ (ออโต้ 06:00)'
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       topic_prompt:
-        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ให้ AI คิดตามแนวช่อง)'
+        description: '1. หัวข้อหรือพล็อตนิทาน Shadian (เว้นว่าง = AI คิดเรื่องเองออโต้)'
         required: false
         type: string
         default: ''
       execution_stage:
-        description: ขั้นตอนการทำงาน
+        description: '2. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
         type: choice
         required: false
         default: FULL_VIDEO
@@ -19,7 +19,7 @@ on:
           - FULL_VIDEO
           - SCRIPT_ONLY_REVIEW
       casting_mode:
-        description: โหมดคัดตัวละคร
+        description: '3. โหมดตัวละคร (USE_EXISTING_ONLY = ใช้ตัวที่มีในคลัง | SCRIPT_FIRST_CASTING = คิดบทก่อน) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: USE_EXISTING_ONLY

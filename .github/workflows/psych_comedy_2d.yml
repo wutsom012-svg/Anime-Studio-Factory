@@ -1,4 +1,4 @@
-name: 🧠 จิตวิทยาเรื่องรอบตัว 2D (PSYCH_COMEDY)
+name: '05 🧠 จิตวิทยาเรื่องรอบตัว 2D (ออโต้ 11:00)'
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       topic_prompt:
-        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ให้ AI คิดตามแนวช่อง)'
+        description: '1. หัวข้อจิตวิทยาที่อยากให้พี่ต้นคุย (เว้นว่าง = AI คิดหัวข้อเองออโต้)'
         required: false
         type: string
         default: ''
       execution_stage:
-        description: ขั้นตอนการทำงาน
+        description: '2. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
         type: choice
         required: false
         default: FULL_VIDEO

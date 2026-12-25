@@ -1,11 +1,11 @@
-name: 🎮 Arcade & ASMR Factory (Math + Physics + Cooking)
+name: '08 🎮 เกมฟิสิกส์ & ASMR (ออโต้ 23:30)'
 on:
   schedule:
   - cron: '30 16 * * *'
   workflow_dispatch:
     inputs:
       niche_mode:
-        description: เลือกสายคอนเทนต์ที่จะผลิต (Math / Physics / Cooking)
+        description: '1. แนวเกมที่จะทำ (PHYSICS_GAME = เกมฟิสิกส์ / Math / Cooking) (แนะนำปล่อยเดิม)'
         type: choice
         required: true
         default: PHYSICS_GAME
@@ -14,7 +14,7 @@ on:
         - PHYSICS_GAME
         - COOKING_ASMR
       key_priority:
-        description: ลำดับคีย์ AI (FREE_FIRST = ใช้คีย์ฟรีก่อนแล้วค่อยสำรอง Paid)
+        description: '2. ลำดับคีย์ AI (FREE_ONLY = ฟรีล้วน | FREE_FIRST = ฟรีก่อนค่อยสำรอง) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: FREE_ONLY
@@ -23,7 +23,7 @@ on:
         - FREE_ONLY
         - FREE_FIRST
       matchup:
-        description: เลือกคู่ดวลคณิตศาสตร์ (RANDOM = สุ่มคู่)
+        description: '3. คู่ดวลคณิตศาสตร์ (ใช้เฉพาะโหมด Math | RANDOM = สุ่ม) (แนะนำปล่อยเดิม)'
         type: choice
         default: RANDOM
         options:
@@ -34,7 +34,7 @@ on:
         - 3N_VS_N3
         required: false
       telegram_target:
-        description: กลุ่ม Telegram ปลายทาง
+        description: '4. กลุ่ม Telegram ปลายทาง (แนะนำปล่อยเดิม)'
         type: choice
         default: PHYSICS (ส่งเข้ากลุ่ม เกมฟิสิกส์)
         options:
@@ -43,11 +43,11 @@ on:
         - ANIME (ส่งเข้ากลุ่ม Animerender)
         required: false
       physics_prompt:
-        description: Prompt ไอเดียเกมฟิสิกส์ที่อยากให้ Hydrogen สร้าง (เว้นว่าง = ให้ Hydrogen สุ่มคิดเกมเอง)
+        description: '5. ไอเดียเกมฟิสิกส์ที่อยากให้สร้าง (เว้นว่าง = AI คิดเกมเองออโต้)'
         required: false
         default: ''
       game_style:
-        description: แนวเกมฟิสิกส์ (ใช้เมื่อเว้นว่างช่อง Prompt)
+        description: '6. สไตล์เกมฟิสิกส์ (ใช้ตอนเว้นว่างข้อ 5) (แนะนำปล่อยเดิม)'
         type: choice
         default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
         options:
@@ -59,7 +59,7 @@ on:
         - SCALE_SIMULATION (แนวจำลองสเกล/พับกระดาษ/คณิตศาสตร์อวกาศ)
         required: false
       duration_sec:
-        description: ความยาวคลิป (วินาที)
+        description: '7. ความยาวคลิป (แนะนำปล่อยเดิม)'
         type: choice
         default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
         options:
@@ -70,7 +70,7 @@ on:
         - '60'
         required: false
       aspect_ratio:
-        description: สัดส่วนภาพ (9:16 สำหรับ TikTok/Reels/Shorts)
+        description: '8. สัดส่วนภาพ (9:16 แนวตั้ง) (แนะนำปล่อยเดิม)'
         type: choice
         default: USE_SAVED_DEFAULT (ใช้ค่า Default ที่บันทึกไว้)
         options:

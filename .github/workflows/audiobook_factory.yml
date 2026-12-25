@@ -1,4 +1,4 @@
-name: 🎧 Audiobook Studio (หนังสือเสียงจากไฟล์ตรงฉบับ + สลับเสียงแม่-ลูก)
+name: '01 🎧 ลูกถามแม่ตอบ & หนังสือเสียง (ElevenLabs)'
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: '0. โหมดการผลิต (DRAFT = เจนภาพ+ตรวจ IQC Grid+คลิปตัวอย่างฟรี, FINAL = ดึงภาพ DRAFT+พากย์เสียงจริง)'
+        description: '1. โหมดผลิต (DRAFT = เจนภาพเช็กฟรีก่อน | FINAL = ดึงภาพ DRAFT มาพากย์เสียงจริง)'
         type: choice
         required: false
         default: 'DRAFT'
@@ -18,12 +18,12 @@ on:
           - 'DRAFT'
           - 'FINAL'
       draft_run_id:
-        description: '0.1 Draft Run ID ต้นทาง (บังคับใส่เมื่อเลือกโหมด FINAL เพื่อดึงภาพที่ผ่าน IQC แล้ว)'
+        description: '2. รหัส Draft Run ID (ใส่เฉพาะตอนเลือก FINAL — ถ้าเลือก DRAFT ให้เว้นว่าง)'
         type: string
         required: false
         default: ''
       audio_source:
-        description: '0.2 แหล่งเสียงพากย์ (free = Gemini/Edge ฟรี, elevenlabs = ElevenLabs คู่แม่-ลูก, external_url = ลิงก์ WAV ภายนอก)'
+        description: '3. แหล่งเสียงพากย์ (free = ฟรี | elevenlabs = เสียงแม่-ลูก ElevenLabs | external_url = ลิงก์ WAV)'
         type: choice
         required: false
         default: 'free'
@@ -32,12 +32,12 @@ on:
           - 'elevenlabs'
           - 'external_url'
       book_file:
-        description: '1. ชื่อไฟล์ใน episodes/tripitaka_books/ (เว้นว่าง = อ่านไฟล์ล่าสุดอัตโนมัติ)'
+        description: '4. ชื่อไฟล์หนังสือใน episodes/tripitaka_books/ (เว้นว่าง = หยิบไฟล์ล่าสุดออโต้)'
         type: string
         required: false
         default: ''
       aspect_ratio:
-        description: '2. สัดส่วนภาพวิดีโอ (16:9 แนวนอน YouTube / 9:16 แนวตั้ง)'
+        description: '5. สัดส่วนภาพ (16:9 แนวนอน YouTube | 9:16 แนวตั้ง) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: '16:9'
@@ -45,7 +45,7 @@ on:
           - '16:9'
           - '9:16'
       clip_length:
-        description: '3. ความยาวตอน (WHOLE_CHAPTER = อ่านจบทั้งบทในคลิปเดียว)'
+        description: '6. ความยาวตอน (WHOLE_CHAPTER = อ่านจบทั้งบทในคลิปเดียว) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: 'WHOLE_CHAPTER'
@@ -54,7 +54,7 @@ on:
           - 'LONG_10M'
           - 'LONG_5M'
       voice_mode:
-        description: '4. รูปแบบเสียงพากย์ (ไม่ใช้ Puck/Aoede)'
+        description: '7. รูปแบบเสียงพากย์ (DUAL_MOM_SON = สลับเสียงแม่-ลูก) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: 'DUAL_MOM_SON (แม่ Vindemiatrix + ลูกชาย Orus)'
@@ -63,7 +63,7 @@ on:
           - 'SINGLE_MOM (แม่ Vindemiatrix คนเดียว)'
           - 'SINGLE_MALE (ชายสุขุม Charon คนเดียว)'
       tg_target:
-        description: '5. กลุ่ม Telegram ปลายทาง'
+        description: '8. กลุ่ม Telegram ที่จะส่งคลิป (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: 'YOUTUBE'
@@ -71,17 +71,17 @@ on:
           - 'YOUTUBE'
           - 'TRIPITAKA'
       seconds_per_image:
-        description: '6. จำนวนวินาทีต่อ 1 ภาพ CF FLUX (ค่าเริ่มต้น 10, ขั้นต่ำ 5)'
+        description: '9. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 10 วิ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '10'
       max_images_cap:
-        description: '7. เพดานจำนวนภาพ CF FLUX สูงสุดต่อคลิป (ค่าเริ่มต้น 100)'
+        description: '10. จำนวนภาพสูงสุดต่อคลิป (ค่าเริ่มต้น 100 ภาพ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '100'
       external_audio_url:
-        description: '8. ลิงก์ไฟล์เสียงพากย์ภายนอก master_audio.wav (เช่น จาก Colab VoxCPM2; เว้นว่าง = ใช้ตาม audio_source)'
+        description: '11. ลิงก์ไฟล์เสียง WAV ภายนอก (เว้นว่าง = ใช้ตามข้อ 3)'
         type: string
         required: false
         default: ''

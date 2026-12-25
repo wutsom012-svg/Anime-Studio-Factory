@@ -1,4 +1,4 @@
-name: 🪷 ธรรมะ 2D คุยกัน (เณรน้อย & พี่ธรรม)
+name: '06 🪷 ธรรมะ 2D เณรน้อย & พี่ธรรม (ออโต้ 14:00)'
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       topic_prompt:
-        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ให้ AI คิดตามแนวช่อง)'
+        description: '1. หัวข้อธรรมะที่อยากให้เณรน้อยกับพี่ธรรมคุย (เว้นว่าง = AI คิดหัวข้อเองออโต้)'
         required: false
         type: string
         default: ''
       execution_stage:
-        description: ขั้นตอนการทำงาน
+        description: '2. ขั้นตอนทำงาน (FULL_VIDEO = ทำคลิปเต็ม | SCRIPT_ONLY_REVIEW = เขียนบทอย่างเดียว)'
         type: choice
         required: false
         default: FULL_VIDEO

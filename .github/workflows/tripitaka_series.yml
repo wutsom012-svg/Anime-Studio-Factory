@@ -1,4 +1,4 @@
-name: 📖 Tripitaka SuttaCentral Studio (สารคดีพระไตรปิฎกต่อเนื่อง + Drive แยกโฟลเดอร์)
+name: '02 📖 พระไตรปิฎก SuttaCentral (ออโต้ 08:00)'
 
 on:
   schedule:
@@ -6,17 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       target_ref:
-        description: '1. รหัสพระสูตร เช่น ud1.1, mn1, dn16 หรือ ud1.1:2 (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)'
+        description: '1. รหัสพระสูตร เช่น ud1.1, mn1, dn16 (เว้นว่าง = รันตอนถัดไปออโต้)'
         required: false
         type: string
         default: ''
       custom_prompt:
-        description: '2. คำสั่งเสริมพิเศษ (เช่น เน้นอุปมา/เชื่อมชีวิตยุคใหม่)'
+        description: '2. คำสั่งเสริมพิเศษ เช่น เน้นอุปมา/เชื่อมชีวิตยุคใหม่ (เว้นว่าง = ออโต้)'
         required: false
         type: string
         default: ''
       nikaya_group:
-        description: '3. หมวดพระไตรปิฎก (กรณีรันต่อเนื่อง)'
+        description: '3. หมวดพระไตรปิฎกที่จะรันต่อเนื่อง (แนะนำปล่อยเดิม = อุทาน ud)'
         required: true
         type: choice
         default: '🪷 อุทาน เล่ม 25 (ud)'
@@ -26,7 +26,7 @@ on:
           - '📜 ทีฆนิกาย เล่ม 9-11 (dn)'
           - '✨ อิติวุตตกะ เล่ม 25 (iti)'
       chunk_mode:
-        description: '4. รูปแบบการแบ่งตอนต่อคลิป'
+        description: '4. การแบ่งตอนต่อคลิป (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: '🎬 แบ่งตอนละ ~2,400 ตัวอักษร (ละเอียดต่อเนื่อง)'
@@ -35,7 +35,7 @@ on:
           - '📖 แบ่งตอนละ ~3,600 ตัวอักษร (กระชับขึ้น)'
           - '⚡ สรุปจบทั้งพระสูตรใน 1 คลิป'
       script_mode:
-        description: '4.1 รูปแบบการเรียบเรียงบท (เจาะเกลาเล่าเรื่องอิงพระสูตรเป๊ะ หรืออ่านตรงฉบับ 100%)'
+        description: '5. สไตล์การเล่าเรื่อง (เจาะเกลาเล่าเรื่องอิงพระสูตร หรืออ่านตรงฉบับ) (แนะนำปล่อยเดิม)'
         required: false
         type: choice
         default: '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
@@ -43,7 +43,7 @@ on:
           - '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
           - '📜 อ่านตรงฉบับ 100% (VERBATIM)'
       voice_style:
-        description: '5. เสียงผู้บรรยาย'
+        description: '6. เสียงผู้บรรยาย (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: '🎙️ Charon (ชายสุขุมสารคดี)'
@@ -51,7 +51,7 @@ on:
           - '🎙️ Charon (ชายสุขุมสารคดี)'
           - '🌸 Aoede (หญิงนุ่มละมุน)'
       execution_stage:
-        description: '6. ขั้นตอนการทำงาน'
+        description: '7. ขั้นตอนทำงาน (ผลิตคลิปเต็ม หรือเขียนบทอย่างเดียว) (แนะนำปล่อยเดิม)'
         required: true
         type: choice
         default: '🎬 ผลิตคลิปเต็ม (เรนเดอร์ + ส่ง Drive & Telegram)'
@@ -60,7 +60,7 @@ on:
           - '📝 เขียนบทอย่างเดียว (ส่งชีตรอตรวจ)'
 
       clip_length:
-        description: ความยาวและรูปแบบบท (VERBATIM = อ่านตรงฉบับ SuttaCentral ไม่ใช้ AI แต่งบท)
+        description: '8. ความยาวคลิป (LONG_10M = คลิปยาว YouTube) (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: LONG_10M
@@ -71,7 +71,7 @@ on:
           - WHOLE_SUTTA
           - SHORT
       tg_target:
-        description: กลุ่ม Telegram ปลายทาง (YOUTUBE=TG_YOUTUBE / TRIPITAKA=TG_TRIPITAKA)
+        description: '9. กลุ่ม Telegram ปลายทาง (แนะนำปล่อยเดิม)'
         type: choice
         required: false
         default: YOUTUBE
@@ -79,12 +79,12 @@ on:
           - YOUTUBE
           - TRIPITAKA
       seconds_per_image:
-        description: 'จำนวนวินาทีต่อ 1 ภาพ CF FLUX (ค่าเริ่มต้น 15, ขั้นต่ำ 10)'
+        description: '10. วินาทีต่อ 1 ภาพ (ค่าเริ่มต้น 15 วิ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '15'
       max_images_cap:
-        description: 'เพดานจำนวนภาพ CF FLUX สูงสุดต่อคลิป (ค่าเริ่มต้น 50)'
+        description: '11. จำนวนภาพสูงสุดต่อคลิป (ค่าเริ่มต้น 50 ภาพ) (แนะนำปล่อยเดิม)'
         type: string
         required: false
         default: '50'
