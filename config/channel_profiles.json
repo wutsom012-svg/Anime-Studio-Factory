@@ -1,0 +1,41 @@
+{
+  "PSYCH_COMEDY": {
+    "label": "จิตวิทยาเรื่องรอบตัว 2D",
+    "engine": "scripts/ton_freestyle_talk_engine.py",
+    "story_mode": "TON_FREESTYLE_TALK",
+    "aspect_ratio": "9:16",
+    "duration_sec": [65, 90],
+    "non_religious": true,
+    "cast": ["ton", "friend"],
+    "topics": ["จิตวิทยาเรื่องรอบตัว", "อารมณ์ขันที่คนฟังเข้าถึงได้", "ข้อเท็จจริงชีวิตประจำวัน"],
+    "topic_guidance": "คลิปแนวจิตวิทยาเรื่องรอบตัว ตลกแบบคนจริงคุยกัน เล่าข้อเท็จจริง/พฤติกรรมในชีวิตประจำวันที่คนส่วนใหญ่เคยเจอ ห้ามเกี่ยวกับศาสนา ธรรมะ พระ หรือหลักคำสอนใดๆ เว้นแต่ผู้ใช้สั่งเอง ความยาวพูดรวมประมาณ 65-90 วินาที แนวตั้ง 9:16",
+    "drive_subfolder": "03_จิตวิทยา_เรื่องรอบตัว_2D"
+  },
+  "DHARMA_CAST_B": {
+    "label": "ธรรมะ 2D คุยกัน (เณรน้อย & พี่ธรรม)",
+    "engine": "scripts/dharma_hyperframes_engine.py",
+    "story_mode": "NEN_DHARMA_WALK",
+    "aspect_ratio": "9:16",
+    "duration_sec": [65, 90],
+    "non_religious": false,
+    "cast": ["nen", "dharma"],
+    "forbidden_cast": ["ton", "friend"],
+    "topics": ["ธรรมะใกล้ตัว", "เณรน้อยถามซื่อ พี่ธรรมตอบ"],
+    "topic_guidance": "คลิปธรรมะเดินคุย 2 คน ใช้เฉพาะตัวละครเณรน้อย (nen) และพี่ธรรม (dharma) ห้ามใช้ตัวละครต้น (ton) หรือเพื่อน (friend) เณรน้อยถามซื่อๆ พี่ธรรมตอบด้วยภาษาพูดคนจริง ความยาวพูดรวมประมาณ 65-90 วินาที แนวตั้ง 9:16",
+    "drive_subfolder": "04_ธรรมะ_2D_คุยกัน"
+  },
+  "SHADIAN_2D": {
+    "label": "Shadian 2D Cutout Story",
+    "engine": "scripts/asset_scene_director.py",
+    "story_mode": "SHADIAN_ASSET_DIRECTOR",
+    "aspect_ratio": "9:16",
+    "duration_sec": [45, 75],
+    "non_religious": true,
+    "use_github_characters": true,
+    "casting_mode": "USE_EXISTING_ONLY",
+    "cast_source": "assets/characters/",
+    "topics": ["เล่าเรื่องสั้นแบบตัดแปะ 2D จังหวะเร็ว"],
+    "topic_guidance": "เล่าเรื่องสั้น 2D cutout จังหวะเร็ว ใช้เฉพาะสติกเกอร์ PNG โปร่งใสที่มีอยู่แล้วใน assets/characters/ บนฉากหลังเรียบง่ายมินิมอล ห้ามสร้างตัวละครใหม่",
+    "drive_subfolder": "07_Shadian_2D_Story"
+  }
+}

@@ -1,0 +1,105 @@
+name: 🪷 ธรรมะ 2D คุยกัน (เณรน้อย & พี่ธรรม)
+
+on:
+  schedule:
+    - cron: '0 7 * * *' # 14:00 UTC+7
+  workflow_dispatch:
+    inputs:
+      topic_prompt:
+        description: 'หัวข้อกำหนดเอง (เว้นว่าง = ให้ AI คิดตามแนวช่อง)'
+        required: false
+        type: string
+        default: ''
+      execution_stage:
+        description: ขั้นตอนการทำงาน
+        type: choice
+        required: false
+        default: FULL_VIDEO
+        options:
+          - FULL_VIDEO
+          - SCRIPT_ONLY_REVIEW
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_DHARMA_FRIENDS_2D == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STORY_MODE: NEN_DHARMA_WALK
+      CHANNEL_PROFILE: DHARMA_CAST_B
+      DRIVE_SUBFOLDER: 04_ธรรมะ_2D_คุยกัน
+      EXECUTION_STAGE: ${{ inputs.execution_stage || 'FULL_VIDEO' }}
+      CUSTOM_PROMPT: ${{ inputs.topic_prompt || '' }}
+      ASPECT_RATIO: '9:16'
+      FPS: "24"
+      GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_IMAGE_PAID_KEY: ${{ secrets.GEMINI_IMAGE_PAID_KEY }}
+      DHARMA_LLM_KEY: ${{ secrets.DHARMA_LLM_KEY }}
+      DHARMA_LLM_API_KEY: ${{ secrets.DHARMA_LLM_API_KEY }}
+      CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Fonts & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-tlwg-garuda fonts-tlwg-loma
+          pip install -q pyyaml requests pillow numpy edge-tts google-genai pythainlp
+          mkdir -p _fonts
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Bold.ttf" -o _fonts/Kanit-Bold.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Medium.ttf" -o _fonts/Kanit-Medium.ttf || true
+          curl -fsSL "https://github.com/google/fonts/raw/main/ofl/kanit/Kanit-Regular.ttf" -o _fonts/Kanit-Regular.ttf || true
+
+      - name: Install Playwright Chromium
+        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Build Script, Audio & HyperFrames Bundle
+        run: python scripts/dharma_friends_2d.yml1
+
+      - name: QC 2D Bundle (block broken assets)
+        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW' && hashFiles('_hf_project/meta.json') != ''
+        run: python scripts/qc_2d_bundle.py
+
+      - name: Render MP4 via HyperFrames Runner
+        if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW' && hashFiles('_hf_project/meta.json') != ''
+        run: node scripts/hf_render_runner.mjs
+
+      - name: Deliver MP4 to Google Drive & Telegram
+        if: success() && env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW' && hashFiles('_hf_project/meta.json') != ''
+        run: python scripts/deliver_dharma_clip.py
+
+      - name: Upload MP4 & Preview Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dharma_friends_2d.yml2-${{ github.run_number }}
+          path: |
+            dharma_*.mp4
+            _hf_project/index.html
+            _hf_project/meta.json
+          if-no-files-found: ignore
+          retention-days: 7

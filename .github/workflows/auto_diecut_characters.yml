@@ -7,6 +7,27 @@ on:
       - 'assets/characters_raw/**'
       - '!assets/characters_raw/.gitkeep'
   workflow_dispatch:
+    inputs:
+      char_id:
+        description: 'slug ตัวละคร (a-z0-9_ เช่น ton_psych) — ใช้เมื่อเปิด generate_6_moods'
+        required: false
+        type: string
+        default: ''
+      char_prompt:
+        description: 'คำบรรยายหน้าตา/ชุดตัวละคร (อังกฤษ) — ใช้เมื่อเปิด generate_6_moods'
+        required: false
+        type: string
+        default: ''
+      base_seed:
+        description: 'seed (ตัวเลข เว้นว่าง = สุ่มคงที่จาก char_id)'
+        required: false
+        type: string
+        default: ''
+      generate_6_moods:
+        description: 'เจนอารมณ์ 6 แบบ (happy/shock/angry/sad/think/point) ก่อน die-cut'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +48,18 @@ jobs:
         run: |
           pip install -q pillow numpy requests rembg onnxruntime scipy
 
+      - name: Generate 6 Expression PNGs (manual dispatch only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.generate_6_moods == true && inputs.char_id != '' && inputs.char_prompt != '' }}
+        env:
+          CHAR_ID: ${{ inputs.char_id }}
+          CHAR_PROMPT: ${{ inputs.char_prompt }}
+          BASE_SEED: ${{ inputs.base_seed }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/generate_character_expressions.py
+
       - name: Run Auto Die-Cut & Sticker Border
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -41,4 +74,10 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add assets/characters/ assets/characters_raw/ assets/asset_bank/ assets/asset_catalog.json
-          git diff --cached --quiet || (git commit -m "chore: auto die-cut character stickers [skip ci]" && git push origin HEAD:main)
+          if git diff --cached --quiet; then
+            echo "ℹ️ nothing to commit"
+            exit 0
+          fi
+          git commit -m "chore: auto die-cut character stickers [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

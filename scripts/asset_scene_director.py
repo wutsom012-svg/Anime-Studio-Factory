@@ -566,6 +566,17 @@ def main() -> None:
     casting_mode = os.environ.get("CASTING_MODE", "SCRIPT_FIRST_CASTING").strip().upper()
     exec_stage = os.environ.get("EXECUTION_STAGE", "FULL_VIDEO").strip().upper()
     custom_prompt = os.environ.get("CUSTOM_PROMPT", "").strip()
+    try:
+        from channel_profile_loader import active_profile, apply_profile_to_topic
+        _prof = active_profile()
+    except Exception:
+        _prof = {}
+    if _prof:  # CHANNEL_PROFILE set: topic guidance + default casting (unset -> unchanged)
+        custom_prompt = apply_profile_to_topic(_prof, custom_prompt)
+        if not os.environ.get("CASTING_MODE", "").strip() and _prof.get("casting_mode"):
+            casting_mode = str(_prof["casting_mode"]).strip().upper()
+        if _prof.get("use_github_characters"):
+            os.environ.setdefault("USE_GITHUB_CHARACTERS", "true")
     force_new_script = os.environ.get("FORCE_NEW_SCRIPT", "false").strip().lower() in ("true", "1", "yes")
 
     print(f"🚀 [V9.3-D Shadian Asset Director] เริ่มทำงาน | casting_mode={casting_mode} | stage={exec_stage}", flush=True)

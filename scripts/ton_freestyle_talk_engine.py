@@ -944,6 +944,11 @@ def main() -> None:
     custom_prompt = (os.environ.get("CUSTOM_PROMPT") or os.environ.get("INPUT_CUSTOM_PROMPT") or "").strip()
     ep_query = (os.environ.get("EP_QUERY") or os.environ.get("INPUT_EP_QUERY") or "").strip()
     topic = custom_prompt or ep_query
+    from channel_profile_loader import active_profile, apply_profile_to_topic
+    _prof = active_profile()
+    if _prof:  # CHANNEL_PROFILE set: apply topic guidance (empty env -> behavior unchanged)
+        topic = apply_profile_to_topic(_prof, topic)
+        print(f"📺 [CHANNEL_PROFILE] {os.environ.get('CHANNEL_PROFILE')} | {_prof.get('label', '')}", flush=True)
     bg_mode = _detect_bg_mode(topic)
     script = generate_freestyle_script(topic)
     build_freestyle_bundle(script, HF_PROJECT_DIR, bg_mode=bg_mode)

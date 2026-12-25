@@ -1026,6 +1026,16 @@ __FONT_FACES__
 
 
 def main():
+    try:
+        from channel_profile_loader import active_profile, apply_profile_to_topic
+        _prof = active_profile()
+    except Exception:
+        _prof = {}
+    if _prof:  # CHANNEL_PROFILE set: inject cast/topic guidance (unset -> unchanged)
+        _cp0 = str(os.environ.get("CUSTOM_PROMPT", "") or "").strip()
+        if not str(os.environ.get("EP_QUERY", "") or "").strip():
+            os.environ["CUSTOM_PROMPT"] = apply_profile_to_topic(_prof, _cp0)
+        print(f"📺 [CHANNEL_PROFILE] {os.environ.get('CHANNEL_PROFILE')} | {_prof.get('label', '')}", flush=True)
     project_dir = Path("_hf_project")
     assets_dir = project_dir / "assets"
     fonts_out = assets_dir / "fonts"

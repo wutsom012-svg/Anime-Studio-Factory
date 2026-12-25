@@ -359,6 +359,7 @@ def generate_flux_image_failfast(
     shot_idx: int = 1,
     cf_timeout: int = 35,
     fallback_safe_prompt: str = "",
+    seed: Optional[int] = None,
 ) -> bool:
     global _CF_CURSOR
     cf_pool = load_cf_accounts()
@@ -402,11 +403,12 @@ def generate_flux_image_failfast(
 
     if hf_tok:
         hf_params_list: List[Dict[str, int]] = []
+        _seed_kw: Dict[str, int] = {"seed": int(seed)} if seed is not None else {}
         if target_size and target_size[0] != target_size[1]:
             tw, th = int(target_size[0]), int(target_size[1])
             hf_w, hf_h = (1024, 576) if tw > th else (576, 1024)
-            hf_params_list.append({"num_inference_steps": 4, "width": hf_w, "height": hf_h})
-        hf_params_list.append({"num_inference_steps": 4})
+            hf_params_list.append({"num_inference_steps": 4, "width": hf_w, "height": hf_h, **_seed_kw})
+        hf_params_list.append({"num_inference_steps": 4, **_seed_kw})
 
         for hf_params in hf_params_list:
             try:

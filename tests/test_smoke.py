@@ -1385,5 +1385,83 @@ class TestRound1MultiChannelFactory(unittest.TestCase):
         self.assertEqual(len(ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]), 8)
 
 
+class TestRound2Channels(unittest.TestCase):
+    def test_profile_loader(self):
+        import channel_profile_loader as cpl
+        for n in ("PSYCH_COMEDY", "DHARMA_CAST_B", "SHADIAN_2D"):
+            prof = cpl.load_channel_profile(n)
+            self.assertTrue(prof.get("drive_subfolder"), n)
+        self.assertEqual(cpl.load_channel_profile("psych_comedy")["drive_subfolder"], "03_จิตวิทยา_เรื่องรอบตัว_2D")
+        self.assertEqual(cpl.load_channel_profile(""), {})
+        self.assertEqual(cpl.load_channel_profile("NOPE"), {})
+        self.assertEqual(cpl.apply_profile_to_topic({}, "x"), "x")
+        self.assertIn("แนวช่อง", cpl.apply_profile_to_topic(cpl.load_channel_profile("PSYCH_COMEDY"), ""))
+
+    def test_expression_generator(self):
+        import generate_character_expressions as gce
+        calls = []
+
+        def fake(prompt, out_path, target_size=None, shot_idx=1, seed=None, **kw):
+            calls.append((prompt, seed))
+            Image.new("RGB", (8, 8), "white").save(out_path)
+            return True
+
+        with tempfile.TemporaryDirectory() as td:
+            files = gce.generate_all("ton_psych", "red hoodie, black hair", None, "", Path(td), fake)
+            self.assertEqual(sorted(p.name for p in files), sorted(f"ton_psych_{m}.png" for m in ("happy", "shock", "angry", "sad", "think", "point")))
+        self.assertEqual(len(calls), 6)
+        self.assertEqual({sd for _, sd in calls}, {gce.default_seed("ton_psych")})
+        self.assertTrue(all("red hoodie, black hair" in pr and pr.endswith("generous margins") for pr, _ in calls))
+        with self.assertRaises(ValueError):
+            gce.generate_all("bad id!", "x", None, "", Path(tempfile.gettempdir()), fake)
+
+    def _bundle(self, td, secs=6.0, amp=0.4):
+        proj = Path(td) / "_hf_project"
+        proj.mkdir()
+        wav = proj / "master_audio.wav"
+        _write_sine_wav(wav, secs, amp=amp)
+        (proj / "meta.json").write_text('{"audio_wav": "%s", "title": "t"}' % str(wav).replace("\\", "/"), encoding="utf-8")
+        (proj / "index.html").write_text("<html>characters/ton.png</html>", encoding="utf-8")
+        return proj
+
+    def _char(self, d, name="ton", alpha=True):
+        d.mkdir(exist_ok=True)
+        im = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        for x in range(16, 48):
+            for y in range(16, 48):
+                im.putpixel((x, y), (200, 50, 50, 255))
+        (im if alpha else im.convert("RGB")).save(d / f"{name}.png")
+
+    def test_qc_2d_bundle(self):
+        import qc_2d_bundle as q
+        with tempfile.TemporaryDirectory() as td:
+            proj = self._bundle(td)
+            cdir = Path(td) / "chars"
+            self._char(cdir)
+            with mock.patch.dict(os.environ, {"USE_GITHUB_CHARACTERS": "true"}):
+                self.assertEqual(q.run_qc(proj, cdir), [])
+                self._char(cdir, alpha=False)
+                self.assertTrue(any("alpha" in e for e in q.run_qc(proj, cdir)))
+            wav = proj / "master_audio.wav"
+            _write_sine_wav(wav, 6.0, amp=0.0)
+            self.assertTrue(any("silent" in e for e in q.run_qc(proj)))
+            _write_sine_wav(wav, 1.0)
+            self.assertTrue(any("too short" in e for e in q.run_qc(proj)))
+            wav.unlink()
+            self.assertTrue(any("audio missing" in e for e in q.run_qc(proj)))
+            (proj / "meta.json").write_text("", encoding="utf-8")
+            self.assertTrue(any("meta.json" in e for e in q.run_qc(proj)))
+
+    def test_new_workflows(self):
+        import yaml
+        wf = ROOT / ".github/workflows"
+        for name, var in (("psych_comedy_2d.yml", "ENABLE_PSYCH_COMEDY_2D"), ("dharma_friends_2d.yml", "ENABLE_DHARMA_FRIENDS_2D"), ("shadian_2d_story.yml", "ENABLE_SHADIAN_2D")):
+            txt = (wf / name).read_text(encoding="utf-8")
+            self.assertIn(f"vars.{var} == 'true'", txt)
+            self.assertLess(txt.index("qc_2d_bundle.py"), txt.index("hf_render_runner.mjs"))
+            self.assertIn("CHANNEL_PROFILE:", txt)
+            yaml.safe_load(txt)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
