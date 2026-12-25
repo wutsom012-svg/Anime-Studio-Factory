@@ -667,7 +667,7 @@ def main():
     models_to_try = _get_time_aware_models(MODEL_NAME, for_judge=False)
     gen_host = ".".join(["generativelanguage", "googleapis", "com"])
     api_base = "https" + "://" + gen_host + "/v1beta/models"
-    req_timeout = 120 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 65
+    req_timeout = 45 if ("3 - 5" in TARGET_DURATION or "2 - 3" in TARGET_DURATION) else 28
     result_json = None
 
     result_json, _v896_rem_keys = _v896_parallel_race_generate(prompt, keys, api_base, for_judge=False)  # [V8.9.6 HOOK_PASS1]
@@ -676,7 +676,7 @@ def main():
     if result_json:  # [V8.9.6 HOOK_PASS1]
         models_to_try = []  # [V8.9.6 HOOK_PASS1]
     else:  # [V8.9.6 HOOK_PASS1]
-        models_to_try = ['gemini-4-helium', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.1-flash-lite']  # [V12.2 HOOK_PASS1]
+        models_to_try = ['gemini-4-helium', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash']  # [V12.2 HOOK_PASS1]
     for mdl in models_to_try:
         overload_hits = 0
         timeout_hits = 0

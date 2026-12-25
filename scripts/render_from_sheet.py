@@ -36,7 +36,7 @@ DEFAULT_BLUEPRINT = {
     "stroke_width": 8.0,
     "sub_color": "#ffffff",
     "sub_stroke": "#09090b",
-    "karaoke_style": "pill",
+    "karaoke_style": "none",
     "karaoke_bg": "#ffd54f",
     "karaoke_text": "#0b1015",
     "badge_show": True,
@@ -325,7 +325,7 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     stroke_w = max(6.0, min(16.0, float(bp.get("stroke_width", 8.0))))
     sub_color = bp.get("sub_color", "#ffffff")
     sub_stroke = bp.get("sub_stroke", "#09090b")
-    k_style = bp.get("karaoke_style", "pill")
+    k_style = bp.get("karaoke_style", "none")
     k_bg = bp.get("karaoke_bg", "#ffd54f")
     k_text = bp.get("karaoke_text", "#0b1015")
     badge_top = max(1, min(40, float(bp.get("badge_y_pct", 4))))
@@ -782,7 +782,7 @@ def _v292_post_bundle():
         import re as _re
         import subprocess as _sp
 
-        mode_str = str(os.getenv("CINEMA_FX_BGM", "AUTO_FULL") or "AUTO_FULL").strip()
+        mode_str = str(os.getenv("CINEMA_FX_BGM", "BGM_ONLY") or "BGM_ONLY").strip()
         mode_up = mode_str.upper()
         enable_25d = not (mode_up.startswith("OFF") or "BGM_ONLY" in mode_up)
 
