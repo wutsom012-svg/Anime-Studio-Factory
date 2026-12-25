@@ -230,6 +230,7 @@ def _vision_inspect_grid(
     rnd: int = 1,
     state_lock: Optional[threading.Lock] = None,
     model_fail_counts: Optional[Dict[str, int]] = None,
+    is_luktham_nature: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     b64_grid = _make_contact_sheet_b64(tile_items, is_landscape=is_landscape)
     shot_nums = [sn for sn, _ in tile_items]
@@ -237,49 +238,80 @@ def _vision_inspect_grid(
         f"- Shot #{sn}: {excerpts_by_shot.get(sn, '(calm ambient transition)')[:160]}"
         for sn in shot_nums
     )
-    if is_book:
+    if is_luktham_nature:
         style_rule = (
-            "1) STYLE: Must look like a flat hand-drawn soft warm muted wax-crayon / oil-pastel storybook illustration on textured cream paper. "
-            "REJECT if it looks like a real photograph, photorealistic human photo, glossy 3D CGI, dark horror, or harsh neon.\n"
-            "2) PEOPLE, MODESTY & ANATOMY: People are ALLOWED when they fit the narration. "
-            "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
-            "REJECT bare back/shoulders, strapless or revealing clothes, melted/distorted faces, extra or missing limbs/fingers, "
-            "twisted/merged legs or feet, or unnatural gripping hands.\n"
+            "1) STYLE: Must be a clean, peaceful nature/scenery illustration in oil pastel, soft crayon, and warm oil painting illustration style "
+            "(visible gentle brushstrokes, warm comforting storybook atmosphere, soft natural lighting). "
+            "REJECT if it looks photorealistic, like a real photograph, a harsh 3D render/CGI, glossy digital art, dark horror, harsh neon, or severely distorted.\n"
+            "2) ZERO HUMANS & ZERO ANIMALS (HARD RULE): REJECT IMMEDIATELY if ANY human, person, human silhouette, face, hand, "
+            "animal, bird, cat, dog, pet, or insect appears anywhere in the image (even tiny or far away). "
+            "PASS clean, peaceful empty nature/landscape scenery — DO NOT fail images for lacking characters or people; pure ambient nature scenery without characters is required.\n"
+        )
+        retry_hint = (
+            "\nRETRY ROUND GUIDANCE: These shots failed earlier. For any shot that still fails, write a SIMPLER, ultra-calm pure empty nature landscape prompt "
+            "(misty morning hills, sunlight filtering through trees, calm river or lotus pond, wildflowers, golden hour clouds, quiet garden path, or serene empty wooden bench under a tree) "
+            "with ZERO humans and ZERO animals.\n"
+            if rnd >= 2 else ""
+        )
+        prompt = (
+            f"You are a strict Art Director QA inspecting a high-detail labeled contact sheet containing shots {shot_nums} (each shot number is in the header strip directly above its image).\n"
+            f"Check EVERY numbered panel carefully against ALL rules:\n"
+            f"{style_rule}"
+            f"3) COMPOSITION & DISTORTION: REJECT severely distorted scenery, meaningless/floating blobs, broken perspective, or awkward artifacts.\n"
+            f"4) CLEANLINESS: REJECT any readable text, garbled text, gibberish letters, logos, or watermarks.\n"
+            f"5) MOOD HARMONY: PASS peaceful nature/scenery illustrations in oil pastel, crayon, or warm oil painting style that harmonize with the gentle mood of the Thai narration below (NEVER fail an image for lacking characters).\n"
+            f"{retry_hint}\n"
+            f"Thai narration mood reference per shot:\n{ctx_lines}\n\n"
+            f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
+            f"IMPORTANT for fix_prompt: Describe ONLY pure peaceful empty nature scenery in English oil pastel, soft crayon, and warm oil painting illustration style. "
+            f"NEVER include people, human figures, silhouettes, hands, faces, clothing, animals, birds, pets, or insects in fix_prompt.\n"
+            f"Each failed item must be:\n"
+            f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<English serene empty nature landscape oil pastel and oil painting illustration prompt>"}}'
         )
     else:
-        style_rule = (
-            "1) STYLE: Must look like a flat hand-drawn soft warm muted wax-crayon / oil-pastel storybook illustration of a serene ancient Buddhist setting "
-            "(Indian/Thai forest monastery, Bodhi tree, sandstone stupa, lotus pond, clay oil lamps) on textured cream paper. "
-            "REJECT if it looks like a real photograph, photorealistic CGI, glossy digital art, Chinese red lanterns, modern clothes, dark horror, or harsh neon.\n"
-            "2) PEOPLE, MODESTY & ANATOMY: People/monks are ALLOWED when fitting the narration. "
-            "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
-            "REJECT distorted faces, extra or missing limbs/fingers, twisted/merged legs or feet, "
-            "unnatural gripping hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
+        if is_book:
+            style_rule = (
+                "1) STYLE: Must look like a flat hand-drawn soft warm muted wax-crayon / oil-pastel storybook illustration on textured cream paper. "
+                "REJECT if it looks like a real photograph, photorealistic human photo, glossy 3D CGI, dark horror, or harsh neon.\n"
+                "2) PEOPLE, MODESTY & ANATOMY: People are ALLOWED when they fit the narration. "
+                "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
+                "REJECT bare back/shoulders, strapless or revealing clothes, melted/distorted faces, extra or missing limbs/fingers, "
+                "twisted/merged legs or feet, or unnatural gripping hands.\n"
+            )
+        else:
+            style_rule = (
+                "1) STYLE: Must look like a flat hand-drawn soft warm muted wax-crayon / oil-pastel storybook illustration of a serene ancient Buddhist setting "
+                "(Indian/Thai forest monastery, Bodhi tree, sandstone stupa, lotus pond, clay oil lamps) on textured cream paper. "
+                "REJECT if it looks like a real photograph, photorealistic CGI, glossy digital art, Chinese red lanterns, modern clothes, dark horror, or harsh neon.\n"
+                "2) PEOPLE, MODESTY & ANATOMY: People/monks are ALLOWED when fitting the narration. "
+                "Inspect hands, arms, legs, feet, and faces at ANY distance (wide, medium, or close-up): "
+                "REJECT distorted faces, extra or missing limbs/fingers, twisted/merged legs or feet, "
+                "unnatural gripping hands, bare back/shoulders, or inappropriate/revealing clothing.\n"
+            )
+
+        retry_hint = (
+            "\nRETRY ROUND GUIDANCE: These shots failed earlier. For any shot that still fails, write a SIMPLER, calmer wide scenic storybook prompt "
+            "(nature, symbolic objects, or very small distant silhouettes with arms relaxed at sides and generous empty headroom above them) so limb/prop errors cannot recur.\n"
+            if rnd >= 2 else ""
         )
 
-    retry_hint = (
-        "\nRETRY ROUND GUIDANCE: These shots failed earlier. For any shot that still fails, write a SIMPLER, calmer wide scenic storybook prompt "
-        "(nature, symbolic objects, or very small distant silhouettes with arms relaxed at sides and generous empty headroom above them) so limb/prop errors cannot recur.\n"
-        if rnd >= 2 else ""
-    )
-
-    prompt = (
-        f"You are a strict Art Director QA inspecting a high-detail labeled contact sheet containing shots {shot_nums} (each shot number is in the header strip directly above its image).\n"
-        f"Check EVERY numbered panel carefully against ALL rules:\n"
-        f"{style_rule}"
-        f"3) PROPS, FRAMING & PERSPECTIVE: REJECT unexplained or random objects held in a character's hand "
-        f"(e.g., mystery black stick, remote, tube, phone, melted tool that does not match the narration), "
-        f"meaningless/floating blobs, merged objects, broken perspective, or awkwardly cropped heads/chins/bodies.\n"
-        f"4) CLEANLINESS: REJECT garbled text, gibberish letters, logos, or watermarks.\n"
-        f"5) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n"
-        f"{retry_hint}\n"
-        f"Thai narration per shot:\n{ctx_lines}\n\n"
-        f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
-        f"IMPORTANT for fix_prompt: Describe ONLY positive visual details in English (never write 'NO photo', 'NO hands', or other negative phrases inside fix_prompt). "
-        f"Frame subjects inside the middle horizontal band with generous empty headroom above heads, in wide scenic wax-crayon storybook style with modest full-sleeve attire and empty relaxed hands.\n"
-        f"Each failed item must be:\n"
-        f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<pure positive English wax-crayon storybook scene prompt>"}}'
-    )
+        prompt = (
+            f"You are a strict Art Director QA inspecting a high-detail labeled contact sheet containing shots {shot_nums} (each shot number is in the header strip directly above its image).\n"
+            f"Check EVERY numbered panel carefully against ALL rules:\n"
+            f"{style_rule}"
+            f"3) PROPS, FRAMING & PERSPECTIVE: REJECT unexplained or random objects held in a character's hand "
+            f"(e.g., mystery black stick, remote, tube, phone, melted tool that does not match the narration), "
+            f"meaningless/floating blobs, merged objects, broken perspective, or awkwardly cropped heads/chins/bodies.\n"
+            f"4) CLEANLINESS: REJECT garbled text, gibberish letters, logos, or watermarks.\n"
+            f"5) RELEVANCE: REJECT if the scene clashes badly with the Thai narration excerpt below.\n"
+            f"{retry_hint}\n"
+            f"Thai narration per shot:\n{ctx_lines}\n\n"
+            f"Return ONLY a JSON array for shots that FAILED (return [] ONLY if ALL panels truly pass every rule!).\n"
+            f"IMPORTANT for fix_prompt: Describe ONLY positive visual details in English (never write 'NO photo', 'NO hands', or other negative phrases inside fix_prompt). "
+            f"Frame subjects inside the middle horizontal band with generous empty headroom above heads, in wide scenic wax-crayon storybook style with modest full-sleeve attire and empty relaxed hands.\n"
+            f"Each failed item must be:\n"
+            f'{{"shot": <number>, "reason": "<short Thai/English reason>", "fix_prompt": "<pure positive English wax-crayon storybook scene prompt>"}}'
+        )
 
     if not keys:
         return [], {"ok": False, "model": "", "error": "no_keys"}
@@ -358,6 +390,7 @@ def qc_and_repair_shots_vision(
     smc: Any,
     max_rounds: int = 2,
     max_repairs_per_round: int = 12,
+    is_luktham_nature: bool = False,
 ) -> Dict[str, Any]:
     if not keys or not shot_jpgs:
         print("ℹ️ [Vision QC] ข้าม (ไม่มี Gemini Key หรือไม่มีภาพ)", flush=True)
@@ -394,11 +427,12 @@ def qc_and_repair_shots_vision(
     recheck_grids_ok = 0
     recheck_grids_failed = 0
 
-    style_prefix = (
-        "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
-        if is_book else
-        "flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on textured cream cotton sketchbook paper"
-    )
+    if is_luktham_nature:
+        style_prefix = "oil pastel and oil painting illustration, soft crayon texture, visible gentle brushstrokes, warm comforting storybook atmosphere, soft natural lighting"
+    elif is_book:
+        style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
+    else:
+        style_prefix = "flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on textured cream cotton sketchbook paper"
 
     for rnd in range(1, max_rounds + 1):
         if not to_check:
@@ -429,6 +463,7 @@ def qc_and_repair_shots_vision(
                 rnd=rnd,
                 state_lock=state_lock,
                 model_fail_counts=model_fail_counts,
+                is_luktham_nature=is_luktham_nature,
             )
             return b_i, batch_nums, issues_r, meta_r
 
@@ -503,11 +538,15 @@ def qc_and_repair_shots_vision(
             print(f"  • Shot #{it['shot']:02d}: {it['reason']}", flush=True)
 
         next_check: List[int] = []
-        attire_guard = (
-            "wide scenic storybook framing with generous headroom above small figures in the middle horizontal band, modest comfortable full-sleeve cotton clothing, relaxed empty hands at sides"
-            if is_book else
-            "wide scenic storybook framing with generous headroom above small distant figures in the middle horizontal band, modest full-coverage saffron-ochre traditional robes, serene relaxed posture"
-        )
+        if is_luktham_nature:
+            attire_guard = (
+                "pure peaceful ambient nature scenery only, serene empty landscape with balanced horizon, "
+                "no people, no human figures, no silhouettes, no hands, no faces, no animals, no birds, no cats, no dogs, no insects"
+            )
+        elif is_book:
+            attire_guard = "wide scenic storybook framing with generous headroom above small figures in the middle horizontal band, modest comfortable full-sleeve cotton clothing, relaxed empty hands at sides"
+        else:
+            attire_guard = "wide scenic storybook framing with generous headroom above small distant figures in the middle horizontal band, modest full-coverage saffron-ochre traditional robes, serene relaxed posture"
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(failed_capped)))) as pool:
             futs = {}
             for it in failed_capped:

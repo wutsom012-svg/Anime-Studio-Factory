@@ -131,6 +131,17 @@ def _pick_thai_translation(translations: List[Dict[str, Any]], pref_edition: str
     return th_list[0]
 
 
+def format_sutta_uid(nikaya: str, sutta_num: int) -> str:
+    """Format canonical SuttaCentral UID (maps `ud` 1..80 -> `ud1.1`..`ud8.10`, keeps mn/dn/iti as `nk{num}`)."""
+    nk = str(nikaya or "mn").strip().lower()
+    num = max(1, int(sutta_num))
+    if nk == "ud":
+        vagga = ((num - 1) // 10) + 1
+        sutta_in_vagga = ((num - 1) % 10) + 1
+        return f"ud{vagga}.{sutta_in_vagga}"
+    return f"{nk}{num}"
+
+
 def _fetch_sutta_from_suttacentral(uid: str, pref_edition: str = "siam_rath") -> Dict[str, Any]:
     uid = uid.strip().lower()
     headers = {
@@ -195,7 +206,11 @@ def _fetch_sutta_from_suttacentral(uid: str, pref_edition: str = "siam_rath") ->
 
     m_nk = re.match(r"^([a-z]+)", uid)
     nk = m_nk.group(1) if m_nk else "mn"
-    for raw_url in (f"{SC_DATA_RAW}/{nk}/{uid}.html", f"{SC_DATA_RAW}/kn/{nk}/{uid}.html"):
+    raw_urls = [f"{SC_DATA_RAW}/{nk}/{uid}.html", f"{SC_DATA_RAW}/kn/{nk}/{uid}.html"]
+    m_ud_v = re.match(r"^ud(\d+)\.\d+$", uid)
+    if m_ud_v:
+        raw_urls.insert(0, f"{SC_DATA_RAW}/kn/ud/vagga{m_ud_v.group(1)}/{uid}.html")
+    for raw_url in raw_urls:
         try:
             r_gh = requests.get(raw_url, headers=headers, timeout=25)
             if r_gh.status_code == 200 and len(r_gh.text) > 200:
@@ -301,23 +316,28 @@ def parse_target_sutta(ep_query: str, custom_prompt: str, cursor: Dict[str, Any]
     if env_nk and env_nk in NIKAYA_LIMITS and env_nk != nikaya and not ep_query.strip():
         nikaya, sutta_num, part_idx = env_nk, 1, 1
 
+    def _resolve_num(nk: str, n1: int, n2_raw: Optional[str]) -> int:
+        if nk == "ud" and n2_raw is not None and str(n2_raw).strip() != "":
+            return max(1, (int(n1) - 1) * 10 + int(n2_raw))
+        return max(1, int(n1))
+
     for src in (ep_query.strip(), custom_prompt.strip()):
         if not src:
             continue
-        m_url = re.search(r"suttacentral\.net/([a-z]+)(\d+)", src, flags=re.IGNORECASE)
+        m_url = re.search(r"suttacentral\.net/([a-z]+)(\d+)(?:\.(\d+))?", src, flags=re.IGNORECASE)
         if m_url:
             nikaya = m_url.group(1).lower()
-            sutta_num = int(m_url.group(2))
+            sutta_num = _resolve_num(nikaya, int(m_url.group(2)), m_url.group(3))
             part_idx = 1
             if src == extra_note:
                 extra_note = re.sub(r"https?://[^\s]+", "", extra_note).strip()
             return nikaya, sutta_num, part_idx, edition, extra_note
 
-        m_uid = re.match(r"^([a-z]{2,4})\s*[-_ ]?(\d{1,3})(?:\s*[:/pP]\s*(\d{1,2}))?$", src, flags=re.IGNORECASE)
+        m_uid = re.match(r"^([a-z]{2,4})\s*[-_ ]?(\d{1,3})(?:\.(\d{1,2}))?(?:\s*[:/pP]\s*(\d{1,2}))?$", src, flags=re.IGNORECASE)
         if m_uid:
             nikaya = m_uid.group(1).lower()
-            sutta_num = int(m_uid.group(2))
-            part_idx = int(m_uid.group(3)) if m_uid.group(3) else 1
+            sutta_num = _resolve_num(nikaya, int(m_uid.group(2)), m_uid.group(3))
+            part_idx = int(m_uid.group(4)) if m_uid.group(4) else 1
             if src == extra_note:
                 extra_note = ""
             return nikaya, sutta_num, part_idx, edition, extra_note
@@ -547,7 +567,7 @@ def main() -> None:
     os.environ["MAX_SHOTS_PER_SCENE"] = str(shots_per_scene)
 
     nikaya, sutta_num, part_idx, edition, extra_note = parse_target_sutta(ep_query, custom_prompt, cursor)
-    uid = f"{nikaya}{sutta_num}"
+    uid = format_sutta_uid(nikaya, sutta_num)
 
     sutta = fetch_sutta_cached(uid, pref_edition=edition)
     max_chars = 0 if chunk_mode == "WHOLE_SUTTA" else (3600 if chunk_mode == "PARTS_3600" else 2400)
@@ -587,7 +607,7 @@ def main() -> None:
         "last_title": script.get("title", ""),
         "last_summary": _sanitize_recap_summary(script.get("next_continuity_summary") or script.get("principle") or ""),
         "last_url": sutta["url"],
-        "next_uid": f"{nxt_nk}{nxt_num}" + (f":part{nxt_part}" if nxt_part > 1 else ""),
+        "next_uid": format_sutta_uid(nxt_nk, nxt_num) + (f":part{nxt_part}" if nxt_part > 1 else ""),
     }
     save_cursor(next_cursor)
     print(f"🔖 [Cursor Updated] รอบถัดไป -> {next_cursor['next_uid'].upper()}", flush=True)

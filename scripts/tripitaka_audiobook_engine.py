@@ -46,6 +46,7 @@ DEFAULT_CFG: Dict[str, Any] = {
     'source_mode': 'BOOK_FILE',
     'book_file': '',
     'book_script_mode': 'VERBATIM',
+    'sutta_script_mode': 'VERBATIM',
     'clip_length': 'LONG_10M',
     'target_minutes': 10,
     'chars_per_minute_th': 560,
@@ -171,6 +172,11 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
     cfg["aspect_ratio"] = _read_input("aspect_ratio", "ASPECT_RATIO", "INPUT_ASPECT_RATIO", default=cfg["aspect_ratio"], overrides=ovr)
     cfg["tg_target"] = _read_input("tg_target", "TG_TARGET", "INPUT_TG_TARGET", default=cfg["tg_target"], overrides=ovr).upper()
     cfg["book_script_mode"] = _read_input("book_script_mode", "BOOK_SCRIPT_MODE", default=cfg["book_script_mode"], overrides=ovr).upper()
+    raw_sutta_sm = _read_input("script_mode", "SUTTA_SCRIPT_MODE", "INPUT_SCRIPT_MODE", default=cfg["sutta_script_mode"], overrides=ovr).upper()
+    if "GROUNDED" in raw_sutta_sm or "เล่าเรื่อง" in raw_sutta_sm:
+        cfg["sutta_script_mode"] = "GROUNDED_STORYTELLING"
+    else:
+        cfg["sutta_script_mode"] = "VERBATIM"
     cfg["tts_engine_mode"] = _read_input("tts_engine_mode", "TRIPITAKA_TTS_MODE", default=cfg["tts_engine_mode"], overrides=ovr).upper()
     cfg["voice_name"] = _read_input("voice_name", "DHARMA_VOICE_NAME", default=cfg["voice_name"], overrides=ovr)
     cfg["voice_mode"] = _read_input("voice_mode", "VOICE_MODE", default="DUAL_MOM_SON", overrides=ovr).upper()
@@ -1448,6 +1454,123 @@ def _load_external_master_audio(
     return seg_wavs, seg_durs, voice_master_wav, f"External Master Audio ({src_label})"
 
 
+# -------------------- Grounded SuttaCentral Storytelling --------------------
+
+def _build_grounded_sutta_storytelling(
+    raw_sutta_text: str,
+    uid: str,
+    thai_title: str,
+    pali_title: str,
+    custom_prompt: str,
+    pure_engine: Any,
+) -> Tuple[str, bool]:
+    """Transform exact SuttaCentral text into natural spoken Thai storytelling strictly grounded in source text.
+
+    Returns `(narration_text, ok_grounded)`. Falls back safely to `raw_sutta_text` (`ok_grounded=False`) if Gemini fails.
+    """
+    from gemini_client import generate_content_with_rotation
+
+    src_text = str(raw_sutta_text or "").strip()
+    if not src_text:
+        return src_text, False
+
+    keys = list(pure_engine._get_gemini_keys() or [])
+    if not keys:
+        print(f"⚠️ [Grounded Storytelling] ไม่พบ GEMINI_API_KEYS -> ใช้ต้นฉบับตรง {uid.upper()} แทน", flush=True)
+        return src_text, False
+
+    extra_block = f"คำสั่งเสริมจากผู้ใช้: {custom_prompt.strip()}\n" if str(custom_prompt or "").strip() else ""
+    pali_label = f" ({pali_title})" if str(pali_title or "").strip() else ""
+    prompt = (
+        "คุณคือนักเล่าเรื่องธรรมะและสารคดีพระไตรปิฎกผู้เชี่ยวชาญ ที่ย่อยความลึกซึ้งจากพระไตรปิฎกฉบับหลวง SuttaCentral "
+        "ให้คนยุคปัจจุบันฟังแล้วเข้าใจง่าย อบอุ่น สงบ ลุ่มลึก โดยยึดข้อเท็จจริงจากต้นฉบับพระสูตรด้านล่าง 100% "
+        "ห้ามแต่งเติมเหตุการณ์ ตัวละคร หรือพุทธพจน์ที่ไม่มีอยู่ในต้นฉบับเด็ดขาด!\n\n"
+        f"พระสูตรต้นฉบับ: {str(uid or '').upper()} — {thai_title}{pali_label}\n"
+        f"{extra_block}\n"
+        "โครงสร้างการเล่าเรื่อง 3 ช่วงต่อเนื่องเป็นบทพูดธรรมชาติ:\n"
+        "1. ปูฉากประวัติศาสตร์และบริบทตามต้นฉบับพระสูตรให้เห็นภาพชัดเจน (ใคร อยู่ที่ไหน เกิดเหตุการณ์อะไรขึ้น)\n"
+        "2. ถ่ายทอดเหตุการณ์และคำสอนหลักในพระสูตรเป็นภาษาพูดไทยร่วมสมัยที่ลื่นไหล เป็นธรรมชาติ เข้าใจได้ทันทีในการฟังรอบเดียว "
+        "พร้อมอธิบายศัพท์บาลีหรือสำนวนพระไตรปิฎกที่ยากให้ชัดเจนในประโยคเดียวกัน "
+        "(ห้ามใช้สำนวนแปลแข็งๆ เช่น 'ทรงชี้ถึง', 'ชี้ถึง', 'รับรู้ถึง', 'โดยความเป็นสิ่งนั้น', 'เหมาเอาว่า')\n"
+        "3. เชื่อมโยงแก่นธรรมสำคัญของพระสูตรนี้เข้ากับชีวิตประจำวันของคนยุคปัจจุบันอย่างสงบ เรียบง่าย และนำไปสังเกตใจตัวเองได้จริง\n\n"
+        "กฎเข้มงวดของรูปแบบผลลัพธ์:\n"
+        "- ตอบกลับเป็นบทพูดภาษาไทยล้วนสำหรับใช้อ่านออกเสียงเท่านั้น (แบ่งเป็นย่อหน้าสวยงาม เว้นวรรคตามจังหวะหายใจจริง)\n"
+        "- ห้ามใส่ Markdown (#, **, *, -), ห้ามใส่หัวข้อเป็นข้อย่อย, ห้ามใส่ JSON, ห้ามใส่คำสั่งกำกับเสียงหรือฉาก\n"
+        "- ห้ามใส่คำคลิกเบตหรือคำชวนกดติดตาม/คอมเมนต์\n"
+        "- ห้ามใส่เครื่องหมาย ? หรือ ! ซ้อนกัน\n\n"
+        f"=== เนื้อความต้นฉบับจาก SuttaCentral ({str(uid or '').upper()}) ===\n"
+        f"{src_text[:14000]}\n"
+        "=== จบเนื้อความต้นฉบับ ===\n"
+    )
+
+    def _clean_spoken_thai(raw_out: str) -> str:
+        txt = str(raw_out or "").strip()
+        txt = re.sub(r"^```[a-zA-Z0-9_-]*\s*|\s*```$", "", txt, flags=re.IGNORECASE).strip()
+        lines: List[str] = []
+        for ln in txt.splitlines():
+            s = ln.strip()
+            if not s:
+                lines.append("")
+                continue
+            s = re.sub(r"^#{1,6}\s*", "", s)
+            s = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s+", "", s)
+            s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+            s = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"\1", s)
+            s = s.replace("`", "")
+            lines.append(s.strip())
+        cleaned = "\n".join(lines)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+        bad_fixes = {
+            "พระองค์ทรงชี้ถึง": "พระองค์ตรัสถึง",
+            "ทรงชี้ถึง": "พระองค์ตรัสถึง",
+            "เหมาเอาว่า": "ยึดถือเอาว่า",
+            "รับรู้ถึง": "รับรู้",
+            "โดยความเป็นสิ่งนั้น": "ตามลักษณะที่ปรากฏอยู่ตรงหน้า",
+        }
+        for bw, gw in bad_fixes.items():
+            cleaned = cleaned.replace(bw, gw)
+        cleaned = re.sub(r"[?!]{2,}", "", cleaned).strip()
+        return cleaned
+
+    def _validate_story(raw_t: str) -> Tuple[bool, Any, str]:
+        cleaned = _clean_spoken_thai(raw_t)
+        thai_chars = len(re.findall(r"[\u0e00-\u0e7f]", cleaned))
+        if thai_chars >= 200:
+            return True, cleaned, ""
+        return False, None, f"thai_too_short:{thai_chars}"
+
+    models = ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite")
+    _, meta = generate_content_with_rotation(
+        prompt,
+        models=models,
+        keys=keys,
+        temperature=0.55,
+        max_output_tokens=4096,
+        timeout=55,
+        max_keys_per_model=4,
+        max_transient_per_model=2,
+        quota_sleep_sec=1.0,
+        transient_sleep_sec=1.5,
+        validator=_validate_story,
+    )
+    if meta.get("ok") and isinstance(meta.get("value"), str):
+        story_txt = meta["value"]
+        used_mdl = str(meta.get("model") or "gemini")
+        print(
+            f"[{_bkk_ts()}] ✨ [Grounded Storytelling] {str(uid or '').upper()} สำเร็จด้วย {used_mdl} "
+            f"({len(story_txt):,} ตัวอักษร จากต้นฉบับ {len(src_text):,} ตัวอักษร)",
+            flush=True,
+        )
+        return story_txt, True
+
+    print(
+        f"[{_bkk_ts()}] ⚠️ [Grounded Storytelling] Gemini ไม่สำเร็จ ({meta.get('error', 'unknown')}) "
+        f"-> ใช้ต้นฉบับตรง SuttaCentral ({str(uid or '').upper()}) แทน (VERBATIM_FALLBACK)",
+        flush=True,
+    )
+    return src_text, False
+
+
 # -------------------- Main Orchestrator --------------------
 
 def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Optional[List[str]] = None) -> None:
@@ -1490,6 +1613,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     book_name_recorded = ""
     part_idx = 1
     total_parts = 1
+    audit_status = "VERBATIM_ZERO_AI_ALTERATION"
 
     if draft_storyboard and str(draft_storyboard.get("narration_text") or "").strip():
         narration_text = str(draft_storyboard["narration_text"])
@@ -1571,13 +1695,26 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     else:
         cursor = trip_mod.load_cursor()
         nikaya, sutta_num, part_idx, edition, _ = trip_mod.parse_target_sutta(cfg["ep_query"], cfg["custom_prompt"], cursor)
-        uid = f"{nikaya}{sutta_num}"
+        uid = trip_mod.format_sutta_uid(nikaya, sutta_num)
         sutta = trip_mod.fetch_sutta_cached(uid, pref_edition=edition)
         parts = split_text_into_episodes(sutta["body_text"], max_chars=max_chars)
         total_parts = max(1, len(parts))
         part_idx = max(1, min(part_idx, total_parts))
-        # อ่านพระไตรปิฎก SuttaCentral ตรงฉบับ 100% ไม่ใช้ AI สรุป/แต่งเพิ่ม!
-        narration_text = parts[part_idx - 1]
+        raw_part_text = parts[part_idx - 1]
+        if cfg.get("sutta_script_mode") == "GROUNDED_STORYTELLING":
+            narration_text, ok_story = _build_grounded_sutta_storytelling(
+                raw_part_text,
+                uid,
+                sutta["thai_title"],
+                sutta.get("pali_title") or "",
+                cfg.get("custom_prompt", ""),
+                pure_engine,
+            )
+            audit_status = "GROUNDED_SUTTACENTRAL_STORYTELLING" if ok_story else "VERBATIM_FALLBACK"
+        else:
+            # อ่านพระไตรปิฎก SuttaCentral ตรงฉบับ 100% ไม่ใช้ AI สรุป/แต่งเพิ่ม!
+            narration_text = raw_part_text
+            audit_status = "VERBATIM_ZERO_AI_ALTERATION"
 
         part_sfx = f"-P{part_idx}" if total_parts > 1 else ""
         ep_code = f"TIPITAKA-{uid.upper()}{part_sfx}"
@@ -1585,7 +1722,10 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         part_th = f" (ตอนที่ {part_idx}/{total_parts})" if total_parts > 1 else ""
         title = f"พระไตรปิฎก EP.{ep_no} ({uid.upper()}{part_th}) — {sutta['thai_title']}"
         sutta_ref = f"{uid.upper()} {sutta['thai_title']}{part_th} | {sutta['url']}"
-        principle = f"อ่านพระไตรปิฎกตรงฉบับ SuttaCentral ({uid.upper()}) — {sutta.get('pali_title') or sutta['thai_title']}"
+        if audit_status == "GROUNDED_SUTTACENTRAL_STORYTELLING":
+            principle = f"เล่าเรื่องพระไตรปิฎกอิงต้นฉบับ SuttaCentral ({uid.upper()}) — {sutta.get('pali_title') or sutta['thai_title']}"
+        else:
+            principle = f"อ่านพระไตรปิฎกตรงฉบับ SuttaCentral ({uid.upper()}) — {sutta.get('pali_title') or sutta['thai_title']}"
 
         if part_idx < total_parts:
             nxt_nk, nxt_num, nxt_part = nikaya, sutta_num, part_idx + 1
@@ -1603,7 +1743,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             "last_title": title,
             "last_summary": trip_mod._sanitize_recap_summary(narration_text[:200]),
             "last_url": sutta["url"],
-            "next_uid": f"{nxt_nk}{nxt_num}" + (f":part{nxt_part}" if nxt_part > 1 else ""),
+            "next_uid": trip_mod.format_sutta_uid(nxt_nk, nxt_num) + (f":part{nxt_part}" if nxt_part > 1 else ""),
         })
         next_label = next_cursor["next_uid"]
         cur_data = next_cursor
@@ -1615,7 +1755,7 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
         "title": title,
         "principle": principle,
         "sutta_ref": sutta_ref,
-        "audit_status": "VERBATIM_ZERO_AI_ALTERATION",
+        "audit_status": audit_status,
         "scenes": [{"id": 1, "narration": narration_text[:35000]}],
     }
 
@@ -1717,20 +1857,40 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
             f"({width}x{height}) สำหรับคลิปยาว {total_dur / 60.0:.2f} นาที...",
             flush=True,
         )
-        prompts = _v126_plan_scene_matched_prompts(segments, seg_durs, n_images, pure_engine, is_landscape=is_land, is_book=(cfg["source_mode"] == "BOOK_FILE"))
+        _is_luktham_nature = _is_dual_qa_mode(cfg)
+        prompts = _v126_plan_scene_matched_prompts(
+            segments,
+            seg_durs,
+            n_images,
+            pure_engine,
+            is_landscape=is_land,
+            is_book=(cfg["source_mode"] == "BOOK_FILE"),
+            is_luktham_nature=_is_luktham_nature,
+        )
         shots_dir = HF_PROJECT_DIR / "shots"
         shots_dir.mkdir(parents=True, exist_ok=True)
-        _fb_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
-        safe_fallback_p = (
-            f"flat hand-drawn soft muted warm wax crayon and oil pastel storybook illustration on visible textured cream cotton sketchbook paper, "
-            f"gentle smudged chalky pastel strokes and matte grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
-            f"cozy muted earthy honey-amber and sage-green pastel palette, {_fb_frame}, no text, no watermark, no letters"
-            if cfg["source_mode"] == "BOOK_FILE" else (
+        _fb_frame = (
+            ("wide 16:9 panoramic landscape composition with balanced horizon" if is_land else "vertical 9:16 portrait landscape illustration with balanced margins")
+            if _is_luktham_nature else
+            ("wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration")
+        )
+        if _is_luktham_nature:
+            safe_fallback_p = (
+                f"{LUKTHAM_NATURE_STYLE_PREFIX}, peaceful sunlit wildflower meadow and misty morning hills in gentle breeze, "
+                f"{_fb_frame}, {LUKTHAM_NATURE_HARD_EXCLUSION}"
+            )
+        elif cfg["source_mode"] == "BOOK_FILE":
+            safe_fallback_p = (
+                f"flat hand-drawn soft muted warm wax crayon and oil pastel storybook illustration on visible textured cream cotton sketchbook paper, "
+                f"gentle smudged chalky pastel strokes and matte grainy edges, peaceful sunlit wildflower meadow in gentle morning breeze, "
+                f"cozy muted earthy honey-amber and sage-green pastel palette, {_fb_frame}, no text, no watermark, no letters"
+            )
+        else:
+            safe_fallback_p = (
                 f"flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on visible textured cream cotton sketchbook paper, "
                 f"gentle smudged chalky pastel strokes and matte grainy edges, tranquil ancient Indian forest clearing with sacred Bodhi tree, "
                 f"glowing honey-amber earthen oil lamp, soft muted dusty-indigo twilight sky, {_fb_frame}, no text, no watermark, no letters"
             )
-        )
         ok_map: Dict[int, Path] = {}
 
         def _run_flux_batch(indices: List[int], workers: int, req_timeout: int) -> None:
@@ -1840,21 +2000,27 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
                         total_dur = round(sum(seg_durs), 3)
 
                 _qc_buckets = _v126_build_time_window_buckets(segments, seg_durs, len(shot_jpgs), max_excerpt=220)
-                _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
-                _qc_style = (
-                    f"chalky matte pastel crayon strokes, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark, no letters"
-                    if _qc_is_book else
-                    f"chalky matte pastel crayon strokes, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark, no letters"
-                )
-                _qc_fb = (
-                    f"flat hand-drawn soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}, no text, no watermark, no letters"
-                    if _qc_is_book else safe_fallback_p
-                )
+                if _qc_is_dual_qa:
+                    _qc_frame = "wide 16:9 panoramic landscape composition with balanced horizon" if is_land else "vertical 9:16 portrait landscape illustration with balanced margins"
+                    _qc_style = f"{_qc_frame}, {LUKTHAM_NATURE_HARD_EXCLUSION}"
+                    _qc_fb = safe_fallback_p
+                else:
+                    _qc_frame = "wide 16:9 horizontal storybook illustration with generous headroom" if is_land else "vertical 9:16 portrait storybook illustration"
+                    _qc_style = (
+                        f"chalky matte pastel crayon strokes, textured cream cotton paper grain, cozy earthy pastel tones, gentle warm lighting, {_qc_frame}, no text, no watermark, no letters"
+                        if _qc_is_book else
+                        f"chalky matte pastel crayon strokes, textured cream cotton paper grain, ancient Indian forest monastery and Bodhi tree, warm amber oil lamp and dusty-indigo twilight, {_qc_frame}, no text, no watermark, no letters"
+                    )
+                    _qc_fb = (
+                        f"flat hand-drawn soft muted warm wax crayon storybook illustration of a peaceful sunlit wildflower meadow on cream paper, {_qc_frame}, no text, no watermark, no letters"
+                        if _qc_is_book else safe_fallback_p
+                    )
                 _qc_vis = _qc_ag.qc_and_repair_shots_vision(
                     shot_jpgs, _qc_buckets, _qc_style, _qc_fb,
                     is_book=_qc_is_book,
                     width=width, height=height,
                     keys=_qc_keys, smc=smc, max_rounds=3, max_repairs_per_round=15,
+                    is_luktham_nature=_qc_is_dual_qa,
                 )
                 (HF_PROJECT_DIR / "qc_report.json").write_text(
                     json.dumps({"pipeline_mode": pipeline_mode, "audio_qc": _qc_audio, "vision_qc": _qc_vis}, ensure_ascii=False, indent=2),
@@ -1966,16 +2132,16 @@ def run_tripitaka_audiobook_mode(pure_engine: Any, trip_mod: Any, cli_argv: Opti
     (HF_PROJECT_DIR / "meta.json").write_text(json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_gh_env("SKIP_HF_RENDER", "true")
 
-    # 6) บันทึก Cursor เฉพาะรอบ FINAL (รอบ DRAFT ยังไม่เลื่อนตอน เพื่อให้ FINAL รันตอนเดิมได้เป๊ะ)
-    if plan["advance_book_cursor"]:
-        if cfg["source_mode"] == "BOOK_FILE":
+    # 6) บันทึก Cursor แยกตามโหมด (BOOK_FILE เลื่อนเฉพาะ FINAL เพื่อรอเรนเดอร์จริง; SuttaCentral เลื่อนทุกครั้งที่ผลิตสำเร็จ)
+    if cfg["source_mode"] == "BOOK_FILE":
+        if plan["advance_book_cursor"]:
             if cur_data:
                 _save_book_cursor(cur_data)
         else:
-            if cur_data:
-                trip_mod.save_cursor(cur_data)
+            print(f"[{_bkk_ts()}] ⏸️ [DRAFT Mode] ยังไม่เลื่อน Book Cursor เพื่อรอเรนเดอร์ FINAL ของตอน {ep_code}", flush=True)
     else:
-        print(f"[{_bkk_ts()}] ⏸️ [DRAFT Mode] ยังไม่เลื่อน Book Cursor เพื่อรอเรนเดอร์ FINAL ของตอน {ep_code}", flush=True)
+        if cur_data:
+            trip_mod.save_cursor(cur_data)
 
     pure_engine._log_to_dharma_sheet(script_obj, f"[{pipeline_mode}] {voice_lbl}")
 
@@ -2016,6 +2182,31 @@ COZY_BOOK_VISUAL_PROMPTS = [
     "gentle muted oil pastel illustration of fresh green leaves glistening after light rain with soft golden sun breaking through clouds",
     "warm muted crayon storybook illustration of a small green seedling growing in rich soil watered gently under soft morning light",
     "peaceful muted pastel crayon illustration of a quiet riverside with gentle flowing water and warm overhanging willow branches",
+]
+
+LUKTHAM_NATURE_STYLE_PREFIX = (
+    "oil pastel and oil painting illustration, soft crayon texture, visible gentle brushstrokes, "
+    "warm comforting storybook atmosphere, soft natural lighting"
+)
+
+LUKTHAM_NATURE_HARD_EXCLUSION = (
+    "pure peaceful ambient nature scenery only, no people, no human figures, no silhouettes, no hands, no faces, "
+    "no animals, no birds, no cats, no dogs, no insects, no text, no watermark, no letters"
+)
+
+LUKTHAM_NATURE_VISUAL_PROMPTS = [
+    "misty morning hills bathed in soft golden sunrise light with rolling pastel valleys and gentle drifting clouds",
+    "warm sunlight filtering softly through lush green tree canopies onto a quiet forest floor dusted with moss",
+    "calm mirror-like river and peaceful lotus pond reflecting pastel amber and soft rose twilight sky",
+    "gentle wildflower meadow with cosmos, daisies, and soft meadow grasses swaying in a warm morning breeze",
+    "vast golden hour sky with glowing peach, honey-amber, and lavender clouds floating above distant tranquil mountains",
+    "quiet winding stone garden path bordered by blooming wildflowers and sunlit foliage leading into calm trees",
+    "soft glistening rain droplets resting on fresh green leaves beneath gentle dappled sunlight after a light shower",
+    "warm sunset clouds mirrored across a still mountain lake framed by soft weeping willow branches",
+    "serene empty wooden bench resting peacefully beneath a wide sheltering tree in a sunlit blooming garden",
+    "tranquil sunlit bamboo grove with warm diagonal morning light beams and soft misty background foliage",
+    "peaceful riverside meadow at dawn with gentle ripples on clear water and warm earthy golden grass",
+    "soft pastel autumn hillside with warm amber and sage-green trees glowing under calm late-afternoon sunlight",
 ]
 
 
@@ -2290,8 +2481,30 @@ def _v125_split_qa_segments(text: str, voice_mode: str = "DUAL_MOM_SON", max_cha
     return out
 
 _v124_orig_plan_visuals = _plan_visual_prompts_zero_llm
-def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool) -> List[str]:
+def _plan_visual_prompts_zero_llm(n_images: int, is_landscape: bool, is_luktham_nature: Optional[bool] = None) -> List[str]:
     cfg = resolve_runtime_cfg()
+    use_luktham = _is_dual_qa_mode(cfg) if is_luktham_nature is None else bool(is_luktham_nature)
+    if use_luktham:
+        import shared_media_core as smc
+
+        n_images = max(2, int(n_images))
+        frame_tag = (
+            "wide 16:9 panoramic landscape composition with balanced horizon"
+            if is_landscape else
+            "vertical 9:16 portrait landscape illustration with balanced margins"
+        )
+        chosen = list(LUKTHAM_NATURE_VISUAL_PROMPTS)
+        random.shuffle(chosen)
+        return [
+            smc.compose_flux_prompt(
+                chosen[i % len(chosen)],
+                style_prefix=LUKTHAM_NATURE_STYLE_PREFIX,
+                tail_parts=[frame_tag, LUKTHAM_NATURE_HARD_EXCLUSION],
+                max_len=910,
+                strip_photo_terms=True,
+            )
+            for i in range(n_images)
+        ]
     if cfg.get("source_mode") == "BOOK_FILE":
         import shared_media_core as smc
 
@@ -2477,34 +2690,50 @@ def _v126_plan_scene_matched_prompts(
     pure_engine: Any,
     is_landscape: bool,
     is_book: bool,
+    is_luktham_nature: bool = False,
 ) -> List[str]:
     import shared_media_core as smc
 
     # ใช้ Gemini API Key คิดพรอมพ์ภาพอังกฤษทีละ batch (10 ฉาก/รอบ) ตามช่วงวินาทีจริง ส่งต่อ CF FLUX (ไม่แก้บทพูดเลย!)
     n_images = max(2, int(n_images))
-    frame_tag = (
-        "wide 16:9 panoramic storybook composition with generous empty headroom above subjects in the middle horizontal band"
-        if is_landscape else
-        "vertical 9:16 portrait storybook illustration with balanced margins"
-    )
-    if is_book:
-        style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
-        style_suffix = (
-            f"chalky grainy matte crayon strokes, cozy muted earthy honey-amber peach and sage-green palette, "
-            f"modest full-sleeve cotton clothing when distant figures appear, relaxed empty hands at sides, gentle warm lighting, "
-            f"{frame_tag}, no text, no watermark, no letters"
+    if is_luktham_nature:
+        frame_tag = (
+            "wide 16:9 panoramic landscape composition with balanced horizon"
+            if is_landscape else
+            "vertical 9:16 portrait landscape illustration with balanced margins"
         )
-        fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
-        theme_hint = "flat hand-drawn muted wax-crayon and oil-pastel picture-book illustration for a Thai mother-and-child reflection audiobook (planting a small tree, sunlit wildflowers, cozy modest daily life, calm nature)"
+        style_prefix = LUKTHAM_NATURE_STYLE_PREFIX
+        style_suffix = f"{frame_tag}, {LUKTHAM_NATURE_HARD_EXCLUSION}"
+        fallback_pool = list(LUKTHAM_NATURE_VISUAL_PROMPTS)
+        theme_hint = (
+            "serene ambient nature and peaceful landscape backgrounds in oil pastel, soft crayon, and warm oil painting illustration style "
+            "(misty morning hills, sunlight filtering through trees, calm river or pond, wildflowers, golden hour sky, quiet garden path, "
+            "rain on leaves, warm sunset clouds, serene empty wooden bench under a tree — strictly ZERO humans and ZERO animals)"
+        )
     else:
-        style_prefix = "flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on textured cream cotton sketchbook paper"
-        style_suffix = (
-            f"chalky grainy matte crayon strokes, serene ancient Indian forest monastery and Bodhi tree atmosphere, "
-            f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, peaceful contemplative healing mood, "
-            f"modest full-coverage saffron-ochre traditional robes when distant figures appear, {frame_tag}, no text, no watermark, no letters"
+        frame_tag = (
+            "wide 16:9 panoramic storybook composition with generous empty headroom above subjects in the middle horizontal band"
+            if is_landscape else
+            "vertical 9:16 portrait storybook illustration with balanced margins"
         )
-        fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
-        theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in flat warm wax crayon and oil pastel art)"
+        if is_book:
+            style_prefix = "flat hand-drawn pastel wax crayon and colored pencil picture-book illustration on textured cream cotton sketchbook paper"
+            style_suffix = (
+                f"chalky grainy matte crayon strokes, cozy muted earthy honey-amber peach and sage-green palette, "
+                f"modest full-sleeve cotton clothing when distant figures appear, relaxed empty hands at sides, gentle warm lighting, "
+                f"{frame_tag}, no text, no watermark, no letters"
+            )
+            fallback_pool = list(COZY_BOOK_VISUAL_PROMPTS)
+            theme_hint = "flat hand-drawn muted wax-crayon and oil-pastel picture-book illustration for a Thai mother-and-child reflection audiobook (planting a small tree, sunlit wildflowers, cozy modest daily life, calm nature)"
+        else:
+            style_prefix = "flat hand-drawn warm wax crayon and soft oil pastel picture-book illustration on textured cream cotton sketchbook paper"
+            style_suffix = (
+                f"chalky grainy matte crayon strokes, serene ancient Indian forest monastery and Bodhi tree atmosphere, "
+                f"warm honey-amber clay oil lamp glow contrasting soft muted dusty-indigo twilight shadows, peaceful contemplative healing mood, "
+                f"modest full-coverage saffron-ochre traditional robes when distant figures appear, {frame_tag}, no text, no watermark, no letters"
+            )
+            fallback_pool = list(FALLBACK_VISUAL_PROMPTS)
+            theme_hint = "serene ancient Buddhist Tripitaka illustrated storybook (ancient Indian forest, Bodhi tree, lotus pond, sandstone stupa, glowing clay oil lamps, peaceful nature, rendered in flat warm wax crayon and oil pastel art)"
 
     buckets = _v126_build_time_window_buckets(segments, seg_durs, n_images, max_excerpt=260)
     keys = list(pure_engine._get_gemini_keys() or [])
@@ -2524,19 +2753,33 @@ def _v126_plan_scene_matched_prompts(
                 f"{j + 1}. {buckets[st + j] or '(continuous calm transition)'}"
                 for j in range(need)
             )
-            prompt = (
-                f"You are a warm healing picture-book illustrator creating {need} English wax crayon and oil pastel illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
-                f"Theme: {theme_hint}\n"
-                f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English illustration scene prompt per number.\n"
-                f"Rules:\n"
-                f"1. Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, quiet desk, lotus, forest, rain, cozy home).\n"
-                f"2. Describe every scene purely as a flat, cozy, hand-drawn wax crayon and soft oil pastel picture-book illustration on textured cream paper with chalky matte strokes and muted pastel colors.\n"
-                f"3. FRAMING FOR 16:9 SAFE CROP: Because FLUX outputs 1:1 before cropping to landscape, ALWAYS use wide scenic framing or medium-wide views with generous empty sky/ceiling headroom above any figure, placing people/key objects cleanly in the middle horizontal band (never tight close-ups of faces or hands).\n"
-                f"4. MODESTY & CLEAN ANATOMY: When people appear, keep them small or medium-distant in modest full-sleeve cotton clothes (or traditional saffron robes for Tripitaka), with arms resting naturally at their sides and empty hands (do NOT put random objects in characters' hands unless directly required by the narration).\n"
-                f"5. POSITIVE-ONLY PROMPTING: Write ONLY positive visual descriptions inside each output string. NEVER put negative phrases like 'NO photo', 'NO bare skin', 'NO close-up hands', or camera terms ('35mm', 'bokeh', 'DSLR') inside the output prompts because FLUX has no negative prompt channel.\n"
-                f'Return ONLY a JSON array of exactly {need} concise English strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
-                f"Narration excerpts:\n{scene_lines}"
-            )
+            if is_luktham_nature:
+                prompt = (
+                    f"You are a serene nature landscape painter creating {need} English oil pastel, soft crayon, and warm oil painting illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
+                    f"Theme: {theme_hint}\n"
+                    f"Read each numbered Thai narration excerpt below and translate its emotional mood or metaphor into 1 distinct, peaceful EMPTY NATURE LANDSCAPE illustration prompt per number.\n"
+                    f"Rules:\n"
+                    f"1. MEDIUM & TEXTURE: Every scene must be an oil pastel and warm oil painting illustration with soft crayon texture, visible gentle brushstrokes, warm comforting storybook atmosphere, and soft natural lighting.\n"
+                    f"2. PURE AMBIENT NATURE ONLY: Depict purely ambient nature, landscapes, and tranquil scenic backgrounds (e.g., misty morning hills, sunlight filtering through trees, calm river or pond, wildflowers, golden hour sky, quiet garden path, rain on leaves, warm sunset clouds, serene empty wooden bench under a tree).\n"
+                    f"3. HARD EXCLUSION (ZERO HUMANS & ZERO ANIMALS): NEVER depict ANY people, human figures, silhouettes, hands, faces, children, mothers, animals, birds, cats, dogs, pets, or insects. Even if the Thai narration is a conversation between mother and child, express the mood strictly through empty nature, light, sky, water, trees, and flowers.\n"
+                    f"4. CLEAN COMPOSITION: Use calm panoramic scenic views with balanced horizon and soft natural light. NEVER use camera or photo terms ('35mm', 'bokeh', 'DSLR', 'photorealistic', '3D render').\n"
+                    f'Return ONLY a JSON array of exactly {need} concise English nature scene strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
+                    f"Narration excerpts (for mood/metaphor only — zero humans/animals in output):\n{scene_lines}"
+                )
+            else:
+                prompt = (
+                    f"You are a warm healing picture-book illustrator creating {need} English wax crayon and oil pastel illustration prompts for Cloudflare FLUX (scene {st + 1}-{en} of {n_images}).\n"
+                    f"Theme: {theme_hint}\n"
+                    f"Read each numbered Thai narration excerpt below and create 1 distinct, concrete English illustration scene prompt per number.\n"
+                    f"Rules:\n"
+                    f"1. Match the exact metaphor/mood/object mentioned in each excerpt (e.g. planting a tree, quiet desk, lotus, forest, rain, cozy home).\n"
+                    f"2. Describe every scene purely as a flat, cozy, hand-drawn wax crayon and soft oil pastel picture-book illustration on textured cream paper with chalky matte strokes and muted pastel colors.\n"
+                    f"3. FRAMING FOR 16:9 SAFE CROP: Because FLUX outputs 1:1 before cropping to landscape, ALWAYS use wide scenic framing or medium-wide views with generous empty sky/ceiling headroom above any figure, placing people/key objects cleanly in the middle horizontal band (never tight close-ups of faces or hands).\n"
+                    f"4. MODESTY & CLEAN ANATOMY: When people appear, keep them small or medium-distant in modest full-sleeve cotton clothes (or traditional saffron robes for Tripitaka), with arms resting naturally at their sides and empty hands (do NOT put random objects in characters' hands unless directly required by the narration).\n"
+                    f"5. POSITIVE-ONLY PROMPTING: Write ONLY positive visual descriptions inside each output string. NEVER put negative phrases like 'NO photo', 'NO bare skin', 'NO close-up hands', or camera terms ('35mm', 'bokeh', 'DSLR') inside the output prompts because FLUX has no negative prompt channel.\n"
+                    f'Return ONLY a JSON array of exactly {need} concise English strings (25-45 words each): ["prompt 1", "prompt 2", ...]\n\n'
+                    f"Narration excerpts:\n{scene_lines}"
+                )
             from gemini_client import generate_content_with_rotation
 
             def _validate_batch(raw_t: str) -> Tuple[bool, Any, str]:

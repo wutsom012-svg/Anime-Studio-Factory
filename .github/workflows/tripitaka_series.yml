@@ -1,10 +1,12 @@
 name: 📖 Tripitaka SuttaCentral Studio (สารคดีพระไตรปิฎกต่อเนื่อง + Drive แยกโฟลเดอร์)
 
 on:
+  schedule:
+    - cron: '0 1 * * *' # 08:00 UTC+7 (Asia/Bangkok) daily
   workflow_dispatch:
     inputs:
       target_ref:
-        description: '1. รหัสพระสูตร เช่น mn1, mn61, dn16 หรือ mn1:2 (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)'
+        description: '1. รหัสพระสูตร เช่น ud1.1, mn1, dn16 หรือ ud1.1:2 (เว้นว่าง = รันตอนถัดไปอัตโนมัติ)'
         required: false
         type: string
         default: ''
@@ -17,11 +19,11 @@ on:
         description: '3. หมวดพระไตรปิฎก (กรณีรันต่อเนื่อง)'
         required: true
         type: choice
-        default: '📘 มัชฌิมนิกาย เล่ม 12-14 (mn)'
+        default: '🪷 อุทาน เล่ม 25 (ud)'
         options:
+          - '🪷 อุทาน เล่ม 25 (ud)'
           - '📘 มัชฌิมนิกาย เล่ม 12-14 (mn)'
           - '📜 ทีฆนิกาย เล่ม 9-11 (dn)'
-          - '🪷 อุทาน เล่ม 25 (ud)'
           - '✨ อิติวุตตกะ เล่ม 25 (iti)'
       chunk_mode:
         description: '4. รูปแบบการแบ่งตอนต่อคลิป'
@@ -32,6 +34,14 @@ on:
           - '🎬 แบ่งตอนละ ~2,400 ตัวอักษร (ละเอียดต่อเนื่อง)'
           - '📖 แบ่งตอนละ ~3,600 ตัวอักษร (กระชับขึ้น)'
           - '⚡ สรุปจบทั้งพระสูตรใน 1 คลิป'
+      script_mode:
+        description: '4.1 รูปแบบการเรียบเรียงบท (เจาะเกลาเล่าเรื่องอิงพระสูตรเป๊ะ หรืออ่านตรงฉบับ 100%)'
+        required: false
+        type: choice
+        default: '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
+        options:
+          - '✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)'
+          - '📜 อ่านตรงฉบับ 100% (VERBATIM)'
       voice_style:
         description: '5. เสียงผู้บรรยาย'
         required: true
@@ -108,10 +118,10 @@ jobs:
         run: |
           RAW_NK="${{ inputs.nikaya_group }}"
           case "$RAW_NK" in
+            *"(mn)"*|*"มัชฌิมนิกาย"*) CODE_NK="mn" ;;
             *"(dn)"*|*"ทีฆนิกาย"*) CODE_NK="dn" ;;
-            *"(ud)"*|*"อุทาน"*) CODE_NK="ud" ;;
             *"(iti)"*|*"อิติวุตตกะ"*) CODE_NK="iti" ;;
-            *) CODE_NK="mn" ;;
+            *) CODE_NK="ud" ;;
           esac
 
           RAW_CK="${{ inputs.chunk_mode }}"
@@ -119,6 +129,12 @@ jobs:
             *"สรุปจบทั้งพระสูตร"*) CODE_CK="WHOLE_SUTTA" ;;
             *"3,600"*) CODE_CK="PARTS_3600" ;;
             *) CODE_CK="PARTS_2400" ;;
+          esac
+
+          RAW_SM="${{ inputs.script_mode }}"
+          case "$RAW_SM" in
+            *"VERBATIM"*|*"อ่านตรงฉบับ"*) CODE_SM="VERBATIM" ;;
+            *) CODE_SM="GROUNDED_STORYTELLING" ;;
           esac
 
           RAW_VOICE="${{ inputs.voice_style }}"
@@ -135,9 +151,10 @@ jobs:
 
           echo "TRIPITAKA_NIKAYA=${CODE_NK}" >> "$GITHUB_ENV"
           echo "TRIPITAKA_CHUNK_MODE=${CODE_CK}" >> "$GITHUB_ENV"
+          echo "SUTTA_SCRIPT_MODE=${CODE_SM}" >> "$GITHUB_ENV"
           echo "DHARMA_VOICE_NAME=${CODE_VOICE}" >> "$GITHUB_ENV"
           echo "EXECUTION_STAGE=${CODE_STAGE}" >> "$GITHUB_ENV"
-          echo "📖 [SuttaCentral Studio] NIKAYA=${CODE_NK} | CHUNK=${CODE_CK} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
+          echo "📖 [SuttaCentral Studio] NIKAYA=${CODE_NK} | CHUNK=${CODE_CK} | SCRIPT_MODE=${CODE_SM} | VOICE=${CODE_VOICE} | STAGE=${CODE_STAGE}"
 
       - name: Checkout Repo
         uses: actions/checkout@v4

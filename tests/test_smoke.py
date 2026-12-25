@@ -1043,5 +1043,248 @@ class TestTwoStageDraftFinalBrandingAndElevenLabs(unittest.TestCase):
             self.assertAlmostEqual(ts_data["turns"][0]["silence_after_sec"], 0.60, places=2)
 
 
+class TestLukthamNatureAndSuttaCentralUpgrades(unittest.TestCase):
+    def test_luktham_prompt_builder_enforces_nature_theme_and_forbids_humans_animals(self):
+        import dharma_pure_60s_engine as pure_eng
+        import gemini_client
+
+        captured_llm_prompts = []
+
+        def fake_rot(prompt, **kwargs):
+            captured_llm_prompts.append(str(prompt))
+            val = [
+                "misty morning hills with soft golden sunrise light drifting over quiet valleys",
+                "calm lotus pond reflecting warm sunset clouds beside a quiet wooden garden bench",
+            ]
+            return "", {"ok": True, "value": val, "model": "mock-gemini"}
+
+        with mock.patch.object(pure_eng, "_get_gemini_keys", return_value=["AIzaFakeKey1"]), \
+                mock.patch.object(gemini_client, "generate_content_with_rotation", side_effect=fake_rot):
+            luktham_prompts = eng._v126_plan_scene_matched_prompts(
+                ["ลูกถามเรื่องความสบายใจ", "แม่เล่าเรื่องธรรมชาติยามเช้า"],
+                [10.0, 10.0],
+                2,
+                pure_eng,
+                is_landscape=True,
+                is_book=True,
+                is_luktham_nature=True,
+            )
+
+        self.assertEqual(len(captured_llm_prompts), 1)
+        llm_p = captured_llm_prompts[0].lower()
+        self.assertIn("oil pastel", llm_p)
+        self.assertIn("crayon", llm_p)
+        self.assertIn("oil painting", llm_p)
+        self.assertIn("zero humans", llm_p)
+        self.assertIn("zero animals", llm_p)
+
+        self.assertEqual(len(luktham_prompts), 2)
+        for p in luktham_prompts:
+            low = p.lower()
+            self.assertIn("oil pastel and oil painting illustration", low)
+            self.assertIn("soft crayon texture", low)
+            self.assertIn("no people", low)
+            self.assertIn("no human figures", low)
+            self.assertIn("no silhouettes", low)
+            self.assertIn("no animals", low)
+            self.assertIn("no birds", low)
+            self.assertIn("no insects", low)
+            self.assertIn("no text, no watermark, no letters", low)
+
+        # Zero-LLM planner in Luktham mode must also enforce nature prefix + hard exclusion
+        zero_llm = eng._plan_visual_prompts_zero_llm(3, is_landscape=True, is_luktham_nature=True)
+        self.assertEqual(len(zero_llm), 3)
+        for zp in zero_llm:
+            low = zp.lower()
+            self.assertIn("oil pastel and oil painting illustration", low)
+            self.assertIn("no people", low)
+            self.assertIn("no animals", low)
+
+    def test_non_luktham_tripitaka_prompts_remain_unchanged(self):
+        import dharma_pure_60s_engine as pure_eng
+        import gemini_client
+
+        captured_llm_prompts = []
+
+        def fake_rot(prompt, **kwargs):
+            captured_llm_prompts.append(str(prompt))
+            val = [
+                "ancient Indian forest monastery grove with sacred Bodhi tree and glowing clay oil lamp",
+                "quiet lotus pond inside sandstone temple courtyard at dusty-indigo twilight",
+            ]
+            return "", {"ok": True, "value": val, "model": "mock-gemini"}
+
+        with mock.patch.object(pure_eng, "_get_gemini_keys", return_value=["AIzaFakeKey1"]), \
+                mock.patch.object(gemini_client, "generate_content_with_rotation", side_effect=fake_rot):
+            trip_prompts = eng._v126_plan_scene_matched_prompts(
+                ["พระผู้มีพระภาคประทับ ณ พระเชตวัน", "พระองค์ตรัสสอนเรื่องสติ"],
+                [10.0, 10.0],
+                2,
+                pure_eng,
+                is_landscape=True,
+                is_book=False,
+                is_luktham_nature=False,
+            )
+
+        self.assertEqual(len(captured_llm_prompts), 1)
+        self.assertIn("Tripitaka", captured_llm_prompts[0])
+        self.assertNotIn("ZERO HUMANS", captured_llm_prompts[0])
+        for tp in trip_prompts:
+            self.assertIn("ancient Indian forest monastery", tp)
+            self.assertIn("saffron-ochre traditional robes", tp)
+            self.assertNotIn("no animals, no birds", tp.lower())
+
+    def test_vision_qc_rubric_luktham_vs_non_luktham(self):
+        import audiobook_qc_agent as qc_ag
+
+        with tempfile.TemporaryDirectory() as td:
+            shot_p = Path(td) / "shot_01.jpg"
+            Image.new("RGB", (640, 360), (140, 170, 130)).save(shot_p, format="JPEG")
+
+            captured_prompts = []
+            repair_flux_prompts = []
+
+            def fake_rot(parts=None, **kwargs):
+                txt = str((parts or [{}])[0].get("text") or "")
+                captured_prompts.append(txt)
+                # Round 1 flags shot 1 so repair prompt composition is also verified
+                if len(captured_prompts) == 1:
+                    return "", {
+                        "ok": True,
+                        "value": [{"shot": 1, "reason": "human silhouette detected", "fix_prompt": "calm sunlit meadow with wildflowers"}],
+                        "model": "mock-vision",
+                    }
+                return "", {"ok": True, "value": [], "model": "mock-vision"}
+
+            class FakeSMC:
+                def generate_flux_image_failfast(self, prompt, out_p, size, idx, timeout, fb):
+                    repair_flux_prompts.append(str(prompt))
+                    Image.new("RGB", size, (160, 180, 140)).save(out_p, format="JPEG")
+                    return True
+
+            # 1) is_luktham_nature=True: must forbid humans/animals/photorealism, NOT fail for lacking characters, and never mention clothing in repairs
+            with mock.patch.object(qc_ag, "generate_content_with_rotation", side_effect=fake_rot):
+                res_luk = qc_ag.qc_and_repair_shots_vision(
+                    [shot_p],
+                    ["แม่ตอบลูกเรื่องใจสงบ"],
+                    f"wide 16:9 panoramic landscape, {eng.LUKTHAM_NATURE_HARD_EXCLUSION}",
+                    f"{eng.LUKTHAM_NATURE_STYLE_PREFIX}, misty hills, {eng.LUKTHAM_NATURE_HARD_EXCLUSION}",
+                    is_book=True,
+                    width=1280,
+                    height=720,
+                    keys=["AIzaFakeKey1"],
+                    smc=FakeSMC(),
+                    max_rounds=2,
+                    is_luktham_nature=True,
+                )
+            self.assertEqual(res_luk["status"], "OK")
+            luk_rubric = captured_prompts[0].lower()
+            self.assertIn("zero humans", luk_rubric)
+            self.assertIn("zero animals", luk_rubric)
+            self.assertIn("photorealistic", luk_rubric)
+            self.assertIn("do not fail images for lacking characters", luk_rubric)
+            self.assertEqual(len(repair_flux_prompts), 1)
+            rep_low = repair_flux_prompts[0].lower()
+            self.assertIn("oil pastel and oil painting illustration", rep_low)
+            self.assertIn("no people", rep_low)
+            self.assertIn("no animals", rep_low)
+            self.assertNotIn("cotton clothing", rep_low)
+            self.assertNotIn("robes", rep_low)
+
+            # 2) is_luktham_nature=False (Tripitaka): existing rubric and saffron-robe guard remain untouched
+            captured_prompts.clear()
+            repair_flux_prompts.clear()
+            with mock.patch.object(qc_ag, "generate_content_with_rotation", side_effect=fake_rot):
+                qc_ag.qc_and_repair_shots_vision(
+                    [shot_p],
+                    ["พระสูตรโบราณ"],
+                    "ancient Indian forest monastery, no text, no watermark, no letters",
+                    "ancient Indian forest clearing, no text, no watermark, no letters",
+                    is_book=False,
+                    width=1280,
+                    height=720,
+                    keys=["AIzaFakeKey1"],
+                    smc=FakeSMC(),
+                    max_rounds=2,
+                    is_luktham_nature=False,
+                )
+            non_luk_rubric = captured_prompts[0]
+            self.assertIn("People/monks are ALLOWED", non_luk_rubric)
+            self.assertNotIn("ZERO HUMANS & ZERO ANIMALS", non_luk_rubric)
+            self.assertEqual(len(repair_flux_prompts), 1)
+            self.assertIn("saffron-ochre traditional robes", repair_flux_prompts[0])
+
+    def test_udana_uid_formatting_parsing_and_sc_data_vagga_fallback(self):
+        import tripitaka_84000_engine as trip_eng
+
+        self.assertEqual(trip_eng.format_sutta_uid("ud", 1), "ud1.1")
+        self.assertEqual(trip_eng.format_sutta_uid("ud", 10), "ud1.10")
+        self.assertEqual(trip_eng.format_sutta_uid("ud", 11), "ud2.1")
+        self.assertEqual(trip_eng.format_sutta_uid("ud", 13), "ud2.3")
+        self.assertEqual(trip_eng.format_sutta_uid("ud", 80), "ud8.10")
+        self.assertEqual(trip_eng.format_sutta_uid("mn", 1), "mn1")
+        self.assertEqual(trip_eng.format_sutta_uid("dn", 16), "dn16")
+        self.assertEqual(trip_eng.format_sutta_uid("iti", 5), "iti5")
+
+        base_cursor = dict(trip_eng.DEFAULT_CURSOR)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            nk, num, part, _ed, _note = trip_eng.parse_target_sutta("ud2.3", "", base_cursor)
+            self.assertEqual((nk, num, part), ("ud", 13, 1))
+
+            nk2, num2, part2, _, _ = trip_eng.parse_target_sutta("ud2.3:2", "", base_cursor)
+            self.assertEqual((nk2, num2, part2), ("ud", 13, 2))
+
+            nk3, num3, part3, _, _ = trip_eng.parse_target_sutta("https://suttacentral.net/ud1.1/th/siam_rath", "", base_cursor)
+            self.assertEqual((nk3, num3, part3), ("ud", 1, 1))
+
+        # Verify GitHub sc-data fallback tries kn/ud/vagga2/ud2.3.html
+        tried_urls = []
+        thai_body = "<article><h1>ทัณฑสูตร</h1><p>" + ("ข้าพเจ้าได้สดับมาอย่างนี้ สมัยหนึ่งพระผู้มีพระภาคประทับอยู่ ณ พระเชตวัน " * 5) + "</p></article>"
+
+        def fake_get(url, headers=None, timeout=None):
+            tried_urls.append(url)
+            if "/kn/ud/vagga2/ud2.3.html" in url:
+                return mock.Mock(status_code=200, text=thai_body)
+            return mock.Mock(status_code=404, text="")
+
+        with mock.patch.object(trip_eng.requests, "get", side_effect=fake_get):
+            res = trip_eng._fetch_sutta_from_suttacentral("ud2.3")
+        self.assertEqual(res["uid"], "ud2.3")
+        self.assertTrue(any("/kn/ud/vagga2/ud2.3.html" in u for u in tried_urls))
+
+    def test_grounded_sutta_storytelling_cfg_and_fallback(self):
+        import dharma_pure_60s_engine as pure_eng
+        import gemini_client
+
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "SUTTA_SCRIPT_MODE", "INPUT_SCRIPT_MODE")}
+        with mock.patch.dict(os.environ, {**clean_env, "SUTTA_SCRIPT_MODE": "✨ ดึงเป๊ะ + เจาะเกลาเล่าเรื่อง (GROUNDED_STORYTELLING)"}, clear=True):
+            self.assertEqual(eng.resolve_runtime_cfg()["sutta_script_mode"], "GROUNDED_STORYTELLING")
+        with mock.patch.dict(os.environ, {**clean_env, "SUTTA_SCRIPT_MODE": "VERBATIM"}, clear=True):
+            self.assertEqual(eng.resolve_runtime_cfg()["sutta_script_mode"], "VERBATIM")
+
+        sample_thai = "ครั้งหนึ่งพระผู้มีพระภาคประทับอยู่ ณ พระเชตวัน อารามของอนาถบิณฑิกเศรษฐี ใกล้เมืองสาวัตถี " * 6
+        raw_src = "ข้าพเจ้าได้สดับมาอย่างนี้ สมัยหนึ่งพระผู้มีพระภาคประทับอยู่ ณ พระเชตวัน..."
+
+        def fake_rot_ok(prompt, **kwargs):
+            val = kwargs["validator"]("### บทนำ\n- **เล่าเรื่อง**: " + sample_thai + " พระองค์ทรงชี้ถึงความไม่ประมาท")
+            self.assertTrue(val[0])
+            return "", {"ok": True, "value": val[1], "model": "mock-gemini"}
+
+        with mock.patch.object(pure_eng, "_get_gemini_keys", return_value=["AIzaFakeKey1"]), \
+                mock.patch.object(gemini_client, "generate_content_with_rotation", side_effect=fake_rot_ok):
+            story, ok = eng._build_grounded_sutta_storytelling(raw_src, "ud1.1", "โพธิสูตรที่ 1", "Paṭhamabodhisutta", "", pure_eng)
+        self.assertTrue(ok)
+        self.assertNotIn("###", story)
+        self.assertNotIn("**", story)
+        self.assertNotIn("ทรงชี้ถึง", story)
+
+        # Failure falls back cleanly to verbatim source text
+        with mock.patch.object(pure_eng, "_get_gemini_keys", return_value=["AIzaFakeKey1"]), \
+                mock.patch.object(gemini_client, "generate_content_with_rotation", return_value=("", {"ok": False, "error": "quota"})):
+            fb_txt, ok_fb = eng._build_grounded_sutta_storytelling(raw_src, "ud1.1", "โพธิสูตรที่ 1", "", "", pure_eng)
+        self.assertFalse(ok_fb)
+        self.assertEqual(fb_txt, raw_src)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
