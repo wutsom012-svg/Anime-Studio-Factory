@@ -404,8 +404,9 @@ def main():
     # 1. สร้าง BGM (ลอง Lyria ก่อน -> สำรองด้วย Ambient Pad นุ่มๆ)
     used_lyria = try_generate_lyria_bgm(theme, bgm_wav, tmp_dir, total_dur=total_dur)
     if not used_lyria:
-        print("🎹 สลับไปสังเคราะห์เพลง Ambient Pad + Reverb แบบนุ่ม (Zero-Quota Fallback)...", flush=True)
-        assert synthesize_procedural_bgm(theme, bgm_wav, tmp_dir), "❌ สร้างเพลง Ambient Fallback ไม่สำเร็จ"
+        print("🔇 ไม่มีเพลง BGM จริง -> ข้ามการมิกซ์เพื่อคงเสียงพากย์ใสไร้เสียงอื้อ", flush=True)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return
 
     # 2. สร้างแทร็กซาวด์เปลี่ยนฉาก (Transition SFX)
     has_sfx = build_sfx_track(theme, total_dur, scene_cuts, sfx_wav, tmp_dir)

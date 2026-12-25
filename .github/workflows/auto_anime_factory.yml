@@ -225,7 +225,7 @@ jobs:
     - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
       env:
         GAS_URL: ${{ secrets.GAS_URL }}
-        CINEMA_FX_BGM: ${{ needs.plan-and-script.outputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+        CINEMA_FX_BGM: 'BGM_ONLY'
         VOICE_TONE: ${{ needs.plan-and-script.outputs.voice_tone || 'GEMINI_ANIME_AUTO' }}
         AUDIO_PODCAST_EQ: 'true'
         CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
@@ -245,7 +245,7 @@ jobs:
         EP_NUMBER: ${{ needs.plan-and-script.outputs.ep_number }}
         ASPECT_RATIO: ${{ needs.plan-and-script.outputs.aspect_ratio }}
         VOICE_GENDER: ${{ needs.plan-and-script.outputs.voice_gender }}
-        SHOW_SUBTITLES: ${{ (github.event.inputs.show_subtitles != 'false' && 'true' || 'false') }}
+        SHOW_SUBTITLES: ${{ inputs.show_subtitles == false && 'false' || 'true' }}
         STYLE_BLUEPRINT: ${{ (github.event.inputs.style_blueprint || '') }}
       run: python scripts/render_from_sheet.py
     - name: Render Final MP4 via HyperFrames CLI
@@ -255,7 +255,7 @@ jobs:
     - name: Mix BGM & Transition SFX (Lyria AI + Ambient Fallback)
       env:
         GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-        CINEMA_FX_BGM: ${{ needs.plan-and-script.outputs.cinema_fx_bgm || 'AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)' }}
+        CINEMA_FX_BGM: 'BGM_ONLY'
       run: python scripts/mix_bgm_sfx.py
     - name: Upload MP4 Artifact
       uses: actions/upload-artifact@v4

@@ -25,7 +25,7 @@ EP_NUMBER = os.getenv("EP_NUMBER", "LATEST").strip()
 ASPECT_RATIO = os.getenv("ASPECT_RATIO", "9:16").strip()
 VOICE_GENDER = os.getenv("VOICE_GENDER", "MALE").upper().strip()
 VOICE_RATE = os.getenv("VOICE_RATE", "+6%").strip()
-SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() == "true"
+SHOW_SUBTITLES = os.getenv("SHOW_SUBTITLES", "true").lower().strip() not in ("false", "0", "no", "off")
 STYLE_BLUEPRINT_RAW = os.getenv("STYLE_BLUEPRINT", "").strip()
 
 DEFAULT_BLUEPRINT = {
@@ -452,9 +452,9 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
     .hud-inner {{ display: flex; justify-content: space-between; align-items: center; }}
     .badge {{ background: rgba(10,15,28,0.85); border: 2px solid {badge_border}; padding: 10px 22px; border-radius: 14px; font-size: {26 if is_portrait else 22}px; font-weight: 800; color: {badge_border}; max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
     .timer {{ font-size: {28 if is_portrait else 22}px; font-weight: 800; color: #facc15; background: rgba(10,15,28,0.85); padding: 10px 20px; border-radius: 14px; border: 2px solid #facc15; }}
-    .sub-clip {{ position: absolute; inset: 0; pointer-events: none; z-index: 35; }}
-    .sub-inner {{ position: absolute; top: {sub_y}%; left: {140 if is_portrait else 90}px; right: {140 if is_portrait else 90}px; width: auto; margin-top: -54px; visibility: hidden; }}
-    .subtitle-box {{ text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(2, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.95), 0 0 {max(3, round(stroke_w))}px {sub_stroke}; }}
+    .sub-clip {{ position: absolute; inset: 0; pointer-events: none; z-index: 9999 !important; }}
+    .sub-inner {{ position: absolute; top: {sub_y}%; left: 50px; right: 50px; width: auto; margin-top: -54px; visibility: hidden; text-align: center; }}
+    .subtitle-box {{ display: inline-block; max-width: 94%; background: rgba(6,10,18,0.74); padding: 14px 26px; border-radius: 18px; text-align: center; font-size: {sub_size}px; font-weight: 900; line-height: 1.38; color: {sub_color}; -webkit-text-stroke: {max(2, round(stroke_w * 0.45, 1))}px {sub_stroke}; paint-order: stroke fill; text-shadow: 0 6px 20px rgba(0,0,0,0.95), 0 0 {max(3, round(stroke_w))}px {sub_stroke}; }}
     .hl {{ {hl_css} }}
   
 
