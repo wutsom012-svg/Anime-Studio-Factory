@@ -32,24 +32,26 @@ FREE_KEY_ENV_VARS: Tuple[str, ...] = (
 DEFAULT_TEXT_MODELS: Tuple[str, ...] = (
     "gemini-4-helium",
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
     "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
 )
 TIER_STORY_SCRIPT: Tuple[str, ...] = (
     "gemini-4-helium",
     "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
 )
 TIER_VISION_QC: Tuple[str, ...] = (
     "gemini-4-helium",
     "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
 )
 TIER_PROMPT_BATCH: Tuple[str, ...] = (
     "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
     "gemini-4-helium",
-    "gemini-3.1-flash-lite",
 )
 
 
@@ -411,7 +413,7 @@ def call_gemini_json(
 ) -> dict:
     """Backward-compatible JSON object helper for `episode_assembler.py` and `rig_builder.py`."""
     keys = load_api_keys()
-    models = ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash")
+    models = ("gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash")
     print(f"🔑 Loaded {len(keys)} Gemini API key(s) for rotation.", flush=True)
 
     def _validate_dict(raw_t: str) -> Tuple[bool, Any, str]:

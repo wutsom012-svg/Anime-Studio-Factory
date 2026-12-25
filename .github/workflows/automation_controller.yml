@@ -18,6 +18,7 @@ on:
         required: false
         default: ENABLE_TRIPITAKA_UD
         options:
+          - MASTER_ENABLED
           - ENABLE_TRIPITAKA_UD
           - ENABLE_HISTORY_LONGFORM
           - ENABLE_ENGLISH_DIALOGUE_AB
@@ -80,6 +81,9 @@ jobs:
               ;;
             TOGGLE_SINGLE)
               set_var "$CHANNEL" "$VALUE"
+              if [ "$CHANNEL" != "MASTER_ENABLED" ] && [ "$VALUE" = "true" ]; then
+                set_var MASTER_ENABLED true
+              fi
               ;;
             *)
               echo "::error::action ไม่ถูกต้อง: $ACTION"; exit 1 ;;

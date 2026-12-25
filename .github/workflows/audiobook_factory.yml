@@ -167,7 +167,7 @@ jobs:
           if [ ! -d node_modules/playwright ]; then
             npm install --no-save playwright >/dev/null
           fi
-          npx playwright install chromium >/dev/null
+          npx playwright install chromium --with-deps >/dev/null
 
       - name: Detect Uploaded Book File (Auto-Trigger)
         id: detect

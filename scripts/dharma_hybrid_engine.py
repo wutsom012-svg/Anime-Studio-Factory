@@ -729,7 +729,7 @@ def call_llm_for_script(full_prompt: str) -> dict:
 
     # V6.8: ให้โอกาสคีย์ฟรีวนลองสูงสุด 6 นาที (300 วิ) ก่อนตัดเข้าคีย์ Paid ตอนท้าย
     FREE_BUDGET_SEC = 0.0 if str(_v73_get_control_cfg().get("key_priority", "")).upper() == "PAID_FIRST" else 360.0
-    free_models = [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-2.5-flash", 45), ("gemini-3.1-flash-lite", 40)]
+    free_models = [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-3.1-flash-lite", 40), ("gemini-2.5-flash", 45)]
     paid_models = [("gemini-4-hydrogen", 120), ("gemini-3.8-flash", 90), ("gemini-flash-latest", 75)]
 
     t_start = time.time()
@@ -1329,7 +1329,6 @@ def _try_hf_flux(prompt: str, out_png: Path):
         return None
     endpoints = [
         "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-        "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
     ]
     for url in endpoints:
         try:
@@ -2971,7 +2970,7 @@ def _call_llm_raw_text(prompt: str) -> str:
         for rnd in range(max_rounds):
             if time.time() - t_start >= FREE_BUDGET_SEC:
                 break
-            for mdl, req_timeout in [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-2.5-flash", 45), ("gemini-3.1-flash-lite", 40)]:
+            for mdl, req_timeout in [("gemini-4-helium", 45), ("gemini-3.8-flash", 45), ("gemini-3.1-flash-lite", 40), ("gemini-2.5-flash", 45)]:
                 elapsed = time.time() - t_start
                 remain = FREE_BUDGET_SEC - elapsed
                 if remain < 15:
@@ -3612,6 +3611,16 @@ def _v90_dharma_pure_thai_guard(text: str, keep_pause_tag: bool = True) -> str:
     if keep_pause_tag:
         s = _re.sub(r"\[pause\]", " §§§ ", s, flags=_re.IGNORECASE)
     s = _re.sub(r"[\(\[\*][A-Za-z0-9\s,.;:'\"\-_/!]+[\)\]\*]", " ", s)
+    try:
+        import sys as _sys
+        from pathlib import Path as _Path
+        _sc_dir = str(_Path(__file__).resolve().parent)
+        if _sc_dir not in _sys.path:
+            _sys.path.insert(0, _sc_dir)
+        from thai_tts_normalizer import normalize_for_tts as _norm_tts
+        s = _norm_tts(s, mode="DHARMA")
+    except Exception:
+        pass
     s = _re.sub(r"[A-Za-z]{2,}", " ", s)
     if keep_pause_tag:
         s = s.replace("§§§", "[pause]")

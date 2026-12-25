@@ -60,7 +60,7 @@ def _call_gemini_storyboard(prompt_text: str) -> Dict[str, Any]:
 
     _, meta = generate_content_with_rotation(
         prompt_text,
-        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"),
+        models=("gemini-4-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"),
         keys=keys,
         max_keys_per_model=5,
         temperature=0.85,

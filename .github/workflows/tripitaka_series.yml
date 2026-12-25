@@ -194,7 +194,7 @@ jobs:
         if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW'
         run: |
           npm install --no-save playwright >/dev/null 2>&1
-          npx playwright install chromium >/dev/null 2>&1
+          npx playwright install chromium --with-deps >/dev/null 2>&1
 
       - name: Fetch SuttaCentral API / Cache & Build Tripitaka Bundle
         run: |
@@ -207,17 +207,6 @@ jobs:
           ASPECT_RATIO: 16:9
           SECONDS_PER_IMAGE: ${{ inputs.seconds_per_image || '15' }}
           MAX_IMAGES_CAP: ${{ inputs.max_images_cap || '50' }}
-      - name: Save SuttaCentral Cursor & Cached Sutta to Repo
-        run: |
-          if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ episodes/tripitaka_book_cursor.json | grep -q .; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/
-            [ -f episodes/tripitaka_book_cursor.json ] && git add episodes/tripitaka_book_cursor.json || true
-            git commit -m "chore(tripitaka): advance SuttaCentral cursor & cache sutta [skip ci]"
-            git pull --rebase origin main || true
-            git push origin main || true
-          fi
 
       - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
         if: (env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.SKIP_HF_RENDER != 'true'
@@ -232,6 +221,19 @@ jobs:
           TG_TARGET: ${{ inputs.tg_target || 'YOUTUBE' }}
           TG_YOUTUBE_BOT_TOKEN: ${{ secrets.TG_YOUTUBE_BOT_TOKEN }}
           TG_YOUTUBE_CHAT_ID: ${{ secrets.TG_YOUTUBE_CHAT_ID }}
+
+      - name: Save SuttaCentral Cursor & Cached Sutta to Repo (only after successful delivery)
+        if: success()
+        run: |
+          if git status --porcelain episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/ episodes/tripitaka_book_cursor.json | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add episodes/tipitaka_84000_cursor.json episodes/tripitaka_library/
+            [ -f episodes/tripitaka_book_cursor.json ] && git add episodes/tripitaka_book_cursor.json || true
+            git commit -m "chore(tripitaka): advance SuttaCentral cursor & cache sutta [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main || true
+          fi
       - name: Backup Long MP4 Artifact (7d)
         if: always()
         uses: actions/upload-artifact@v4

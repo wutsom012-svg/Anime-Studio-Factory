@@ -27,13 +27,14 @@ on:
         default: ''
         type: string
   schedule:
-  - cron: '0 20 * * 0'
+  - cron: '0 20 * * 6'
 permissions:
   contents: write
 jobs:
   compile:
     if: ${{ github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_AUTO_COMPILATION == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       CHANNEL_FOLDER: ${{ github.event.inputs.channel_folder || '02_พระไตรปิฎก_SuttaCentral' }}
       DHARMA_GAS_URL: ${{ secrets.DHARMA_GAS_URL }}

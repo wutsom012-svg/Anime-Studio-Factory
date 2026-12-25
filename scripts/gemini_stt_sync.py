@@ -86,7 +86,7 @@ def align_subtitles_with_gemini_stt(audio_path: Path, raw_text: str, total_dur: 
             {"inline_data": {"mime_type": mime, "data": audio_b64}},
             {"text": prompt},
         ],
-        models=("gemini-2.5-flash", "gemini-flash-latest"),
+        models=("gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"),
         keys=keys,
         key_offset=_STT_KEY_CURSOR,
         max_keys_per_model=min(3, len(keys)),

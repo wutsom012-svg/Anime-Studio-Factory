@@ -104,7 +104,7 @@ jobs:
       - name: Install Playwright Chromium
         run: |
           npm install --no-save playwright >/dev/null 2>&1
-          npx playwright install chromium >/dev/null 2>&1
+          npx playwright install chromium --with-deps >/dev/null 2>&1
 
       - name: Render Long-Form MP4
         run: python scripts/tripitaka_audiobook_engine.py

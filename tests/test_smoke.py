@@ -1294,8 +1294,8 @@ class TestRound1MultiChannelFactory(unittest.TestCase):
         return mock.patch.dict(os.environ, base, clear=True)
 
     def test_tiers_exported(self):
-        self.assertEqual(gc.TIER_STORY_SCRIPT, ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash"))
-        self.assertEqual(gc.TIER_VISION_QC, ("gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash"))
+        self.assertEqual(gc.TIER_STORY_SCRIPT, ("gemini-4-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"))
+        self.assertEqual(gc.TIER_VISION_QC, ("gemini-4-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"))
         self.assertEqual(gc.TIER_PROMPT_BATCH[0], "gemini-3.8-flash")
         self.assertEqual(len(gc.TIER_PROMPT_BATCH), 4)
 
@@ -1376,13 +1376,26 @@ class TestRound1MultiChannelFactory(unittest.TestCase):
     def test_workflow_gates(self):
         import yaml
         wf = ROOT / ".github/workflows"
-        for name, var in (("history_longform.yml", "ENABLE_HISTORY_LONGFORM"), ("english_dialogue_ab.yml", "ENABLE_ENGLISH_DIALOGUE_AB"), ("tripitaka_series.yml", "ENABLE_TRIPITAKA_UD")):
+        scheduled = (
+            ("history_longform.yml", "ENABLE_HISTORY_LONGFORM"),
+            ("english_dialogue_ab.yml", "ENABLE_ENGLISH_DIALOGUE_AB"),
+            ("tripitaka_series.yml", "ENABLE_TRIPITAKA_UD"),
+            ("arcade_asmr_factory.yml", "ENABLE_ARCADE_ASMR"),
+            ("psych_comedy_2d.yml", "ENABLE_PSYCH_COMEDY_2D"),
+            ("dharma_friends_2d.yml", "ENABLE_DHARMA_FRIENDS_2D"),
+            ("shadian_2d_story.yml", "ENABLE_SHADIAN_2D"),
+            ("auto_compilation.yml", "ENABLE_AUTO_COMPILATION"),
+            ("auto_anime_factory.yml", "ENABLE_ANIME_FACTORY"),
+        )
+        for name, var in scheduled:
             txt = (wf / name).read_text(encoding="utf-8")
-            self.assertIn("vars.MASTER_ENABLED == 'true'", txt)
-            self.assertIn(f"vars.{var} == 'true'", txt)
+            self.assertIn("vars.MASTER_ENABLED == 'true'", txt, name)
+            self.assertIn(f"vars.{var} == 'true'", txt, name)
         self.assertNotIn("|| true", (wf / "history_longform.yml").read_text(encoding="utf-8").split("Commit Cursor")[1])
         ctl = yaml.safe_load((wf / "automation_controller.yml").read_text(encoding="utf-8"))
-        self.assertEqual(len(ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]), 9)
+        opts = ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]
+        self.assertIn("MASTER_ENABLED", opts)
+        self.assertEqual(len(opts), 10)
 
 
 class TestRound2Channels(unittest.TestCase):

@@ -59,7 +59,7 @@ def parallel_race_text(
     race_plan = [
         ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
         ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
-        ("gemini-2.5-flash", p3[0], p3[1], 3, flash_delay_sec),
+        ("gemini-3.1-flash-lite", p3[0], p3[1], 3, flash_delay_sec),
     ]
     wait_cap = min(heavy_wait_sec, 18.0)
     mode_lbl = "Helium-24H"
@@ -204,7 +204,7 @@ def pick_local_bgm(out_path, duration_sec: float = 60.0, category: str = "dharma
         try:
             from beat_analyzer import resolve_locked_bgm_path as _res_locked
             locked = _res_locked(Path(str(out_path)).parent)
-            if locked and (cat in str(locked).lower() or "dharma" not in cat):
+            if locked and cat in str(locked).lower():
                 pick = locked
         except Exception:
             pass

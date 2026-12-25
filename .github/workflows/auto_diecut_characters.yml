@@ -35,6 +35,7 @@ permissions:
 jobs:
   diecut-characters:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v4

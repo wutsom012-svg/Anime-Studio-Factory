@@ -287,7 +287,7 @@ def clean_json_text(raw: str) -> str:
 def call_hydrogen_json(prompt_text: str, keys: list[str]):
     from gemini_client import generate_content_with_rotation, parse_json_lenient
 
-    models_to_try = list(dict.fromkeys(["gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
+    models_to_try = list(dict.fromkeys(["gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", MODEL_NAME]))
 
     def _validate_game(raw_t: str):
         obj, ok = parse_json_lenient(raw_t, expect="dict")

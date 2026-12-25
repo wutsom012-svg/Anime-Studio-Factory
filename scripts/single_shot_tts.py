@@ -34,7 +34,6 @@ def _clean_thai_spoken(text: str, mode: str = "ANIME") -> str:
         hd, tl = s.split(":", 1)
         if len(re.findall(r"[A-Za-z]", hd)) >= 8 and len(re.findall(r"[\u0E00-\u0E7F]", tl)) >= 4:
             s = tl.strip()
-    s = re.sub(r"[A-Za-z]{2,}", " ", s)
     try:
         sc_dir = str(Path(__file__).resolve().parent)
         if sc_dir not in sys.path:
@@ -43,6 +42,7 @@ def _clean_thai_spoken(text: str, mode: str = "ANIME") -> str:
         s = normalize_for_tts(s, mode=mode)
     except Exception:
         pass
+    s = re.sub(r"[A-Za-z]{2,}", " ", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 
 

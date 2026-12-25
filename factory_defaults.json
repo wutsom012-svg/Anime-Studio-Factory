@@ -1,6 +1,6 @@
 {
-  "target_duration": "ภายใน 1 นาที (8-9 ซีน ~45-55 วิ)",
-  "cinema_fx_bgm": "AUTO_FULL (จัดเต็ม 2.5D + เพลง BGM & ซาวด์เปลี่ยนฉาก)",
+  "target_duration": "ภายใน 1 นาที (14-16 ซีน ~50-60 วิ)",
+  "cinema_fx_bgm": "BGM_ONLY",
   "voice_tone": "GEMINI_ANIME_AUTO",
   "voice_gender": "MALE",
   "aspect_ratio": "9:16",

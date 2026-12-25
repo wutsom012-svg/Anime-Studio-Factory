@@ -573,7 +573,7 @@ def suggest_semantic_bg_name_with_gemini(image_path: Path) -> Optional[str]:
 
     _, meta = generate_content_with_rotation(
         parts=[{"text": prompt}, {"inline_data": {"mime_type": mime, "data": b64}}],
-        models=("gemini-2.5-flash",),
+        models=("gemini-3.1-flash-lite", "gemini-2.5-flash"),
         keys=keys,
         max_keys_per_model=4,
         response_mime_type=None,

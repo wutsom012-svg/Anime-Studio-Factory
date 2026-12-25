@@ -44,7 +44,7 @@ def find_episode_recap(data: dict, ep_query: str) -> dict:
     return recaps[-1]
 
 def discover_models() -> list:
-    candidates = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+    candidates = ["gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
     try:
         r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}", timeout=15)
         if r.status_code == 200:
