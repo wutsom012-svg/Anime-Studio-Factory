@@ -499,6 +499,48 @@ def _v85_polish_anime_storyboard(result_json: dict, keys: list, api_base: str, t
     return result_json
 
 
+def _build_anime_public_api_inspiration(limit: int = 5) -> str:
+    """Opt-in, fail-open Jikan trending anime inspiration for auto_anime_factory."""
+    if os.getenv("ENABLE_PUBLIC_API_CONTEXT", "true").strip().lower() != "true":
+        return ""
+    try:
+        try:
+            from public_api_context import fetch_trending_anime_jikan
+        except ImportError:
+            from scripts.public_api_context import fetch_trending_anime_jikan
+
+        items = fetch_trending_anime_jikan(limit=limit)
+        if not isinstance(items, list) or not items:
+            return ""
+
+        lines = []
+        for item in items[:limit]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title_english") or item.get("title") or "").strip()
+            if not title:
+                continue
+            genres = [str(g).strip() for g in (item.get("genres") or []) if str(g).strip()][:3]
+            score = item.get("score")
+            meta_parts = []
+            if genres:
+                meta_parts.append(", ".join(genres))
+            if score is not None:
+                meta_parts.append(f"score {score}")
+            meta_str = f" ({' | '.join(meta_parts)})" if meta_parts else ""
+            lines.append(f"- {title}{meta_str}")
+
+        if not lines:
+            return ""
+        return (
+            "\n\n## แรงบันดาลใจแนวโน้มอนิเมะยอดนิยมปัจจุบัน (Jikan/MAL Trending — ใช้เป็นแรงบันดาลใจด้านจังหวะ โทนภาพ และการเล่าเรื่องเท่านั้น ห้ามก๊อปชื่อหรือตัวละครมีลิขสิทธิ์):\n"
+            + "\n".join(lines)
+            + "\n"
+        )
+    except Exception:
+        return ""
+
+
 def main():
     VENDOR_DIRECTOR_RULES = _load_anime_vendor_prompt_pack()
     if os.getenv("STORY_PRESET", "").strip().upper() == "ANIME_MYSTERY_LEGEND":
@@ -508,6 +550,9 @@ def main():
             "ห้ามหยิบตัวละคร ฉาก หรือพล็อตจากนิยาย/การ์ตูน/เกมที่มีลิขสิทธิ์มาเล่าซ้ำ "
             "ใช้ตัวละครและเหตุการณ์ที่สร้างขึ้นเองหรืออยู่ใน public domain เท่านั้น\n"
         )
+    trending_inspiration = _build_anime_public_api_inspiration(limit=5)
+    if trending_inspiration:
+        VENDOR_DIRECTOR_RULES += trending_inspiration
     assert GAS_URL, "❌ Missing GAS_URL secret"
     keys = [k.strip() for k in RAW_KEYS.split(",") if k.strip()]
     assert keys, "❌ Missing GEMINI_API_KEYS secret"

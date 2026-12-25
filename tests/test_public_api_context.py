@@ -458,6 +458,78 @@ class TestPublicApiContextLive(unittest.TestCase):
         self.assertIsInstance(anime, list)
 
 
+class TestPipelinePublicApiWiring(unittest.TestCase):
+    def test_history_grounding_opt_in_and_fail_open(self):
+        try:
+            import tripitaka_audiobook_engine as eng
+        except ImportError as exc:
+            self.skipTest(f"tripitaka_audiobook_engine deps unavailable: {exc}")
+
+        topic = {"title": "Pompeii", "era": "AD 79", "focus": "Mount Vesuvius"}
+
+        # Disabled via env -> no API calls, returns ""
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "false"}, clear=False):
+            with mock.patch.object(pac, "fetch_wikipedia_summary") as m_sum, mock.patch.object(
+                pac, "fetch_wikipedia_on_this_day"
+            ) as m_otd:
+                self.assertEqual(eng._build_history_public_api_grounding(topic), "")
+                m_sum.assert_not_called()
+                m_otd.assert_not_called()
+
+        # Enabled happy path -> attaches Fact Sheet
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "true"}, clear=False):
+            with mock.patch.object(
+                pac,
+                "fetch_wikipedia_summary",
+                return_value={"title": "Pompeii", "extract": "Ancient Roman city buried by Vesuvius."},
+            ), mock.patch.object(
+                pac,
+                "fetch_wikipedia_on_this_day",
+                return_value=[{"year": 79, "text": "Mount Vesuvius erupted."}],
+            ):
+                out = eng._build_history_public_api_grounding(topic)
+                self.assertIn("Wikipedia Summary (Pompeii)", out)
+                self.assertIn("On This Day [79] Mount Vesuvius erupted.", out)
+
+        # Enabled fail-open (empty or exception) -> returns ""
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "true"}, clear=False):
+            with mock.patch.object(pac, "fetch_wikipedia_summary", side_effect=RuntimeError("boom")), mock.patch.object(
+                pac, "fetch_wikipedia_on_this_day", return_value=[]
+            ):
+                self.assertEqual(eng._build_history_public_api_grounding(topic), "")
+
+    def test_anime_inspiration_opt_in_and_fail_open(self):
+        try:
+            import auto_gen_next_ep as anime_ep
+        except ImportError as exc:
+            self.skipTest(f"auto_gen_next_ep deps unavailable: {exc}")
+
+        # Disabled via env -> no API calls, returns ""
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "false"}, clear=False):
+            with mock.patch.object(pac, "fetch_trending_anime_jikan") as m_jikan:
+                self.assertEqual(anime_ep._build_anime_public_api_inspiration(limit=5), "")
+                m_jikan.assert_not_called()
+
+        # Enabled happy path -> attaches trending inspiration
+        sample = [
+            {"title": "Sousou no Frieren", "title_english": "Frieren", "genres": ["Adventure", "Fantasy"], "score": 9.3},
+            {"title": "Solo Leveling", "title_english": "", "genres": ["Action"], "score": 8.7},
+        ]
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "true"}, clear=False):
+            with mock.patch.object(pac, "fetch_trending_anime_jikan", return_value=sample) as m_jikan:
+                out = anime_ep._build_anime_public_api_inspiration(limit=5)
+                m_jikan.assert_called_once_with(limit=5)
+                self.assertIn("Frieren (Adventure, Fantasy | score 9.3)", out)
+                self.assertIn("Solo Leveling (Action | score 8.7)", out)
+
+        # Enabled fail-open (empty or exception) -> returns ""
+        with mock.patch.dict(os.environ, {"ENABLE_PUBLIC_API_CONTEXT": "true"}, clear=False):
+            with mock.patch.object(pac, "fetch_trending_anime_jikan", return_value=[]):
+                self.assertEqual(anime_ep._build_anime_public_api_inspiration(limit=5), "")
+            with mock.patch.object(pac, "fetch_trending_anime_jikan", side_effect=RuntimeError("boom")):
+                self.assertEqual(anime_ep._build_anime_public_api_inspiration(limit=5), "")
+
+
 if __name__ == "__main__":
     if "--live" in sys.argv:
         os.environ["ASF_LIVE_API_TESTS"] = "1"

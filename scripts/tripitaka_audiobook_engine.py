@@ -1953,6 +1953,53 @@ def _clean_history_spoken_thai(raw_out: str) -> str:
     return cleaned
 
 
+def _build_history_public_api_grounding(topic_obj: Dict[str, Any], custom_prompt: str = "") -> str:
+    """Opt-in, fail-open Wikipedia Fact Sheet grounding for PROMPT_HISTORY."""
+    if os.getenv("ENABLE_PUBLIC_API_CONTEXT", "true").strip().lower() != "true":
+        return ""
+    try:
+        from public_api_context import fetch_wikipedia_on_this_day, fetch_wikipedia_summary
+
+        lines: List[str] = []
+        topic_title = _topic_item_title(topic_obj)
+        summary_query = str(topic_obj.get("wiki_topic") or topic_title or custom_prompt or "").strip()
+        if summary_query:
+            try:
+                summary = fetch_wikipedia_summary(summary_query)
+            except Exception:
+                summary = None
+            if isinstance(summary, dict):
+                extract = str(summary.get("extract") or "").strip()
+                if extract:
+                    s_title = str(summary.get("title") or summary_query).strip()
+                    lines.append(f"- Wikipedia Summary ({s_title}): {extract[:450]}")
+
+        try:
+            events = fetch_wikipedia_on_this_day(limit=3)
+        except Exception:
+            events = []
+        if isinstance(events, list):
+            for ev in events[:3]:
+                if not isinstance(ev, dict):
+                    continue
+                ev_text = str(ev.get("text") or "").strip()
+                if not ev_text:
+                    continue
+                ev_year = ev.get("year")
+                prefix = f"[{ev_year}] " if ev_year is not None else ""
+                lines.append(f"- On This Day {prefix}{ev_text[:200]}")
+
+        if not lines:
+            return ""
+        return (
+            "ข้อมูลอ้างอิงเสริมจาก Wikipedia (Fact Sheet — ใช้เฉพาะส่วนที่เกี่ยวข้องเพื่อเสริมความแม่นยำทางประวัติศาสตร์):\n"
+            + "\n".join(lines)
+            + "\n\n"
+        )
+    except Exception:
+        return ""
+
+
 def _generate_history_narrative_script(
     topic_obj: Dict[str, Any],
     target_minutes: int,
@@ -1977,12 +2024,14 @@ def _generate_history_narrative_script(
     extra_line = f"คำสั่งเสริมพิเศษ: {custom_prompt.strip()}\n" if str(custom_prompt or "").strip() else ""
     era_line = f"ยุคสมัย: {era}\n" if era else ""
     focus_line = f"แกนเรื่องสำคัญ: {focus}\n" if focus else ""
+    grounding_block = _build_history_public_api_grounding(topic_obj, custom_prompt)
 
     prompt = (
         "คุณคือนักเขียนบทสารคดีประวัติศาสตร์ชั้นครู ถ่ายทอดเรื่องราวประวัติศาสตร์โลกและประวัติศาสตร์ไทยแบบลึกซึ้ง น่าติดตาม "
         "อิงข้อเท็จจริงทางประวัติศาสตร์ที่ตรวจสอบได้จริง ด้วยน้ำเสียงผู้บรรยายสารคดีที่สุขุม ลุ่มลึก และเป็นภาษาพูดคนจริง\n\n"
         f"หัวข้อสารคดี: {topic_title}\n"
         f"{era_line}{focus_line}{extra_line}"
+        f"{grounding_block}"
         f"ความยาวเป้าหมาย: บทพูดต่อเนื่องสำหรับคลิปยาวประมาณ {target_min} นาที (~{target_chars:,} ตัวอักษรภาษาไทย)\n\n"
         "โครงสร้างการเล่าเรื่องต่อเนื่องแบบไร้รอยต่อ:\n"
         "1. เปิดเรื่องด้วยการพาผู้ฟังเข้าไปอยู่ในบรรยากาศสถานที่และช่วงเวลาจริงทางประวัติศาสตร์ทันที (ห้ามใช้คำคลิกเบต เช่น หยุดดูด่วน หรือ ห้ามพลาด)\n"
