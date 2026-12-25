@@ -17,3 +17,11 @@
 | `dharma/bgm_dharma_01_EP40_Section01.mp3` | `archive.org/KalamFalsfa_EP40` | `CC-BY/PD` | `EP40 Section01.mp3` |
 | `dharma/bgm_dharma_02_EP41_Section01.mp3` | `archive.org/KalamFalsfa_EP41` | `CC-BY/PD` | `EP41 Section01.mp3` |
 | `dharma/bgm_dharma_03_clean_piano_theme_1.mp3` | `Built-in Clean Chord Synth` | `CC0` | `preset_dharma_1` |
+| `anime/bgm_anime_01_Strength_of_the_Titans.mp3` | `FreePD.com (archive.org/details/freepd) — Kevin MacLeod` | `CC0-1.0 (Public Domain)` | `epic/Strength of the Titans.mp3` |
+| `anime/bgm_anime_02_Battle_Ready.mp3` | `FreePD.com (archive.org/details/freepd)` | `CC0-1.0 (Public Domain)` | `epic/Battle Ready.mp3` |
+| `anime/bgm_anime_03_Beginning_of_Conflict.mp3` | `FreePD.com (archive.org/details/freepd) — Rafael Krux` | `CC0-1.0 (Public Domain)` | `scoring/Beginning of Conflict.mp3` |
+| `anime/bgm_anime_04_Dark_Hallway.mp3` | `FreePD.com (archive.org/details/freepd) — Kevin MacLeod` | `CC0-1.0 (Public Domain)` | `misc/Dark Hallway.mp3` |
+| `dharma/bgm_dharma_01_River_Meditation.mp3` | `FreePD.com (archive.org/details/freepd) — Jason Shaw` | `CC0-1.0 (Public Domain)` | `misc/River Meditation.mp3` |
+| `dharma/bgm_dharma_02_Infinite_Peace.mp3` | `FreePD.com (archive.org/details/freepd) — Kevin MacLeod` | `CC0-1.0 (Public Domain)` | `misc/Infinite Peace.mp3` |
+| `dharma/bgm_dharma_03_Calm_Sketch_for_Piano.mp3` | `FreePD.com (archive.org/details/freepd) — Kevin MacLeod` | `CC0-1.0 (Public Domain)` | `Page2/Calm Sketch for Piano.mp3` |
+| `dharma/bgm_dharma_04_Piano_Magic_Motive.mp3` | `FreePD.com (archive.org/details/freepd) — Kevin MacLeod` | `CC0-1.0 (Public Domain)` | `romantic/Piano Magic Motive.mp3` |
