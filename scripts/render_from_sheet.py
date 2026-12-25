@@ -371,17 +371,43 @@ def build_v27_cf_html(ep_id: str, ep_label: str, ep_title: str, scenes: list, ti
       </div>
     </div>""")
 
-        gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.18 }}, {st});')
-        if img_file:
-            mot = sc.get("camera_motion", "zoom_in")
-            if mot == "zoom_out":
-                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.18, x: 0 }}, {{ scale: 1.04, x: 0, duration: {du}, ease: "none" }}, {st});')
-            elif mot == "pan_right":
-                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.14, x: -28 }}, {{ scale: 1.14, x: 28, duration: {du}, ease: "none" }}, {st});')
-            elif mot == "pan_left":
-                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.14, x: 28 }}, {{ scale: 1.14, x: -28, duration: {du}, ease: "none" }}, {st});')
-            else:
-                gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.03, y: 0 }}, {{ scale: 1.16, y: -12, duration: {du}, ease: "none" }}, {st});')
+        # === [V30 ANIME RECAP 6-FX ENGINE (GSAP, ZERO HEAVY PARTICLES)] ===
+        _nar_txt = str(sc.get("narration", "") or "")
+        _impact_kw = ("สายฟ้า", "ช็อต", "คำราม", "ปะทะ", "แรงกดดัน", "บดขยี้", "แตกตื่น", "หมัด", "พลัง", "สังหาร", "พุ่ง", "ระเบิด", "ตกตะลึง", "ฟาด")
+        _tense_kw = ("เงา", "ปริศนา", "จ้อง", "เขม็ง", "เย้ย", "มืด", "ศึก", "แอบ", "กระตุกยิ้ม")
+        if any(k in _nar_txt for k in _impact_kw):
+            _fx = "impact_shake" if (i % 2 == 1) else "zoom_slam"
+        elif any(k in _nar_txt for k in _tense_kw):
+            _fx = "dutch_tilt" if (i % 2 == 1) else "flash_cut"
+        else:
+            _fx = ("whip_left", "zoom_slam", "whip_right", "flash_cut", "dutch_tilt", "smooth_pull")[i % 6]
+
+        if _fx == "impact_shake":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0, scale: 1.04 }}, {{ autoAlpha: 1, scale: 1, duration: 0.12, ease: "power2.out" }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.28, x: -16, y: 10, filter: "brightness(1.65) contrast(1.25)" }}, {{ scale: 1.12, x: 14, y: -8, filter: "brightness(1) contrast(1)", duration: 0.08 }}, {st});')
+            gsap_lines.append(f'      tl.to("#img_{i}", {{ x: -10, y: 6, duration: 0.07 }}, {round(st + 0.08, 2)});')
+            gsap_lines.append(f'      tl.to("#img_{i}", {{ x: 6, y: -4, duration: 0.07 }}, {round(st + 0.15, 2)});')
+            gsap_lines.append(f'      tl.to("#img_{i}", {{ scale: 1.20, x: 0, y: 0, duration: {max(0.3, round(du - 0.22, 2))}, ease: "none" }}, {round(st + 0.22, 2)});')
+        elif _fx == "zoom_slam":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.10 }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.34, filter: "brightness(1.35)" }}, {{ scale: 1.06, filter: "brightness(1)", duration: 0.28, ease: "power3.out" }}, {st});')
+            gsap_lines.append(f'      tl.to("#img_{i}", {{ scale: 1.15, duration: {max(0.3, round(du - 0.28, 2))}, ease: "none" }}, {round(st + 0.28, 2)});')
+        elif _fx == "whip_left":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0, x: 120 }}, {{ autoAlpha: 1, x: 0, duration: 0.22, ease: "power3.out" }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.16, x: 30 }}, {{ scale: 1.16, x: -26, duration: {du}, ease: "none" }}, {st});')
+        elif _fx == "whip_right":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0, x: -120 }}, {{ autoAlpha: 1, x: 0, duration: 0.22, ease: "power3.out" }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.16, x: -30 }}, {{ scale: 1.16, x: 26, duration: {du}, ease: "none" }}, {st});')
+        elif _fx == "dutch_tilt":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.16 }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.12, rotation: -2.4, filter: "contrast(1.18) saturate(1.12)" }}, {{ scale: 1.24, rotation: 0.8, filter: "contrast(1.06) saturate(1.05)", duration: {du}, ease: "none" }}, {st});')
+        elif _fx == "flash_cut":
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.08 }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.10, filter: "brightness(1.85) contrast(1.3)" }}, {{ scale: 1.18, filter: "brightness(1) contrast(1)", duration: 0.24, ease: "power2.out" }}, {st});')
+            gsap_lines.append(f'      tl.to("#img_{i}", {{ scale: 1.24, y: -10, duration: {max(0.3, round(du - 0.24, 2))}, ease: "none" }}, {round(st + 0.24, 2)});')
+        else:
+            gsap_lines.append(f'      tl.fromTo("#inner_{i}", {{ autoAlpha: 0 }}, {{ autoAlpha: 1, duration: 0.16 }}, {st});')
+            gsap_lines.append(f'      tl.fromTo("#img_{i}", {{ scale: 1.22, y: -8 }}, {{ scale: 1.05, y: 8, duration: {du}, ease: "none" }}, {st});')
 
         if has_mc:
             gsap_lines.append(f'      tl.fromTo("#card_{i}", {{ y: 36, scale: 0.86, autoAlpha: 0 }}, {{ y: 0, scale: 1, autoAlpha: 1, duration: 0.42, ease: "back.out(1.7)" }}, {round(st + 0.15, 2)});')

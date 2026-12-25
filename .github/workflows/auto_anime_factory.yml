@@ -63,7 +63,7 @@ name: '09 🎬 อนิเมะเรื่องยาว & ตำนาน�
         description: '6. แสดงซับไตเติ้ลบนวิดีโอ (แนะนำปล่อยเดิม = ติ๊กไว้)'
         type: boolean
         required: false
-        default: true
+        default: false
       story_preset:
         description: '2. สไตล์เนื้อเรื่อง (DEFAULT = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/ปริศนาต้นฉบับ)'
         required: false
