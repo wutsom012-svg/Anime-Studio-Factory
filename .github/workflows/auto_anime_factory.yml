@@ -63,7 +63,7 @@ name: '09 🎬 อนิเมะเรื่องยาว & ตำนาน�
         description: '6. แสดงซับไตเติ้ลบนวิดีโอ (แนะนำปล่อยเดิม = ติ๊กไว้)'
         type: boolean
         required: false
-        default: false
+        default: true
       story_preset:
         description: '2. สไตล์เนื้อเรื่อง (DEFAULT = ตามเดิม | ANIME_MYSTERY_LEGEND = ตำนาน/ปริศนาต้นฉบับ)'
         required: false
@@ -256,6 +256,7 @@ jobs:
       env:
         GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
         CINEMA_FX_BGM: 'BGM_ONLY'
+        ENABLE_TRANSITION_SFX: 'false'
       run: python scripts/mix_bgm_sfx.py
     - name: Upload MP4 Artifact
       uses: actions/upload-artifact@v4
