@@ -26,6 +26,7 @@ on:
           - ENABLE_DHARMA_FRIENDS_2D
           - ENABLE_SHADIAN_2D
           - ENABLE_AUTO_COMPILATION
+          - ENABLE_ANIME_FACTORY
       value:
         description: '3. ตั้งค่าช่องที่เลือก (true = เปิดออโต้ | false = ปิดออโต้ — ใช้เฉพาะ TOGGLE_SINGLE)'
         type: choice
@@ -52,7 +53,7 @@ jobs:
       - name: Set Repository Variables
         run: |
           set -u
-          CHANNELS="ENABLE_TRIPITAKA_UD ENABLE_HISTORY_LONGFORM ENABLE_ENGLISH_DIALOGUE_AB ENABLE_ARCADE_ASMR ENABLE_PSYCH_COMEDY_2D ENABLE_DHARMA_FRIENDS_2D ENABLE_SHADIAN_2D ENABLE_AUTO_COMPILATION"
+          CHANNELS="ENABLE_TRIPITAKA_UD ENABLE_HISTORY_LONGFORM ENABLE_ENGLISH_DIALOGUE_AB ENABLE_ARCADE_ASMR ENABLE_PSYCH_COMEDY_2D ENABLE_DHARMA_FRIENDS_2D ENABLE_SHADIAN_2D ENABLE_AUTO_COMPILATION ENABLE_ANIME_FACTORY"
 
           set_var() {
             local name="$1" val="$2" out

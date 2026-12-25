@@ -1,4 +1,4 @@
-name: '99 ✅ ตรวจโค้ดอัตโนมัติ (CI Check)'
+name: '99 ✅ ตรวจโค้ด & ซิงค์ Drive (CI + Sync)'
 
 on:
   push:
@@ -6,8 +6,12 @@ on:
     paths:
       - 'scripts/**'
       - '.github/workflows/**'
+      - 'config/**'
       - 'tests/**'
       - 'prompts/**'
+      - 'episodes/*.json'
+      - 'AGENTS.md'
+      - 'factory_defaults.json'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +19,7 @@ permissions:
 
 jobs:
   ci-check:
+    name: 1. ตรวจโค้ดอัตโนมัติ (CI Check)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,3 +43,26 @@ jobs:
 
       - name: Run Offline Smoke Tests
         run: python3 -m unittest discover -s tests -v
+
+  sync-drive:
+    name: 2. ซิงค์โค้ดเข้า Google Drive
+    needs: ci-check
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - run: pip install -q requests
+
+      - name: Sync changed files to Drive
+        env:
+          SYNC_DRIVE_GAS_URL: ${{ secrets.SYNC_DRIVE_GAS_URL }}
+          SYNC_DRIVE_TOKEN: ${{ secrets.SYNC_DRIVE_TOKEN }}
+        run: python scripts/sync_repo_to_drive.py

@@ -176,7 +176,7 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
     if total == 0:
         print("❌ ไม่พบบัญชี Cloudflare ใน CF_ACCOUNTS หรือ CF_ACCOUNT_ID/CF_API_TOKEN", flush=True)
     else:
-        max_cf_tries = min(2, total) if os.getenv('HF_TOKEN', '').strip() else total
+        max_cf_tries = min(4, total) if os.getenv('HF_TOKEN', '').strip() else total
         for step in range(max_cf_tries):
             idx = (_CF_POOL_CURSOR + step) % total
             if idx in _CF_DEAD_ACCOUNTS:
@@ -213,6 +213,12 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
                 elif r.status_code in (401, 403, 429):
                     _CF_DEAD_ACCOUNTS.add(idx)
                     print(f"⚡ บัญชี #{idx + 1} ติด HTTP {r.status_code} (โควต้าเต็ม/คีย์มีปัญหา) -> ข้ามไปบัญชีถัดไปทันที", flush=True)
+                elif r.status_code == 400:
+                    print(f"⚠️ บัญชี #{idx + 1} ติด HTTP 400 (NSFW/Filter) -> ล้างคำเสี่ยงแล้วลองซ้ำทันที...", flush=True)
+                    _nsfw_pat = r"\b(blood|bleeding|bloody|kill|killing|killed|murder|gore|gory|corpse|dead|death|slaughter|brutal|violent|violence|torture|execution|nude|naked|sexy|lingerie|cleavage|bikini|wound|wounded|stab|slash|assassinate|assassin|weapon|knife|blade|sword|gun|skull|dismember|decapitate|suicide|poison|corpses)\b"
+                    _safe_p = re.sub(_nsfw_pat, "dramatic energy", clean_prompt, flags=re.I)
+                    _safe_p = re.sub(r"\s+", " ", _safe_p).strip(" ,.") + ", clean safe-for-work anime art, heroic cinematic lighting"
+                    clean_prompt = _safe_p[:950]
                 else:
                     print(f"⚠️ บัญชี #{idx + 1} ตอบกลับ HTTP {r.status_code}: {r.text[:140]}", flush=True)
             except Exception as ex:
@@ -237,6 +243,23 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
             print(f"⚠️ Hugging Face HTTP {r_hf.status_code}: {r_hf.text[:140]}", flush=True)
         except Exception as ex:
             print(f"⚠️ Hugging Face error: {ex}", flush=True)
+
+    # สำรองแบบเดียวกับลูกถามแม่ตอบ (shared_media_core.generate_flux_image_failfast + safe fallback prompt)
+    try:
+        import shared_media_core as _smc
+        _anime_safe_fb = (
+            "cinematic vibrant 2D anime fantasy scene, glowing sky, dramatic clouds, "
+            "mystical aura light rays, high quality studio anime background art, "
+            "clean safe-for-work, no text, no watermark, no letters"
+        )
+        print("🔄 [Anime->Core Fallback] เรียกใช้ระบบเจนภาพกลาง (ชุดเดียวกับลูกถามแม่ตอบ)...", flush=True)
+        if _smc.generate_flux_image_failfast(
+            clean_prompt, Path(out_path), target_size=None, shot_idx=1,
+            cf_timeout=35, fallback_safe_prompt=_anime_safe_fb
+        ):
+            return True
+    except Exception as _smc_ex:
+        print(f"⚠️ [Anime->Core Fallback] error: {_smc_ex}", flush=True)
 
     print("❌ เจนภาพไม่สำเร็จ (ทุกบัญชี Cloudflare เต็มหรือคีย์ไม่ถูกต้อง)", flush=True)
     return False

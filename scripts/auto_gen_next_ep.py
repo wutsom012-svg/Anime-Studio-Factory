@@ -234,9 +234,9 @@ def _get_time_aware_models(primary_heavy: str = "gemini-4-helium", for_judge: bo
         heavy_in = "gemini-4-helium"
     tag = "Judge" if for_judge else "Pass 1"
     if for_judge:
-        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite"]))
+        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"]))
     else:
-        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.1-flash-lite", heavy_in]))
+        order = list(dict.fromkeys(["gemini-4-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite", heavy_in, "gemini-2.5-flash"]))
     print(f"⚡ [V12.0 Helium-24H {tag}] เวลาไทย {now_th.strftime('%H:%M')} น. -> คิวโมเดล: {' -> '.join(order)}", flush=True)
     return order
 
@@ -278,7 +278,7 @@ def _v896_parallel_race_generate(prompt_text: str, keys: list, api_base: str, fo
         race_plan = [
             ("gemini-4-helium", p1[0], p1[1], 1, 0.0),
             ("gemini-3.8-flash", p2[0], p2[1], 2, 0.0),
-            ("gemini-2.5-flash", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
+            ("gemini-3.1-flash-lite", p3[0], p3[1], 3, _V896_FLASH_DELAY_SEC),
         ]
         wait_cap = 18.0
     plan_parts = [f"{m}(K#{ki}{f' +{dl:.0f}s' if dl > 0 else ''})" for m, ki, _, _, dl in race_plan]

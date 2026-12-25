@@ -1382,7 +1382,7 @@ class TestRound1MultiChannelFactory(unittest.TestCase):
             self.assertIn(f"vars.{var} == 'true'", txt)
         self.assertNotIn("|| true", (wf / "history_longform.yml").read_text(encoding="utf-8").split("Commit Cursor")[1])
         ctl = yaml.safe_load((wf / "automation_controller.yml").read_text(encoding="utf-8"))
-        self.assertEqual(len(ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]), 8)
+        self.assertEqual(len(ctl[True]["workflow_dispatch"]["inputs"]["channel"]["options"]), 9)
 
 
 class TestRound2Channels(unittest.TestCase):

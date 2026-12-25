@@ -83,6 +83,7 @@ permissions:
 jobs:
   plan-and-script:
     name: 1. Plan & Generate Script
+    if: github.event_name == 'workflow_dispatch' || (vars.MASTER_ENABLED == 'true' && vars.ENABLE_ANIME_FACTORY == 'true')
     runs-on: ubuntu-latest
     outputs:
       should_render: ${{ steps.export_out.outputs.should_render }}
@@ -220,7 +221,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y ffmpeg fonts-thai-tlwg
-        pip install requests pythainlp edge-tts gTTS
+        pip install requests pythainlp edge-tts gTTS numpy
     - name: Generate Cloudflare FLUX Images, Female Voice & Build Bundle
       env:
         GAS_URL: ${{ secrets.GAS_URL }}
