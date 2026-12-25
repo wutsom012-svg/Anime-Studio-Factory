@@ -210,7 +210,7 @@ jobs:
         if [ "$STORY_MODE" = "DHARMA_60S_PURE" ]; then
           python scripts/dharma_pure_60s_engine.py
         elif [ "$STORY_MODE" = "TRIPITAKA_SERIES" ]; then
-          python scripts/tripitaka_84000_engine.py
+          SOURCE_MODE=SUTTACENTRAL CLIP_LENGTH=SHORT python scripts/tripitaka_84000_engine.py
         elif [ "$STORY_MODE" = "TON_FREESTYLE_TALK" ]; then
           python scripts/ton_freestyle_talk_engine.py
         elif [ "$STORY_MODE" = "SHADIAN_ASSET_DIRECTOR" ]; then
@@ -236,7 +236,7 @@ jobs:
           git push origin main || true
         fi
     - name: Render Final MP4 via HyperFrames Runner (HTML5 + GSAP)
-      if: (env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.CAST_WAITING != 'true'
+      if: (env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW') && env.CAST_WAITING != 'true' && env.SKIP_HF_RENDER != 'true'
       run: |
         if [ -f "_hf_project/meta.json" ]; then
           node scripts/hf_render_runner.mjs

@@ -78,7 +78,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Build Script, Audio & HyperFrames Bundle
-        run: python scripts/dharma_friends_2d.yml1
+        run: python scripts/dharma_hyperframes_engine.py
 
       - name: QC 2D Bundle (block broken assets)
         if: env.EXECUTION_STAGE != 'SCRIPT_ONLY_REVIEW' && hashFiles('_hf_project/meta.json') != ''
@@ -96,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dharma_friends_2d.yml2-${{ github.run_number }}
+          name: dharma-friends-2d-${{ github.run_number }}
           path: |
             dharma_*.mp4
             _hf_project/index.html

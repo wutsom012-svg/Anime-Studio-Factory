@@ -384,30 +384,31 @@ def _synthesize_scene_voice_verified(text: str, speaker: str, out_wav: Path, key
     return dur, engine
 
 
-def _synthesize_cozy_bgm(dur_sec: float, out_wav: Path) -> None:
-    sr = 44100
-    n = max(sr, int(sr * (dur_sec + 1.5)))
-    t = np.linspace(0.0, n / float(sr), n, endpoint=False, dtype=np.float32)
-    sway = 0.72 + 0.28 * np.sin(2 * np.pi * 0.25 * t)
-    sig = (
-        0.26 * np.sin(2 * np.pi * 130.81 * t)
-        + 0.22 * np.sin(2 * np.pi * 164.81 * t)
-        + 0.20 * np.sin(2 * np.pi * 196.00 * t)
-        + 0.14 * np.sin(2 * np.pi * 246.94 * t)
-        + 0.10 * np.sin(2 * np.pi * 293.66 * t)
-    ) * sway * 0.17
-    pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
-    raw = out_wav.with_name("_bgm_raw.wav")
-    with wave.open(str(raw), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(pcm.tobytes())
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-af", "lowpass=f=1050", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
-        check=True,
+def _synthesize_cozy_bgm(dur_sec: float, out_wav: Path) -> bool:
+    repo_root = Path(__file__).resolve().parent.parent
+    cands: List[Path] = []
+    for d in (repo_root / "assets" / "bgm" / "dharma", repo_root / "assets" / "bgm"):
+        if d.exists():
+            cands.extend(
+                p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and p.stat().st_size > 20_000
+            )
+        if cands:
+            break
+    if not cands:
+        return False
+    src = random.choice(cands)
+    r = subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-stream_loop", "-1", "-i", str(src),
+            "-t", f"{max(1.0, float(dur_sec) + 1.0):.3f}",
+            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        capture_output=True, text=True,
     )
-    raw.unlink(missing_ok=True)
+    return r.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 4000
 
 
 def _build_master_audio(scene_wavs: List[Path], out_wav: Path, work_dir: Path) -> Tuple[List[float], List[float], float]:
@@ -425,17 +426,20 @@ def _build_master_audio(scene_wavs: List[Path], out_wav: Path, work_dir: Path) -
     _smc.concat_wav_files(scene_wavs, voice_only, list_file=work_dir / "concat_list.txt", channels=2)
 
     bgm_path = work_dir / "cozy_bgm.wav"
-    _synthesize_cozy_bgm(total_dur, bgm_path)
-    fade_out_st = max(0.5, total_dur - 1.4)
-    fc = (
-        f"[0:a]volume=1.14[v];"
-        f"[1:a]volume=0.13,afade=t=in:st=0:d=0.8,afade=t=out:st={fade_out_st:.2f}:d=1.4[b];"
-        f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[out]"
-    )
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(voice_only), "-i", str(bgm_path), "-filter_complex", fc, "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
-        check=True,
-    )
+    if _synthesize_cozy_bgm(total_dur, bgm_path) and bgm_path.exists() and bgm_path.stat().st_size > 4000:
+        fade_out_st = max(0.5, total_dur - 1.4)
+        fc = (
+            f"[0:a]volume=1.14[v];"
+            f"[1:a]volume=0.13,afade=t=in:st=0:d=0.8,afade=t=out:st={fade_out_st:.2f}:d=1.4[b];"
+            f"[v][b]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[out]"
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(voice_only), "-i", str(bgm_path), "-filter_complex", fc, "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
+            check=True,
+        )
+    else:
+        print("ℹ️ [Ton Freestyle] ไม่พบไฟล์ BGM จริงใน assets/bgm/ -> คงเสียงพากย์ล้วน (ไม่สร้าง sine drone)", flush=True)
+        shutil.copyfile(voice_only, out_wav)
     m_rms = _wav_rms(out_wav)
     print(f"🔊 [Master Audio Verified] {out_wav.name} | {total_dur:.2f}s | RMS={m_rms:.0f}", flush=True)
     assert m_rms > 120.0, f"❌ Master audio เงียบผิดปกติ (RMS={m_rms:.1f})"

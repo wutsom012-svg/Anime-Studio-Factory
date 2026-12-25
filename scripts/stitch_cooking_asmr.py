@@ -106,49 +106,31 @@ def has_audio(p: Path) -> bool:
 
 
 def synthesize_cozy_cooking_bgm(out_wav: Path, tmp_dir: Path) -> bool:
-    sr = 24000
-    loop_sec = 16.0
-    n_samples = int(sr * loop_sec)
-    raw_wav = tmp_dir / "cozy_raw.wav"
-    two_pi = 2.0 * math.pi
-    chords = [
-        (130.81, 196.00, 246.94, 329.63),
-        (110.00, 164.81, 196.00, 261.63),
-        (87.31,  130.81, 164.81, 220.00),
-        (98.00,  146.83, 164.81, 246.94),
-    ]
-    melody = [
-        (0.25, 523.25), (1.00, 659.25), (1.75, 783.99), (2.75, 659.25),
-        (4.25, 523.25), (5.00, 587.33), (5.75, 659.25), (6.75, 440.00),
-        (8.25, 440.00), (9.00, 523.25), (9.75, 659.25), (10.75, 587.33),
-        (12.25, 493.88), (13.00, 587.33), (13.75, 659.25), (14.75, 587.33),
-    ]
-    buf = bytearray(n_samples * 4)
-    for i in range(n_samples):
-        t = i / sr
-        bar_idx = min(3, int(t // 4.0))
-        bar_t = t - bar_idx * 4.0
-        bar_env = math.sin(math.pi * (bar_t / 4.0)) ** 0.55
-        L, R = 0.0, 0.0
-        for ci, freq in enumerate(chords[bar_idx]):
-            amp = 0.16 if ci == 0 else 0.11
-            L += (math.sin(two_pi * freq * t) + 0.14 * math.sin(two_pi * freq * 2.0 * t)) * amp * bar_env
-            R += (math.sin(two_pi * (freq * 1.002) * t + 0.35) + 0.14 * math.sin(two_pi * freq * 2.0 * t + 0.25)) * amp * bar_env
-        for nt, nfreq in melody:
-            dt = t - nt
-            if 0.0 <= dt < 1.9:
-                att = min(1.0, dt / 0.015)
-                dec = math.exp(-dt * 2.9)
-                ns = (0.78 * math.sin(two_pi * nfreq * dt) + 0.16 * math.sin(two_pi * nfreq * 2.0 * dt) * math.exp(-dt * 5.0)) * att * dec * 0.24
-                pl = 0.62 if (int(nt * 2) % 2 == 0) else 0.44
-                L += ns * pl
-                R += ns * (1.06 - pl)
-        struct.pack_into("<hh", buf, i * 4, max(-32767, min(32767, int(L * 15500))), max(-32767, min(32767, int(R * 15500))))
-    with wave.open(str(raw_wav), "wb") as wf:
-        wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(sr); wf.writeframes(bytes(buf))
-    af = "lowpass=f=2200,aecho=0.8:0.84:60|125:0.30|0.18,dynaudnorm=f=150:g=9"
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-af", af, "-ar", "44100", "-ac", "2", str(out_wav)], capture_output=True, text=True, timeout=30)
-    return r.returncode == 0 and out_wav.exists()
+    import random as _rand
+    repo_root = Path(__file__).resolve().parent.parent
+    cands = []
+    for d in (
+        repo_root / "assets" / "bgm" / "cooking",
+        repo_root / "assets" / "bgm" / "cozy",
+        repo_root / "assets" / "bgm" / "dharma",
+        repo_root / "assets" / "bgm",
+    ):
+        if d.exists():
+            cands.extend(
+                p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and p.stat().st_size > 20_000
+            )
+        if cands:
+            break
+    if not cands:
+        print("ℹ️ [Cooking ASMR] ไม่พบไฟล์ BGM จริงใน assets/bgm/ -> คงเสียง ASMR ล้วน (ไม่สร้าง sine drone)", flush=True)
+        return False
+    src = _rand.choice(cands)
+    r = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
+        capture_output=True, text=True, timeout=30,
+    )
+    return r.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 4000
 
 
 def main():

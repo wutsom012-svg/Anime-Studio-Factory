@@ -368,15 +368,16 @@ def generate_flux_image_failfast(
 
     if cf_pool:
         n_acc = len(cf_pool)
-        max_tries = min(2, n_acc) if hf_tok else n_acc
         with _CF_POOL_LOCK:
             start_idx = (_CF_CURSOR + max(0, shot_idx - 1)) % n_acc
             _CF_CURSOR = (_CF_CURSOR + 1) % n_acc
-        for step in range(max_tries):
-            acc_idx = (start_idx + step) % n_acc
-            with _CF_POOL_LOCK:
-                if acc_idx in _CF_DEAD_INDICES:
-                    continue
+            alive_indices = [
+                (start_idx + step) % n_acc
+                for step in range(n_acc)
+                if ((start_idx + step) % n_acc) not in _CF_DEAD_INDICES
+            ]
+        max_tries = min(2, len(alive_indices)) if hf_tok else len(alive_indices)
+        for acc_idx in alive_indices[:max_tries]:
             aid, tok = cf_pool[acc_idx]
             try:
                 # Note: Cloudflare @cf/black-forest-labs/flux-1-schnell only accepts prompt & steps

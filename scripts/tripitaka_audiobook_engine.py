@@ -240,7 +240,7 @@ def resolve_runtime_cfg(cli_argv: Optional[List[str]] = None) -> Dict[str, Any]:
             cfg["max_images_cap"] = max(2, min(160, int(float(env_mic))))
         except Exception:
             pass
-    env_fps = os.environ.get("TRIPITAKA_FPS", "").strip()
+    env_fps = (os.environ.get("TRIPITAKA_FPS") or os.environ.get("FPS") or "24").strip()
     if env_fps.isdigit():
         cfg["fps"] = max(8, min(30, int(env_fps)))
     env_sub = os.environ.get("TRIPITAKA_SUBTITLES", "").strip().lower()

@@ -101,59 +101,32 @@ def _v7_sync_drive_and_sheet(script_data: dict, mode_key: str, img_files: list, 
 HF_FPS = 24
 
 
-def synthesize_mode_ambient(dur_sec: float, mode_key: str, out_wav: Path):
-    sr = 24000
-    n = max(sr, int((dur_sec + 1.5) * sr))
-    t = np.linspace(0.0, n / float(sr), n, endpoint=False, dtype=np.float32)
-    rng = np.random.default_rng(2026)
-
-    white = rng.normal(0.0, 1.0, size=n).astype(np.float32)
-    k = np.ones(48, dtype=np.float32) / 48.0
-    air = np.convolve(white, k, mode="same")
-    air = air / (np.max(np.abs(air)) + 1e-6)
-
-    u = str(mode_key or "").upper()
-    if "EAVESDROP" in u:
-        drone = 0.018 * np.sin(2 * np.pi * 65.4 * t) + 0.012 * np.sin(2 * np.pi * 98.0 * t)
-        sway = 0.72 + 0.28 * np.sin(2 * np.pi * 0.08 * t)
-        sig = (0.045 * air * sway) + drone
-    elif "MONTAGE" in u:
-        pulse = 0.55 + 0.45 * np.sin(2 * np.pi * 0.85 * t)
-        pad = 0.025 * np.sin(2 * np.pi * 110.0 * t) + 0.018 * np.sin(2 * np.pi * 164.8 * t)
-        sig = (0.025 * air) + (pad * pulse)
-    elif "OFFICE" in u:
-        pad = (
-            0.020 * np.sin(2 * np.pi * 196.0 * t)
-            + 0.016 * np.sin(2 * np.pi * 246.9 * t)
-            + 0.014 * np.sin(2 * np.pi * 293.7 * t)
-        )
-        sway = 0.65 + 0.35 * np.sin(2 * np.pi * 0.16 * t)
-        sig = (0.022 * air) + (pad * sway)
-    elif "ESSAY" in u or "DIARY" in u:
-        pad = (
-            0.024 * np.sin(2 * np.pi * 130.8 * t)
-            + 0.018 * np.sin(2 * np.pi * 196.0 * t)
-            + 0.014 * np.sin(2 * np.pi * 246.9 * t)
-        )
-        sway = 0.60 + 0.40 * np.sin(2 * np.pi * 0.07 * t)
-        sig = (0.032 * air) + (pad * sway)
-    else:
-        core.synthesize_soft_dharma_bgm(dur_sec, out_wav)
-        return
-
-    fi_n = min(n // 4, int(1.5 * sr))
-    fo_n = min(n // 4, int(2.0 * sr))
-    env = np.ones(n, dtype=np.float32)
-    env[:fi_n] = np.linspace(0.0, 1.0, fi_n, dtype=np.float32)
-    env[-fo_n:] = np.linspace(1.0, 0.0, fo_n, dtype=np.float32)
-    sig = np.clip(sig * env, -0.95, 0.95)
-    pcm = (sig * 32767.0).astype(np.int16)
-
-    with wave.open(str(out_wav), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(pcm.tobytes())
+def synthesize_mode_ambient(dur_sec: float, mode_key: str, out_wav: Path) -> bool:
+    import random as _rand
+    repo_root = Path(__file__).resolve().parent.parent
+    cands = []
+    for d in (repo_root / "assets" / "bgm" / "dharma", repo_root / "assets" / "bgm"):
+        if d.exists():
+            cands.extend(
+                p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and p.stat().st_size > 20_000
+            )
+        if cands:
+            break
+    if not cands:
+        return False
+    src = _rand.choice(cands)
+    r = subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-stream_loop", "-1", "-i", str(src),
+            "-t", f"{max(1.0, float(dur_sec) + 1.0):.3f}",
+            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        capture_output=True, text=True,
+    )
+    return r.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 4000
 
 
 def build_jcut_master_audio(scene_wavs: list, scene_durs: list, mode_key: str, out_wav: Path, work_dir: Path, overlap: float = 0.22):
@@ -184,21 +157,23 @@ def build_jcut_master_audio(scene_wavs: list, scene_durs: list, mode_key: str, o
         subprocess.run(cmd, check=True)
 
     amb_wav = work_dir / "mode_ambient.wav"
-    synthesize_mode_ambient(total_dur, mode_key, amb_wav)
-
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-v", "error",
-            "-i", str(voice_track),
-            "-i", str(amb_wav),
-            "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.22[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-            "-map", "[aout]",
-            "-t", f"{total_dur:.3f}",
-            "-ar", "44100", "-ac", "2",
-            str(out_wav),
-        ],
-        check=True,
-    )
+    if synthesize_mode_ambient(total_dur, mode_key, amb_wav) and amb_wav.exists() and amb_wav.stat().st_size > 4000:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(voice_track),
+                "-i", str(amb_wav),
+                "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.22[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-map", "[aout]",
+                "-t", f"{total_dur:.3f}",
+                "-ar", "44100", "-ac", "2",
+                str(out_wav),
+            ],
+            check=True,
+        )
+    else:
+        print("ℹ️ [HyperFrames] ไม่พบไฟล์ BGM จริงใน assets/bgm/ -> คงเสียงพากย์ล้วน (ไม่สร้าง sine drone)", flush=True)
+        shutil.copyfile(voice_track, out_wav)
     return starts, total_dur
 
 

@@ -364,6 +364,40 @@ def _log_shadian_to_sheet(script: Dict[str, Any]) -> None:
         pass
 
 
+def _fallback_scene_tts_mp3(text: str, out_mp3: Path, gender: str = "MALE") -> bool:
+    txt = str(text or "").strip()
+    if not txt:
+        return False
+    is_fem = str(gender or "MALE").strip().upper().startswith("F")
+    gem_voice = "Aoede" if is_fem else "Puck"
+    tmp_wav = out_mp3.with_suffix(".fb.wav")
+    try:
+        from shared_media_core import gemini_tts_with_cooldown
+        if gemini_tts_with_cooldown(txt, gem_voice, tmp_wav) and tmp_wav.exists() and tmp_wav.stat().st_size > 2000:
+            r = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp_wav), "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "160k", str(out_mp3)],
+                capture_output=True, text=True, timeout=30,
+            )
+            tmp_wav.unlink(missing_ok=True)
+            if r.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 2000:
+                return True
+    except Exception as ex:
+        print(f"  ⚠️ [Shadian Fallback Gemini TTS] {str(ex)[:90]}", flush=True)
+        tmp_wav.unlink(missing_ok=True)
+
+    edge_voice = "th-TH-PremwadeeNeural" if is_fem else "th-TH-NiwatNeural"
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "edge_tts", "--voice", edge_voice, "--rate=+12%", "--text", txt, "--write-media", str(out_mp3)],
+            capture_output=True, text=True, timeout=40,
+        )
+        if r.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 2000:
+            return True
+    except Exception as ex:
+        print(f"  ⚠️ [Shadian Fallback Edge TTS] {str(ex)[:90]}", flush=True)
+    return False
+
+
 def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any], out_dir: Path) -> Path:
     from drive_asset_bank import resolve_asset_to_local, register_new_background
     from single_shot_tts import generate_single_shot_episode_audio, build_karaoke_map_for_scenes, _probe_duration
@@ -384,7 +418,11 @@ def build_shadian_html_and_meta(script: Dict[str, Any], catalog: Dict[str, Any],
     t_cur = 0.0
     for i, txt in enumerate(texts, start=1):
         ap = audio_dir / f"s{i:02d}.mp3"
-        dur = _probe_duration(ap) if (ss_ok and ap.exists()) else max(2.6, len(txt) / 12.5)
+        if not (ss_ok and ap.exists() and ap.stat().st_size > 2000):
+            if not (ap.exists() and ap.stat().st_size > 2000):
+                _fallback_scene_tts_mp3(txt, ap, gender=gender)
+        has_audio = ap.exists() and ap.stat().st_size > 2000
+        dur = _probe_duration(ap) if has_audio else max(2.6, len(txt) / 12.5)
         timings.append({"id": i, "start": round(t_cur, 3), "end": round(t_cur + dur, 3), "dur": round(dur, 3), "audio": f"audio/s{i:02d}.mp3"})
         audio_paths.append(ap)
         t_cur += dur

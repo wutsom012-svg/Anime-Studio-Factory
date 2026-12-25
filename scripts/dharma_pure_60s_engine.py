@@ -574,16 +574,18 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
     full_prompt = f"{cleaned}, {EPIC_CINEMA_DHARMA_STYLE}"
 
     cf_pool = list(core.CF_POOL)
+    cur_p = full_prompt[:1000]
     if cf_pool:
         n_acc = len(cf_pool)
         start_idx = (shot_global_idx - 1) % n_acc
-        cur_p = full_prompt[:1000]
-        max_cf_tries = min(2, n_acc) if (os.environ.get('HF_TOKEN') or core.HF_TOKEN) else n_acc
-        for step in range(max_cf_tries):
-            acc_idx = (start_idx + step) % n_acc
-            with _CF_DEAD_LOCK:
-                if acc_idx in _CF_DEAD_INDICES:
-                    continue
+        with _CF_DEAD_LOCK:
+            alive_indices = [
+                (start_idx + step) % n_acc
+                for step in range(n_acc)
+                if ((start_idx + step) % n_acc) not in _CF_DEAD_INDICES
+            ]
+        max_cf_tries = min(2, len(alive_indices)) if (os.environ.get('HF_TOKEN') or core.HF_TOKEN) else len(alive_indices)
+        for acc_idx in alive_indices[:max_cf_tries]:
             aid, tok = cf_pool[acc_idx]
             try:
                 r = requests.post(
@@ -622,7 +624,7 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
             r_hf = requests.post(
                 "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
                 headers={"Authorization": f"Bearer {hf_tok}", "Content-Type": "application/json"},
-                json={"inputs": full_prompt[:900], "parameters": {"num_inference_steps": 4}},
+                json={"inputs": cur_p[:900], "parameters": {"num_inference_steps": 4}},
                 timeout=65,
             )
             if r_hf.status_code == 200 and len(r_hf.content) > 12000 and r_hf.headers.get("content-type", "").startswith("image"):
@@ -636,7 +638,7 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
     tmp_png = out_jpg.with_suffix(".png")
     try:
         core.VISUAL_STYLE = "dharma_cinematic_realistic"
-        res = core.generate_hybrid_scene_image(full_prompt, tmp_png, seed=310 + shot_global_idx * 17, mood="warm")
+        res = core.generate_hybrid_scene_image(cur_p, tmp_png, seed=310 + shot_global_idx * 17, mood="warm")
         if tmp_png.exists() and tmp_png.stat().st_size > 5000:
             im = _fit_cover_rgb(Image.open(tmp_png).convert("RGB"), 1080, 1920)
             im.save(out_jpg, format="JPEG", quality=88, optimize=True)
@@ -650,29 +652,9 @@ def _generate_epic_cinema_shot(prompt_en: str, out_jpg: Path, shot_global_idx: i
     return False
 
 
-def _synthesize_warm_pad_bgm(dur_sec: float, out_wav: Path) -> None:
-    sr = 24000
-    n = max(sr, int(sr * (dur_sec + 1.5)))
-    t = np.linspace(0.0, n / float(sr), n, endpoint=False, dtype=np.float32)
-    sig = (
-        0.30 * np.sin(2 * np.pi * 73.42 * t)
-        + 0.25 * np.sin(2 * np.pi * 110.00 * t)
-        + 0.22 * np.sin(2 * np.pi * 146.83 * t)
-        + 0.16 * np.sin(2 * np.pi * 164.81 * t)
-        + 0.12 * np.sin(2 * np.pi * 220.00 * t)
-    ) * (0.68 + 0.32 * np.sin(2 * np.pi * 0.09 * t)) * 0.20
-    pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
-    raw = out_wav.with_name("_pad_raw.wav")
-    with wave.open(str(raw), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(pcm.tobytes())
-    subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-af", "lowpass=f=950,aecho=0.8:0.88:60|120:0.30|0.18", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
-        check=True,
-    )
-    raw.unlink(missing_ok=True)
+def _synthesize_warm_pad_bgm(dur_sec: float, out_wav: Path) -> bool:
+    """Disabled procedural sine drone: keep pure voice when no real BGM exists."""
+    return False
 
 
 def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bgm_vol: float = 0.16) -> Path:
@@ -690,16 +672,15 @@ def _build_master_audio_wav(out_dir: Path, audio_dir: Path, total_dur: float, bg
             bgm_path = bp
 
     if bgm_path is None:
-        dharma_bgm_dir = REPO_ROOT / "assets" / "bgm" / "dharma"
-        if dharma_bgm_dir.exists():
-            mp3s = [p for p in sorted(dharma_bgm_dir.iterdir()) if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg") and p.stat().st_size > 20000]
-            if mp3s:
-                bgm_path = random.choice(mp3s)
+        for cand_dir in (REPO_ROOT / "assets" / "bgm" / "dharma", REPO_ROOT / "assets" / "bgm"):
+            if cand_dir.exists():
+                mp3s = [p for p in sorted(cand_dir.iterdir()) if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and p.stat().st_size > 20000]
+                if mp3s:
+                    bgm_path = random.choice(mp3s)
+                    break
 
     if bgm_path is None:
-        pad_bgm = out_dir / "_warm_pad_bgm.wav"
-        _synthesize_warm_pad_bgm(max(10.0, total_dur + 1.0), pad_bgm)
-        bgm_path = pad_bgm
+        print("ℹ️ [Master WAV] ไม่พบไฟล์ BGM จริงใน assets/bgm/ -> คงเสียงพากย์ล้วน (ไม่สร้าง sine drone)", flush=True)
 
     if voice_src.exists() and bgm_path and bgm_path.exists():
         fade_out_st = max(0.5, float(total_dur) - 2.0)

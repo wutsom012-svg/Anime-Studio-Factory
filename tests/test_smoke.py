@@ -1462,6 +1462,21 @@ class TestRound2Channels(unittest.TestCase):
             self.assertIn("CHANNEL_PROFILE:", txt)
             yaml.safe_load(txt)
 
+    def test_workflow_python_scripts_exist(self):
+        wf_dir = ROOT / ".github/workflows"
+        pat = re.compile(r"\bpython3?\s+(scripts/[^\s\"'`|;&)]+)")
+        missing = []
+        found_any = False
+        for yml in sorted(wf_dir.glob("*.yml")):
+            txt = yml.read_text(encoding="utf-8")
+            for m in pat.finditer(txt):
+                found_any = True
+                rel_path = m.group(1)
+                if not (ROOT / rel_path).is_file():
+                    missing.append(f"{yml.name}: {rel_path}")
+        self.assertTrue(found_any, "Expected at least one python scripts/* invocation in workflows")
+        self.assertEqual(missing, [], f"Missing scripts referenced in workflows: {missing}")
+
 
 class Round3Tests(unittest.TestCase):
     def test_chapters(self):

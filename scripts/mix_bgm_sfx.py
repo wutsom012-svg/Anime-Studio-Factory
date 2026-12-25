@@ -493,12 +493,7 @@ def main():
 import os as _v902_os
 def _v902_sfx_enabled() -> bool:
     raw = _v902_os.environ.get("ENABLE_TRANSITION_SFX", "").strip().lower()
-    if raw in ("false", "0", "no", "off"):
-        return False
-    if raw in ("true", "1", "yes", "on"):
-        return True
-    cm = _v902_os.environ.get("CINEMA_FX_BGM", "AUTO_FULL").strip().upper()
-    return any(k in cm for k in ("AUTO_FULL", "ANIME_EPIC", "DHARMA_ZEN", "BGM_ONLY"))
+    return raw in ("true", "1", "yes", "on")
 
 
 _v902_orig_build_sfx_track = build_sfx_track

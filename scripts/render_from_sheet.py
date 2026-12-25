@@ -265,7 +265,9 @@ def _generate_image_cf_pool(prompt: str, out_path) -> bool:
     return False
 
 # === [V9.0 HYBRID_NANO_BANANA_ANIME START] ===
+import functools as _v90_ft
 _v90_orig_img__generate_image_cf_pool = _generate_image_cf_pool
+@_v90_ft.wraps(_v90_orig_img__generate_image_cf_pool)
 def _generate_image_cf_pool(*args, **kwargs):
     import inspect as _insp, os as _os, sys as _sys
     from pathlib import Path as _Path
@@ -1256,7 +1258,9 @@ def _v903_sanitize_flux_prompt(prompt: str, strict: bool = False) -> str:
 
 
 if "_generate_image_cf_pool" in globals():
+    import functools as _v903_ft
     _v903_orig_cf_pool = _generate_image_cf_pool
+    @_v903_ft.wraps(_v903_orig_cf_pool)
     def _generate_image_cf_pool(*args, **kwargs):
         import inspect as _insp
         _ba = _insp.signature(_v903_orig_cf_pool).bind_partial(*args, **kwargs)

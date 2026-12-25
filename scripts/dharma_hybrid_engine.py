@@ -958,8 +958,10 @@ def _tts_gemini_single_chunk(text: str, preset_key: str, out_wav: Path, keys: li
                         if part.inline_data and part.inline_data.data:
                             raw = part.inline_data.data
                             audio_bytes = base64.b64decode(raw) if isinstance(raw, str) else raw
+                            mime = str(getattr(part.inline_data, "mime_type", None) or "audio/L16;rate=24000")
                             raw_wav = out_wav.with_suffix(".gemraw.wav")
-                            raw_wav.write_bytes(audio_bytes)
+                            from shared_media_core import write_raw_audio_to_wav as _write_raw_audio_to_wav
+                            _write_raw_audio_to_wav(audio_bytes, mime, raw_wav)
                             body_wav = out_wav.with_suffix(".gembody.wav")
                             pad_wav = out_wav.with_suffix(".gempad.wav")
                             convert_master_wav(raw_wav, body_wav, LOUDNORM_FILTER)
@@ -1265,18 +1267,21 @@ def _sanitize_cf_prompt(prompt: str) -> str:
     return clean + ", wholesome peaceful anime art, safe for all ages"
 
 
-def _try_cloudflare_flux(prompt: str, out_png: Path):
+def _try_cloudflare_flux(prompt: str, out_png: Path, prompt_out: list = None):
     global _CF_ROTATE_IDX
     if not CF_POOL:
         return None
     n = len(CF_POOL)
     cur_prompt = prompt
-    max_cf_tries = min(2, n) if HF_TOKEN else (n + 1)
-    for attempt in range(max_cf_tries):
-        with _CF_POOL_LOCK:
-            idx = (_CF_ROTATE_IDX + attempt) % n
-            if idx in _CF_DEAD_SET:
-                continue
+    with _CF_POOL_LOCK:
+        start_idx = _CF_ROTATE_IDX % n
+        alive_indices = [
+            (start_idx + step) % n
+            for step in range(n)
+            if ((start_idx + step) % n) not in _CF_DEAD_SET
+        ]
+    max_cf_tries = min(2, len(alive_indices)) if HF_TOKEN else len(alive_indices)
+    for idx in alive_indices[:max_cf_tries]:
         acc_id, token = CF_POOL[idx]
         url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
         try:
@@ -1298,7 +1303,8 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
                     img_bytes = r.content
 
                 if img_bytes and len(img_bytes) > 8000:
-                    _CF_ROTATE_IDX = (idx + 1) % n
+                    with _CF_POOL_LOCK:
+                        _CF_ROTATE_IDX = (idx + 1) % n
                     im = Image.open(io.BytesIO(img_bytes))
                     fitted = fit_cover_9_16(im)
                     fitted.save(out_png)
@@ -1314,6 +1320,8 @@ def _try_cloudflare_flux(prompt: str, out_png: Path):
                     print(f"⚠️ CF Acc#{idx+1} HTTP {r.status_code}: {r.text[:100]}", flush=True)
         except Exception as e:
             print(f"⚠️ CF Acc#{idx+1} error: {str(e)[:90]}", flush=True)
+    if prompt_out is not None:
+        prompt_out[:] = [cur_prompt]
     return None
 
 def _try_hf_flux(prompt: str, out_png: Path):
@@ -1347,17 +1355,19 @@ def generate_hybrid_scene_image(prompt: str, out_png: Path, seed: int, mood: str
     full_prompt = prompt if ("9:16" in prompt or "16:9" in prompt or prompt.lower().startswith("cohesive ")) else f"{prompt}, {style_suffix}"
 
     # 1) Cloudflare Workers AI FLUX (4 steps, วนบัญชี, ไร้ลายน้ำ 100%)
-    cf_im = _try_cloudflare_flux(full_prompt, out_png)
+    cur_p_box = [full_prompt]
+    cf_im = _try_cloudflare_flux(full_prompt, out_png, prompt_out=cur_p_box)
     if cf_im is not None:
         return cf_im
+    cur_p = cur_p_box[0] if cur_p_box else full_prompt
 
     # 2) Hugging Face FLUX (HF_TOKEN)
-    hf_im = _try_hf_flux(full_prompt, out_png)
+    hf_im = _try_hf_flux(cur_p, out_png)
     if hf_im is not None:
         return hf_im
 
     # 3) Pollinations Clean Crop
-    q = requests.utils.quote(full_prompt)
+    q = requests.utils.quote(cur_p)
     for idx, url in enumerate([
         f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed}&model=flux",
         f"https://image.pollinations.ai/prompt/{q}?width=768&height=1360&nologo=true&seed={seed + 7}&model=turbo",
@@ -2165,27 +2175,31 @@ def merge_scenes_with_xfade(scene_mp4s, durations, out_mp4: Path, fade_dur: floa
         return sum(durations)
 
 def synthesize_soft_dharma_bgm(dur_sec: float, out_wav: Path):
-    n = int(SR * (dur_sec + 1.0))
-    t = np.arange(n, dtype=np.float32) / SR
-    pad = (
-        0.35 * np.sin(2 * np.pi * 130.81 * t)
-        + 0.25 * np.sin(2 * np.pi * 196.00 * t)
-        + 0.20 * np.sin(2 * np.pi * 246.94 * t)
-        + 0.15 * np.sin(2 * np.pi * 329.63 * t)
-    ) * (0.65 + 0.35 * np.sin(2 * np.pi * 0.12 * t))
-    notes = [523.25, 587.33, 659.25, 783.99, 880.00]
-    chime = np.zeros(n, dtype=np.float32)
-    for k, pos in enumerate(range(int(SR * 0.5), n - SR, int(SR * 2.4))):
-        m = min(int(SR * 2.0), n - pos)
-        tt = np.arange(m, dtype=np.float32) / SR
-        chime[pos:pos + m] += np.sin(2 * np.pi * notes[k % len(notes)] * tt) * np.exp(-tt * 2.2) * 0.22
-    sig = (pad * 0.22 + chime) * 0.15
-    pcm = np.clip(sig * 32767.0, -32767, 32767).astype(np.int16)
-    with wave.open(str(out_wav), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(SR)
-        wf.writeframes(pcm.tobytes())
+    import random as _rand
+    repo_root = Path(__file__).resolve().parent.parent
+    cands = []
+    for d in (repo_root / "assets" / "bgm" / "dharma", repo_root / "assets" / "bgm"):
+        if d.exists():
+            cands.extend(
+                p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".ogg", ".m4a") and p.stat().st_size > 20_000
+            )
+        if cands:
+            break
+    if not cands:
+        return False
+    src = _rand.choice(cands)
+    r = subprocess.run(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-stream_loop", "-1", "-i", str(src),
+            "-t", f"{max(1.0, float(dur_sec) + 1.0):.3f}",
+            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        capture_output=True, text=True,
+    )
+    return r.returncode == 0 and Path(out_wav).exists() and Path(out_wav).stat().st_size > 4000
 
 
 def parse_script_from_sheet_json(gas_data: dict) -> dict:
@@ -3381,17 +3395,21 @@ def main():
     synthesize_soft_dharma_bgm(total_dur, bgm_wav)
     safe_code = re.sub(r"[^a-zA-Z0-9_-]", "", str(script.get("episode_code") or "v32")).lower() or "v32"
     final_mp4 = Path(f"dharma_{safe_code}.mp4")
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-v", "error",
-            "-i", str(merged_raw), "-i", str(bgm_wav),
-            "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.16[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-            "-map", "0:v", "-map", "[aout]",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            str(final_mp4),
-        ],
-        check=True,
-    )
+    if bgm_wav.exists() and bgm_wav.stat().st_size > 4000:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(merged_raw), "-i", str(bgm_wav),
+                "-filter_complex", "[0:a]volume=1.08[v];[1:a]volume=0.16[b];[v][b]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-map", "0:v", "-map", "[aout]",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                str(final_mp4),
+            ],
+            check=True,
+        )
+    else:
+        print("ℹ️ [Dharma Hybrid] ไม่พบไฟล์ BGM จริงใน assets/bgm/ -> คงเสียงพากย์ล้วน (ไม่สร้าง sine drone)", flush=True)
+        shutil.copyfile(merged_raw, final_mp4)
 
     if gas_data:
         mark_done_in_gas(gas_data, script)
@@ -3643,7 +3661,9 @@ def _v897_dharma_postprocess_tts(audio_path, spoken_text: str, voice_hint: str =
                         pass
     return _v90_orig_dharma_post(audio_path, spoken_text, voice_hint)
 
+import functools as _v90_ft
 _v90_orig_img_generate_hybrid_scene_image = generate_hybrid_scene_image
+@_v90_ft.wraps(_v90_orig_img_generate_hybrid_scene_image)
 def generate_hybrid_scene_image(*args, **kwargs):
     import inspect as _insp, os as _os, sys as _sys
     from pathlib import Path as _Path
@@ -3693,7 +3713,9 @@ def _v903_dharma_sanitize_prompt(prompt: str, strict: bool = False) -> str:
     return _re.sub(r"\s{2,}", " ", s).strip()
 
 if "generate_hybrid_scene_image" in globals():
+    import functools as _v903_ft
     _v903_orig_dh_img = generate_hybrid_scene_image
+    @_v903_ft.wraps(_v903_orig_dh_img)
     def generate_hybrid_scene_image(*args, **kwargs):
         import inspect as _insp
         _ba = _insp.signature(_v903_orig_dh_img).bind_partial(*args, **kwargs)

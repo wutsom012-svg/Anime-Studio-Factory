@@ -3,6 +3,8 @@
 *.mov
 *.wav
 *.mp3
+!assets/bgm/**
+!assets/sfx/**
 episodes/*/audio/
 episodes/*/qa_frames/
 node_modules/

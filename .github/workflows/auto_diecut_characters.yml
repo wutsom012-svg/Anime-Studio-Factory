@@ -73,7 +73,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add assets/characters/ assets/characters_raw/ assets/asset_bank/ assets/asset_catalog.json
+          git add assets/characters/ assets/characters_raw/ assets/asset_catalog.json
+          [ -d assets/asset_bank ] && git add assets/asset_bank/ || true
           if git diff --cached --quiet; then
             echo "ℹ️ nothing to commit"
             exit 0
