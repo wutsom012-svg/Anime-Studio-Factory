@@ -1,3 +1,1 @@
-
-afs
-Automated 3D/2.5D Anime Video Factory (Google Sheets + HyperFrames CLI + GitHub Actions)
+AFS เก็บโค้ดส่งอาจารย์
